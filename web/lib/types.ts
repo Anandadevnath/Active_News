@@ -7,7 +7,11 @@ export type Filter = Platform | "all";
 /** hot: heat, shuffled per visit; latest: newest first. Keep in sync with server/src/types.ts. */
 export type Sort = "hot" | "latest";
 
-export type Video = { kind: "youtube"; id: string } | { kind: "file"; url: string } | { kind: "tiktok"; id: string };
+export type Video =
+  | { kind: "youtube"; id: string }
+  | { kind: "file"; url: string }
+  | { kind: "tiktok"; id: string }
+  | { kind: "facebook"; url: string };
 
 export interface Metrics {
   score?: number;

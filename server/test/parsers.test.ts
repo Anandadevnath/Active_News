@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseCatalog } from "../src/sources/fourchan.js";
 import { parseMetaDescription } from "../src/sources/article.js";
 import { parseHnItem } from "../src/sources/hackernews.js";
-import { parseReachOutput } from "../src/sources/reach.js";
+import { parseFacebookMeta, parseReachOutput } from "../src/sources/reach.js";
 import { parseListing } from "../src/sources/reddit.js";
 import { parseEntry, relativeToIso, videoToEntry } from "../src/sources/youtube.js";
 
@@ -92,6 +92,49 @@ describe("agent reach", () => {
     expect(yt).toMatchObject({ title: "just text", description: "", video: { kind: "youtube" } });
   });
 
+  it("marks facebook video permalinks for the plugin embed and takes the adapter image as its poster", () => {
+    const out = JSON.stringify({ ok: true, items: [
+      { title: "2:44", url: "https://www.facebook.com/watch/?v=123", text: "Cooking eggs", raw: { image: "https://scontent.xx.fbcdn.net/v/t39.jpg?_nc=1" } },
+      { title: "post", url: "https://www.facebook.com/NASA/posts/1", text: "" },
+      { title: "reel", url: "https://www.facebook.com/reel/789/", text: "", raw: { image: "https://scontent.xx.fbcdn.net/r" } },
+    ] });
+    const [watch, post, reel] = parseReachOutput(out, "facebook");
+    expect(watch).toMatchObject({
+      video: { kind: "facebook", url: "https://www.facebook.com/watch/?v=123" },
+      thumbnail: "https://scontent.xx.fbcdn.net/v/t39.jpg?_nc=1",
+    });
+    expect(post!.video).toBeNull();
+    expect(reel).toMatchObject({ video: { kind: "facebook", url: "https://www.facebook.com/reel/789/" } });
+  });
+
+  it("reads the facebook adapter's page and meta columns into author, views and publish time", () => {
+    const out = JSON.stringify({ ok: true, items: [
+      { title: "Cooking Rocky Mountain Oyster", url: "https://www.facebook.com/watch/?v=1624584815137847", text: "x", author: null, raw: { image: "https://scontent.xx.fbcdn.net/a.jpg", page: "Emmymade", meta: "Verified accountJun 27, 2025 · 5M views" } },
+      { title: "no meta", url: "https://www.facebook.com/reel/1/", text: "", author: null, raw: {} },
+    ] });
+    const [withMeta, bare] = parseReachOutput(out, "facebook");
+    expect(withMeta).toMatchObject({ author: "Emmymade", metrics: { views: 5_000_000 } });
+    expect(withMeta!.publishedAt).toMatch(/^2025-06-27T/);
+    expect(bare).toMatchObject({ author: "", metrics: { views: undefined }, publishedAt: null });
+  });
+
+  it("parses facebook metadata tails: relative dates, absolute dates and view counts", () => {
+    const now = Date.parse("2026-11-28T12:00:00Z");
+    expect(parseFacebookMeta("5 hours ago · 3.9K views", now)).toEqual({ views: 3_900, publishedAt: new Date(now - 5 * 3_600_000).toISOString() });
+    expect(parseFacebookMeta("20 minutes ago · 1 views", now)).toMatchObject({ views: 1 });
+    expect(parseFacebookMeta("Yesterday · 640 views", now)).toMatchObject({ views: 640, publishedAt: new Date(now - 86_400_000).toISOString() });
+    expect(parseFacebookMeta("Nov 3 · 11K views", now)).toMatchObject({ views: 11_000 });
+    expect(parseFacebookMeta("Nov 3 · 11K views", now)!.publishedAt).toMatch(/^2026-11-03T/);
+    expect(parseFacebookMeta("2,450 views", now)).toMatchObject({ views: 2_450, publishedAt: null });
+    expect(parseFacebookMeta("Was live", now)).toEqual({ views: undefined, publishedAt: null });
+    expect(parseFacebookMeta("Verified accountWas live", now)).toEqual({ views: undefined, publishedAt: null });
+  });
+
+  it("rolls a bare month-day facebook date back a year when it has not happened yet", () => {
+    const now = Date.parse("2026-01-02T12:00:00Z");
+    expect(parseFacebookMeta("Dec 30 · 4 views", now)!.publishedAt).toMatch(/^2025-12-30T/);
+  });
+
   it("turns an error payload into a readable error", () => {
     const out = JSON.stringify({ ok: false, error: { code: "NEED_LOGIN", message: "log in" } });
     expect(() => parseReachOutput(out, "twitter")).toThrow("NEED_LOGIN: log in");
@@ -104,6 +147,8 @@ describe("Agent Reach poster", () => {
     expect(findPoster({ media_posters: ["https://pbs.twimg.com/thumb/a.jpg"], media_urls: ["https://video.twimg.com/v.mp4"] })).toBe("https://pbs.twimg.com/thumb/a.jpg");
     expect(findPoster({ media_urls: ["https://video.twimg.com/v.mp4", "https://pbs.twimg.com/media/b.png?name=large"] })).toBe("https://pbs.twimg.com/media/b.png?name=large");
     expect(findPoster({ media_urls: ["http://x/c.jpg"] })).toBeNull();
+    expect(findPoster({ image: "https://scontent.xx.fbcdn.net/a" })).toBe("https://scontent.xx.fbcdn.net/a");
+    expect(findPoster({ image: "not a url" })).toBeNull();
     expect(findPoster(null)).toBeNull();
   });
 });

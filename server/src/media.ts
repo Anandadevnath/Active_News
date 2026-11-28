@@ -4,6 +4,9 @@ export const DESCRIPTION_MAX = 280;
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
 const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"]);
 const TIKTOK_VIDEO_RE = /^https:\/\/(?:www\.)?tiktok\.com\/@[\w.-]+\/video\/(\d+)(?:[?#]|$)/i;
+/** Watch, page/reel and fb.watch video permalinks — the shapes the facebook source keeps. */
+const FACEBOOK_VIDEO_RE =
+  /^https:\/\/(?:www\.)?facebook\.com\/(?:watch\/?|[^/]+\/videos\/\d+|reel\/\d+)|^https:\/\/fb\.watch\//i;
 const VIDEO_FILE_RE = /^https:\/\/[^\s"']+\.(mp4|webm)(\?[^\s"']*)?$/i;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#039": "'", "#39": "'", nbsp: " " };
 
@@ -73,6 +76,11 @@ export function findNumber(raw: unknown, keys: readonly string[]): number | unde
     if (found !== undefined) return found;
   }
   return undefined;
+}
+
+/** True for the Facebook video permalinks that embed via facebook.com/plugins/video.php. */
+export function facebookVideo(url: string | null | undefined): boolean {
+  return typeof url === "string" && FACEBOOK_VIDEO_RE.test(url);
 }
 
 export function videoFor(url: string, fileUrl?: string | null): Video | null {
