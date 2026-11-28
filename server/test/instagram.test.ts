@@ -30,11 +30,14 @@ describe("instagram rows", () => {
     });
   });
 
-  it("drops rows without a permalink and non-https media", () => {
+  it("drops rows without a permalink, non-https media, and posts that are not videos", () => {
     expect(parseInstagramRow({ caption: "no url" }, "nasa")).toBeNull();
     expect(parseInstagramRow({ ...post, url: "http://www.instagram.com/p/x/" }, "nasa")).toBeNull();
-    expect(parseInstagramRow({ ...post, video: "http://cdn/x.mp4" }, "nasa")?.video).toBeNull();
+    expect(parseInstagramRow({ ...post, video: "http://cdn/x.mp4" }, "nasa")).toBeNull(); // non-https mp4: not a playable video, not kept as a photo either
     expect(parseInstagramRow({ ...post, taken: "not a date" }, "nasa")?.publishedAt).toBeNull();
+    // photo and carousel posts carry no mp4: dropped, the feed keeps videos and reels only
+    expect(parseInstagramRow({ ...post, video: "" }, "nasa")).toBeNull();
+    expect(parseInstagramRow({ ...post, video: undefined }, "nasa")).toBeNull();
   });
 
   it("falls back to an account title when the caption is empty", () => {
@@ -43,16 +46,18 @@ describe("instagram rows", () => {
 });
 
 describe("fetch", () => {
-  it("reads one curated account per fetch and pages deeper down the list", async () => {
-    runOpenCli.mockResolvedValue([post]);
+  it("reads one curated account per fetch, keeps its videos and drops the photos", async () => {
+    const photo = { url: "https://www.instagram.com/p/PHOTO111111/", caption: "a photo", cover: "https://cdninstagram.com/c.jpg" };
+    runOpenCli.mockResolvedValue([post, photo]);
     const first = await fetchInstagram(null);
-    expect(runOpenCli).toHaveBeenCalledWith("instagram", ["user", expect.any(String), "--limit", "12"], expect.any(Number));
+    expect(runOpenCli).toHaveBeenCalledWith("instagram", ["user", expect.any(String), "--limit", "18"], expect.any(Number));
     const account = (runOpenCli.mock.calls[0]![1] as string[])[1]!;
     expect(INSTAGRAM_ACCOUNTS).toContain(account);
     expect(first.items).toHaveLength(1);
+    expect(first.items[0]!.url).toBe(post.url);
     expect(first.next).toBe("1");
 
     await fetchInstagram("1");
-    expect(runOpenCli).toHaveBeenLastCalledWith("instagram", ["user", INSTAGRAM_ACCOUNTS[1]!, "--limit", "12"], expect.any(Number));
+    expect(runOpenCli).toHaveBeenLastCalledWith("instagram", ["user", INSTAGRAM_ACCOUNTS[1]!, "--limit", "18"], expect.any(Number));
   });
 });

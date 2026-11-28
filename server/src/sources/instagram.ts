@@ -4,7 +4,9 @@ import { runOpenCli, type OpenCliRow } from "./browser.js";
 import { INSTAGRAM_ACCOUNTS, rotation, stepOf } from "./interests.js";
 
 const OPENCLI_TIMEOUT_MS = 90_000;
-const ACCOUNT_LIMIT = "12";
+// Videos and reels are roughly half of each account's posts, so read more than the
+// batch the feed keeps, or a fetch returns too few items to be worth its 90 s budget.
+const ACCOUNT_LIMIT = "18";
 const nextRefresh = rotation(INSTAGRAM_ACCOUNTS.length, 1);
 
 /** A row of the patched `opencli instagram user` adapter (see docs/opencli/instagram-user.js). */
@@ -34,6 +36,9 @@ export function parseInstagramRow(row: InstagramRow, account: string): RawItem |
   if (!url) return null; // without the permalink the post cannot link, embed or dedupe
   const text = typeof row.caption === "string" ? row.caption : "";
   const video = httpsUrl(row.video);
+  // The feed keeps videos and reels only: a post without a progressive mp4 is a photo or
+  // carousel, which the adapters' covers cannot represent as well as a playable clip.
+  if (!video) return null;
   return {
     platform: "instagram",
     title: clip(text, 140) || `${account} on Instagram`,
@@ -42,8 +47,8 @@ export function parseInstagramRow(row: InstagramRow, account: string): RawItem |
     description: clip(text),
     publishedAt: isoOrNull(row.taken),
     discussionUrl: null,
-    // Video posts carry a signed progressive mp4; photo and carousel posts show their cover image.
-    video: video ? { kind: "file", url: video } : null,
+    // Signed progressive mp4 — plays inline through the file player (media-src https:).
+    video: { kind: "file", url: video },
     thumbnail: httpsUrl(row.cover),
     metrics: { score: row.likes, comments: row.comments, views: row.views },
   };
@@ -51,9 +56,10 @@ export function parseInstagramRow(row: InstagramRow, account: string): RawItem |
 
 /**
  * Instagram gates every read behind a login, so this source needs `agent-reach login instagram`
- * once. Each fetch reads one curated account's recent posts through the shared Agent Reach browser;
- * refreshes and deeper pages take turns down the account list, so the pool grows across accounts.
- * Instagram has no post search (only user search), so the pool is searched instead.
+ * once. Each fetch reads one curated account's recent videos and reels (photos and carousels are
+ * dropped) through the shared Agent Reach browser; refreshes and deeper pages take turns down the
+ * account list, so the pool grows across accounts. Instagram has no post search (only user
+ * search), so the pool is searched instead.
  */
 export async function fetchInstagram(cursor: string | null): Promise<Page> {
   const step = cursor === null ? nextRefresh()[0]! : stepOf(cursor);
