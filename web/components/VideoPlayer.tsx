@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element -- thumbnails come from many external hosts */
 import { useState } from "react";
 
-import { isTikTokId, isYoutubeId, safeUrl } from "@/lib/format";
+import { isYoutubeId, safeUrl } from "@/lib/format";
 import type { Video } from "@/lib/types";
 
 import { PlayIcon } from "./icons";
@@ -18,11 +18,9 @@ interface VideoPlayerProps {
 
 export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10";
 
-/** The click-to-load iframe for YouTube, TikTok and Facebook videos; null for kinds without an embed. */
+/** The click-to-load iframe for YouTube videos; null for kinds without an embed. */
 function embedSrc(video: Video): string | null {
   if (video.kind === "youtube") return `https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1`;
-  if (video.kind === "tiktok") return `https://www.tiktok.com/player/v1/${video.id}?autoplay=1&music_info=1&description=1`;
-  if (video.kind === "facebook") return `https://www.facebook.com/plugins/video.php?href=${encodeURIComponent(video.url)}&show_text=false&autoplay=1`;
   return null;
 }
 
@@ -48,9 +46,7 @@ export function VideoPlayer({ video, thumbnail, title, onPlayingChange }: VideoP
   }
 
   const src = embedSrc(video);
-  const playable =
-    src !== null &&
-    (video.kind === "youtube" ? isYoutubeId(video.id) : video.kind === "tiktok" ? isTikTokId(video.id) : video.kind === "facebook");
+  const playable = src !== null && isYoutubeId(video.id);
   if (!playable || src === null) return null;
 
   if (!open) {

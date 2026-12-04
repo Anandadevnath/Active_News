@@ -94,7 +94,7 @@ export async function runCli(bin: string, args: readonly string[], timeoutMs: nu
     return stdout;
   } catch (err) {
     const e = err as NodeJS.ErrnoException & { stdout?: string; stderr?: string; killed?: boolean };
-    if (e.stdout?.trim()) return e.stdout; // agent-reach exits non-zero but still prints its JSON error
+    if (e.stdout?.trim()) return e.stdout; // some CLIs exit non-zero but still print their JSON
     if (e.code === "ENOENT") throw new Error(`${bin} not found; see README setup`);
     if (e.killed) throw new Error(`${bin} timed out after ${timeoutMs / 1000}s`);
     throw new Error(`${bin} failed: ${(e.stderr ?? e.message).trim().slice(0, 200)}`);

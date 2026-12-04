@@ -66,12 +66,12 @@ describe("Latest search merge", () => {
   it("reports a failing platform without holding the others back", async () => {
     const merge = new LatestMerge({
       reddit: pagesOf(range("r", 0, 25, "reddit")),
-      twitter: async () => {
+      bluesky: async () => {
         throw new Error("NEED_LOGIN");
       },
     });
     const first = await merge.page(0);
     expect(first.items).toHaveLength(25);
-    expect(first.errors).toContainEqual({ platform: "twitter", error: "NEED_LOGIN" });
+    expect(first.errors).toContainEqual({ platform: "bluesky", error: "NEED_LOGIN" });
   });
 });

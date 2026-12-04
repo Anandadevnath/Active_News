@@ -3,10 +3,6 @@ import type { Video } from "./types.js";
 export const DESCRIPTION_MAX = 280;
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
 const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"]);
-const TIKTOK_VIDEO_RE = /^https:\/\/(?:www\.)?tiktok\.com\/@[\w.-]+\/video\/(\d+)(?:[?#]|$)/i;
-/** Watch, page/reel and fb.watch video permalinks — the shapes the facebook source keeps. */
-const FACEBOOK_VIDEO_RE =
-  /^https:\/\/(?:www\.)?facebook\.com\/(?:watch\/?|[^/]+\/videos\/\d+|reel\/\d+)|^https:\/\/fb\.watch\//i;
 const VIDEO_FILE_RE = /^https:\/\/[^\s"']+\.(mp4|webm)(\?[^\s"']*)?$/i;
 const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', "#039": "'", "#39": "'", nbsp: " " };
 
@@ -48,11 +44,6 @@ export function isVideoFile(url: unknown): url is string {
   return typeof url === "string" && VIDEO_FILE_RE.test(url);
 }
 
-/** The numeric id of a tiktok.com/@user/video/<id> page; photo posts (and any other link) give null. */
-export function tikTokId(url: string | null | undefined): string | null {
-  return url ? (TIKTOK_VIDEO_RE.exec(url)?.[1] ?? null) : null;
-}
-
 /** Depth-first search of a JSON blob for the first https mp4/webm URL. */
 export function findVideoFile(raw: unknown): string | null {
   if (isVideoFile(raw)) return raw;
@@ -78,16 +69,9 @@ export function findNumber(raw: unknown, keys: readonly string[]): number | unde
   return undefined;
 }
 
-/** True for the Facebook video permalinks that embed via facebook.com/plugins/video.php. */
-export function facebookVideo(url: string | null | undefined): boolean {
-  return typeof url === "string" && FACEBOOK_VIDEO_RE.test(url);
-}
-
 export function videoFor(url: string, fileUrl?: string | null): Video | null {
   const youtube = youtubeId(url);
   if (youtube) return { kind: "youtube", id: youtube };
-  const tiktok = tikTokId(url);
-  if (tiktok) return { kind: "tiktok", id: tiktok };
   return fileUrl && isVideoFile(fileUrl) ? { kind: "file", url: fileUrl } : null;
 }
 

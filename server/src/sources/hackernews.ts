@@ -6,7 +6,13 @@ import { fetchJson } from "./http.js";
 import { QueryPager } from "./pager.js";
 
 const API = "https://hacker-news.firebaseio.com/v0";
-const LISTS = ["topstories", "beststories", "newstories"]; // ~1,200 ids, top first
+// Every list HN publishes (polls have no list endpoint), so Ask/Show/Jobs/Polls reach the feed too.
+const LISTS = ["topstories", "beststories", "newstories", "askstories", "showstories", "jobstories"];
+const FRONT_PAGE = 30; // the live refresh reads the front page first, so the top stories stay the same
+const SPECIAL_LISTS = ["askstories", "showstories", "jobstories"]; // newest items of each, on every refresh
+const SPECIAL_PER_REFRESH = 10;
+const STORY_TYPES = new Set(["story", "job", "poll"]);
+const ALGOLIA_TAGS = "(story,job,poll)"; // Algolia's OR syntax: jobs and polls are searchable too
 const PAGE_SIZE = 30;
 const SEARCH_PAGE_SIZE = 50;
 
@@ -31,10 +37,19 @@ interface AlgoliaHit {
   num_comments?: number | null;
   created_at_i?: number;
   story_text?: string | null;
+  job_text?: string | null;
+  _tags?: string[];
+}
+
+/** HN's item type from Algolia's tags, so jobs and polls keep their identity. */
+function hitType(tags: readonly string[] | undefined): string {
+  if (tags?.includes("job")) return "job";
+  if (tags?.includes("poll")) return "poll";
+  return "story";
 }
 
 export function parseHnItem(raw: HnItem | null): RawItem | null {
-  if (!raw || raw.type !== "story" || !raw.title) return null;
+  if (!raw || !raw.title || !STORY_TYPES.has(raw.type ?? "story")) return null;
   const discussionUrl = `https://news.ycombinator.com/item?id=${raw.id}`;
   const url = raw.url ?? discussionUrl;
   const video = videoFor(url);
@@ -55,20 +70,61 @@ export function parseHnItem(raw: HnItem | null): RawItem | null {
 export function parseAlgoliaHit(h: AlgoliaHit): RawItem | null {
   return parseHnItem({
     id: Number(h.objectID),
-    type: "story",
+    type: hitType(h._tags),
     title: h.title,
     url: h.url ?? undefined,
     by: h.author,
     score: h.points ?? 0,
     descendants: h.num_comments ?? 0,
     time: h.created_at_i,
-    text: h.story_text ?? undefined,
+    text: h.story_text ?? h.job_text ?? undefined,
   });
 }
 
+/**
+ * Every id HN lists, taken from the lists in turn (top, best, new, Ask, Show, Jobs) so deeper feed pages bring
+ * every kind of post early instead of reaching the short lists only after ~35 pages of stories.
+ */
 async function allIds(): Promise<number[]> {
   const lists = await Promise.all(LISTS.map((l) => fetchJson<number[]>(`${API}/${l}.json`)));
-  return [...new Set(lists.flat())];
+  const seen = new Set<number>();
+  const rounds = Math.max(0, ...lists.map((l) => l.length));
+  const ids: number[] = [];
+  for (let r = 0; r < rounds; r += 1) {
+    for (const list of lists) {
+      const id = list[r];
+      if (id !== undefined && !seen.has(id)) {
+        seen.add(id);
+        ids.push(id);
+      }
+    }
+  }
+  return ids;
+}
+
+const ENRICHED_MAX = 2_000; // article meta tags read once per story; the front page is re-read every minute
+const enriched = new Set<string>();
+
+/** Fill an article's description/preview image, once per story for the life of the process. */
+function enrichOnce(item: RawItem): Promise<RawItem> {
+  if (enriched.has(item.url)) return Promise.resolve(item);
+  return withArticleMeta(item).then((done) => {
+    if (enriched.size >= ENRICHED_MAX) enriched.clear();
+    enriched.add(done.url);
+    return done;
+  });
+}
+
+/** The front page (top stories) plus the newest Ask, Show and Job posts, so every kind of HN content is in the feed. */
+async function livePage(): Promise<RawItem[]> {
+  const [top, ...special] = await Promise.all([
+    fetchJson<number[]>(`${API}/topstories.json`),
+    ...SPECIAL_LISTS.map((l) => fetchJson<number[]>(`${API}/${l}.json`)),
+  ]);
+  const ids = [...new Set([...top.slice(0, FRONT_PAGE), ...special.flatMap((l) => l.slice(0, SPECIAL_PER_REFRESH))])];
+  const raws = await Promise.all(ids.map((id) => fetchJson<HnItem | null>(`${API}/item/${id}.json`)));
+  const items = raws.map(parseHnItem).filter((i): i is RawItem => i !== null);
+  return Promise.all(items.map(enrichOnce));
 }
 
 const ALGOLIA_CURSOR = "algolia:";
@@ -98,7 +154,7 @@ export function nextHnCursor(cursor: HnCursor, data: AlgoliaPage, pageSize: numb
 async function algoliaPage(endpoint: "search" | "search_by_date", params: Record<string, string>, cursor: HnCursor) {
   const query = new URLSearchParams({
     ...params,
-    tags: "story",
+    tags: ALGOLIA_TAGS,
     hitsPerPage: String(SEARCH_PAGE_SIZE),
     page: String(cursor.page),
     ...(cursor.before ? { numericFilters: `created_at_i<${cursor.before}` } : {}),
@@ -109,8 +165,9 @@ async function algoliaPage(endpoint: "search" | "search_by_date", params: Record
 }
 
 /**
- * cursor = offset into top -> best -> new (Page 0 is the live front page). After those ~1,200 stories,
- * every older story newest first from Algolia ("algolia:<page>:<before>"), so the feed never ends.
+ * cursor = offset into top -> best -> new -> newest Ask/Show/Jobs (Page 0 is the live front page plus the newest
+ * Ask, Show and Job posts). After those ~1,200 stories, every older story newest first from Algolia
+ * ("algolia:<page>:<before>"), so the feed never ends.
  */
 export async function fetchHackerNews(cursor: string | null): Promise<Page> {
   if (cursor?.startsWith(ALGOLIA_CURSOR)) {
@@ -118,7 +175,8 @@ export async function fetchHackerNews(cursor: string | null): Promise<Page> {
     const result = await algoliaPage("search_by_date", {}, { page: page || 0, before: before || null });
     return { items: result.items, next: result.next && `${ALGOLIA_CURSOR}${result.next.page}:${result.next.before ?? 0}` };
   }
-  const offset = Number(cursor ?? 0);
+  if (cursor === null) return { items: await livePage(), next: String(FRONT_PAGE) };
+  const offset = Number(cursor);
   const ids = await allIds();
   const slice = ids.slice(offset, offset + PAGE_SIZE);
   const raws = await Promise.all(slice.map((id) => fetchJson<HnItem | null>(`${API}/item/${id}.json`)));

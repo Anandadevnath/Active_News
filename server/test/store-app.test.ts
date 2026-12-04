@@ -102,15 +102,15 @@ describe("NewsStore pool", () => {
   });
 
   it("starts a slow platform's next page earlier when it reads further ahead", async () => {
-    const plain = pagedSource(10, 20, "twitter");
-    const ahead = { ...pagedSource(10, 20, "twitter"), readAhead: 60 };
+    const plain = pagedSource(10, 20, "bluesky");
+    const ahead = { ...pagedSource(10, 20, "bluesky"), readAhead: 60 };
     for (const source of [plain, ahead]) {
-      const store = new NewsStore({ twitter: source });
-      await store.refresh("twitter");
-      await store.loadMore("twitter");
-      await store.loadMore("twitter"); // 60 stories collected
+      const store = new NewsStore({ bluesky: source });
+      await store.refresh("bluesky");
+      await store.loadMore("bluesky");
+      await store.loadMore("bluesky"); // 60 stories collected
       source.calls.length = 0;
-      await store.feed("twitter", 0, 10); // reader is 50 stories from the end
+      await store.feed("bluesky", 0, 10); // reader is 50 stories from the end
     }
     expect(plain.calls).toEqual([]);
     expect(ahead.calls).toEqual(["3"]);
@@ -118,7 +118,7 @@ describe("NewsStore pool", () => {
 
   it("answers a page the quick platforms filled without waiting for a slow one", async () => {
     const slow = { intervalMs: 1000, fetch: () => new Promise<Page>(() => {}) }; // never answers
-    const store = new NewsStore({ hackernews: pagedSource(1, 40), twitter: slow });
+    const store = new NewsStore({ hackernews: pagedSource(1, 40), bluesky: slow });
     const started = Date.now();
     const page = await store.feed("all", 0, 30);
     expect(page.items).toHaveLength(30);
@@ -257,7 +257,7 @@ describe("Searcher", () => {
     let finishSlow = (_: RawItem[]) => {};
     const sources = {
       hackernews: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: async () => [item("https://hn/1", 5, "hackernews", "Mars quick")] },
-      twitter: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: (_q: string, page: number) => (page === 0 ? new Promise<RawItem[]>((r) => (finishSlow = r)) : Promise.resolve([])) },
+      bluesky: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: (_q: string, page: number) => (page === 0 ? new Promise<RawItem[]>((r) => (finishSlow = r)) : Promise.resolve([])) },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const searcher = new Searcher(new NewsStore(sources), sources);
     vi.useFakeTimers();
@@ -265,10 +265,10 @@ describe("Searcher", () => {
       for (const sort of ["hot", "latest"] as const) {
         const quick = searcher.search("mars", "all", 0, sort, true);
         await vi.advanceTimersByTimeAsync(1_500);
-        expect(await quick).toMatchObject({ partial: true, pending: ["twitter"] });
+        expect(await quick).toMatchObject({ partial: true, pending: ["bluesky"] });
         expect((await quick).items.map((i) => i.url)).toEqual(["https://hn/1"]);
         const full = searcher.search("mars", "all", 0, sort);
-        finishSlow([item("https://x/1", 5, "twitter", "Mars slow")]);
+        finishSlow([item("https://x/1", 5, "bluesky", "Mars slow")]);
         const page = await full;
         expect(page.partial).toBeUndefined();
         expect(page.items.map((i) => i.url).sort()).toEqual(["https://hn/1", "https://x/1"]);
@@ -325,10 +325,10 @@ describe("Searcher", () => {
 
   it("reports a failing platform without failing the search", async () => {
     const sources = {
-      twitter: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: async () => { throw new Error("NEED_LOGIN"); } },
+      bluesky: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: async () => { throw new Error("NEED_LOGIN"); } },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const result = await new Searcher(new NewsStore(sources), sources).search("x", "all", 0);
-    expect(result).toEqual({ items: [], hasMore: false, errors: [{ platform: "twitter", error: "NEED_LOGIN" }] });
+    expect(result).toEqual({ items: [], hasMore: false, errors: [{ platform: "bluesky", error: "NEED_LOGIN" }] });
   });
 });
 

@@ -1,9 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { fetchJson, fetchText } = vi.hoisted(() => ({ fetchJson: vi.fn(), fetchText: vi.fn() }));
-vi.mock("../src/sources/http.js", () => ({ fetchJson, fetchText }));
+vi.mock("../src/sources/http.js", () => ({ fetchJson, fetchText, fetchPublicText: vi.fn(async () => { throw new Error("no article"); }) }));
 
-const { searchHackerNews } = await import("../src/sources/hackernews.js");
+const { fetchHackerNews, searchHackerNews } = await import("../src/sources/hackernews.js");
 const { parseNewsRss, RATE_LIMITED, resetNewsState, searchNews, weekPage } = await import("../src/sources/news.js");
 
 const rss = (...titles: string[]) =>
@@ -17,7 +17,29 @@ beforeEach(() => {
   resetNewsState();
 });
 
+describe("Hacker News feed", () => {
+  it("puts the newest Ask, Show and Job posts on the live page, and keeps the front page's own next cursor", async () => {
+    const list = { topstories: [1, 2], askstories: [3], showstories: [4], jobstories: [5] };
+    fetchJson.mockImplementation(async (url: string) => {
+      const name = url.split("/").at(-1)!.replace(".json", "");
+      if (name === "item") throw new Error("unexpected");
+      if (list[name as keyof typeof list]) return list[name as keyof typeof list];
+      const id = Number(url.match(/item\/(\d+)\.json/)?.[1]);
+      return { id, type: id === 5 ? "job" : "story", title: `T${id}`, by: "u", time: 1, url: id === 3 ? undefined : `https://example.com/${id}` };
+    });
+    const page = await fetchHackerNews(null);
+    expect(page.items.map((i) => i.title)).toEqual(["T1", "T2", "T3", "T4", "T5"]);
+    expect(page.next).toBe("30");
+  });
+});
+
 describe("Hacker News search", () => {
+  it("searches every story kind, so jobs and polls are found too", async () => {
+    fetchJson.mockResolvedValue({ hits: [], nbPages: 0 });
+    await searchHackerNews("is hiring", 0);
+    expect(new URL(fetchJson.mock.calls[0]![0] as string).searchParams.get("tags")).toBe("(story,job,poll)");
+  });
+
   it("searches a question's keywords, lets Algolia drop words from the end, and uses search_by_date for latest", async () => {
     fetchJson.mockResolvedValue({ hits: [], nbPages: 0 });
     await searchHackerNews("why is rice price rising", 0);
