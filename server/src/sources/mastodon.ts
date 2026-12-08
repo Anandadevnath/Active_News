@@ -88,11 +88,14 @@ async function tagTimeline(tag: string, any: readonly string[], maxId?: string):
  * Mastodon ignores any[] when the path tag was never used, so an empty first page retries with the first word as the
  * path tag (cursor then carries the FALLBACK prefix).
  */
-async function tagPage(words: readonly string[], maxId?: string): Promise<CursorPage<string>> {
-  const tag = tagSlug(words.join(""));
+async function tagPage(words: readonly string[], maxId?: string, whole?: string): Promise<CursorPage<string>> {
+  const joined = tagSlug(words.join(""));
+  const tag = whole || joined;
   if (!tag) return { items: [], next: null };
-  const lower = words.map((w) => w.toLowerCase());
-  const fallback = () => [tagSlug(lower[0]!), [tag, ...lower.slice(1)]] as const;
+  // a title's hashtag keeps its small words (#wherewindsmeet); the keywords' own tag (#windsmeet) is then one of the others
+  const lower = [...new Set([...(whole && joined && whole !== joined ? [joined] : []), ...words.map((w) => w.toLowerCase())])];
+  const plain = words.map((w) => w.toLowerCase());
+  const fallback = () => [tagSlug(plain[0] ?? ""), [joined, ...plain.slice(1)]] as const; // the keywords alone, as before
   let statuses: MastoStatus[];
   let prefix = "";
   if (maxId?.startsWith(FALLBACK)) {
@@ -100,8 +103,8 @@ async function tagPage(words: readonly string[], maxId?: string): Promise<Cursor
     statuses = await tagTimeline(first, any, maxId.slice(FALLBACK.length));
     prefix = FALLBACK;
   } else {
-    statuses = await tagTimeline(tag, words.length > 1 ? lower : [], maxId);
-    if (statuses.length === 0 && words.length > 1 && !maxId && tagSlug(lower[0]!)) {
+    statuses = await tagTimeline(tag, lower.length > 1 ? lower : [], maxId);
+    if (statuses.length === 0 && lower.length > 1 && !maxId && tagSlug(plain[0] ?? "")) {
       const [first, any] = fallback();
       statuses = await tagTimeline(first, any);
       prefix = FALLBACK;
@@ -115,10 +118,14 @@ const trends = (offset: number) => fetchJson<MastoStatus[]>(`${BASE}/trends/stat
 
 const searchPager = new QueryPager<string>();
 
+const TITLE_MAX_WORDS = 3;
+/** A short query read as a name, small words kept ("where winds meet" -> wherewindsmeet); longer ones are questions. */
+const titleTag = (query: string) => (query.trim().split(/\s+/).length <= TITLE_MAX_WORDS ? tagSlug(query) : undefined);
+
 /** Hashtag timelines are newest first only, so hot and latest read the same pages. */
 export async function searchMastodon(query: string, page: number, _sort: Sort = "hot"): Promise<RawItem[]> {
   if (page >= SEARCH_PAGES) return [];
-  const items = await searchPager.page(query, page, (maxId) => tagPage(keywords(query), maxId));
+  const items = await searchPager.page(query, page, (maxId) => tagPage(keywords(query), maxId, titleTag(query)));
   return filterByQuery(items, (i) => `${i.title} ${i.description}`, query);
 }
 

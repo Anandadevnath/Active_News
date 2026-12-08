@@ -32,7 +32,9 @@ describe("4chan search", () => {
     ]);
     await fetchFourchan();
     const items = await searchFourchan("zoro one piece", 0);
-    expect(items.map((i) => i.title)).toContain("Anime General");
+    const found = items.find((i) => i.title === "Anime General");
+    // the card shows the reply that matched, not an OP that never names the topic
+    expect(found?.description).toBe("zoro finally found the one piece");
     expect(items.map((i) => i.title)).not.toContain("Cooking");
   });
 
@@ -40,7 +42,7 @@ describe("4chan search", () => {
     mockSources([]);
     await searchFourchan("one piece zoro", 0);
     const searches = fetchJson.mock.calls.map(([url]) => new URL(url as string)).filter((u) => u.pathname.includes("chan/search"));
-    expect(searches.some((u) => u.searchParams.get("text") === "+one +piece +zoro" && u.searchParams.get("results") === "thread")).toBe(true);
+    expect(searches.some((u) => u.searchParams.get("text") === "+one +piece +zoro" && !u.searchParams.has("results"))).toBe(true);
     expect(searches.some((u) => u.searchParams.get("subject") === "+one +piece +zoro")).toBe(true);
   });
 
@@ -58,6 +60,23 @@ describe("4chan search", () => {
     // page 2 asks the same archives for the same words, so the offsets do not slide
     expect(second.length).toBeGreaterThan(0);
     expect(second.every((u) => (u.searchParams.get("text") ?? u.searchParams.get("subject")) === "+next +chapter")).toBe(true);
+  });
+
+  it("drops archive posts that only have the words apart, and shows the matching reply itself", async () => {
+    fetchJson.mockImplementation(async (url: string) => {
+      if (!url.includes("chan/search") || !url.includes("desuarchive.org") || !url.includes("text=")) return { error: "No results found." };
+      return {
+        0: {
+          posts: [
+            { num: "7", thread_num: "1", comment: "Where Winds Meet patch is out", timestamp: 3, board: { shortname: "v" } },
+            { num: "8", thread_num: "2", comment: "will they even meet in Winds of Winter", timestamp: 2, board: { shortname: "lit" } },
+          ],
+        },
+      };
+    });
+    const items = await searchFourchan("where winds meet", 0);
+    expect(items.map((i) => i.title)).toEqual(["Where Winds Meet patch is out"]);
+    expect(items[0]!.url).toContain("/v/thread/1/#7"); // the reply, inside its thread
   });
 
   it("returns an archived clip as a playable video", async () => {

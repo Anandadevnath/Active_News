@@ -90,6 +90,20 @@ describe("NewsStore pool", () => {
     expect(new Set([...first.items, ...second.items].map((i) => i.id)).size).toBe(60);
   });
 
+  it("reads past deep pages it already holds (restored from a snapshot) instead of answering an empty page", async () => {
+    const source = pagedSource(6, 20);
+    const before = new NewsStore({ hackernews: source });
+    await before.refresh("hackernews");
+    await before.loadMore("hackernews");
+    await before.loadMore("hackernews"); // pages 0-2 collected
+    const snap = JSON.parse(JSON.stringify(before.snapshot()));
+    const after = new NewsStore({ hackernews: pagedSource(6, 20) });
+    after.restore(snap); // 60 stories, but the cursor starts over at the top
+    const deep = await after.feed("hackernews", 60, 20);
+    expect(deep.items).toHaveLength(20);
+    expect(deep.items.every((i) => !snap.pools.hackernews.some((r: RawItem) => r.url === i.url))).toBe(true);
+  });
+
   it("keeps deep scrolling mixed: a small platform pages in even when another has a big pool", async () => {
     const big = { intervalMs: 1000, fetch: async (): Promise<Page> => ({ items: Array.from({ length: 150 }, (_, i) => item(`https://4chan/${i}`, 1, "4chan")), next: null }) };
     const paged = pagedSource(10, 20, "youtube");

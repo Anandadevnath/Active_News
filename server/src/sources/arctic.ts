@@ -15,6 +15,7 @@ import { parseListing, type RedditPostData } from "./reddit.js";
  */
 const ARCTIC = "https://arctic-shift.photon-reddit.com/api";
 const PULLPUSH = "https://api.pullpush.io/reddit/search/submission/";
+const PULLPUSH_TIMEOUT_MS = 8_000; // PullPush is often down; waiting the full 20 s pushes the whole search past its 25 s limit
 const FEED_PER_SUB = 10;
 const SEARCH_PER_SUB = 25;
 const PULLPUSH_PAGE = 50;
@@ -132,7 +133,9 @@ export interface NamedSubreddits {
  */
 export async function topicSubreddits(query: string): Promise<NamedSubreddits> {
   const words = keywords(query).map((w) => w.replace(/[^a-z0-9]/g, "")).filter(Boolean);
-  const joins = [...new Set([words.join(""), words.slice(0, 2).join(""), words[0] ?? ""])];
+  // a title keeps its small words: "where winds meet" is r/WhereWindsMeet, which the keywords alone ("winds meet") miss
+  const whole = query.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const joins = [...new Set([whole, words.join(""), words.slice(0, 2).join(""), words[0] ?? ""].filter(Boolean))];
   const pick = (subs: SubredditInfo[]) =>
     subs
       .filter((s) => s.display_name && !s.over18 && (s.subscribers ?? 0) >= MIN_SUBSCRIBERS)
@@ -144,8 +147,8 @@ export async function topicSubreddits(query: string): Promise<NamedSubreddits> {
     const found = pick(lookups[n]!);
     // a one-word prefix finds unrelated names ("ado" -> r/AdoptMeRBX, bigger than r/ADO): then only r/<word> itself counts
     const forms = [join, `${join}s`, `${join}es`]; // "movie" -> r/movies
-    const full = words.length > 1 ? found : pick(lookups[n]!.filter((s) => forms.includes(s.display_name?.toLowerCase() ?? "")));
-    if (n === 0 && full.length > 0) return { full, partial: [] };
+    const full = words.length > 1 || (join === whole && whole !== words.join("")) ? found : pick(lookups[n]!.filter((s) => forms.includes(s.display_name?.toLowerCase() ?? "")));
+    if ((n === 0 || join === whole || join === words.join("")) && full.length > 0) return { full, partial: [] };
     const others = words.filter((w) => !join.includes(w));
     const kept = found.filter((name) => name.toLowerCase() === join || others.some((w) => name.toLowerCase().includes(w)));
     if (n > 0 && kept.length > 0) return { full: [], partial: kept };
@@ -188,7 +191,7 @@ export interface RedditSearchCursor {
 async function pullpushTitle(query: string, before?: number): Promise<RedditPostData[]> {
   const params = new URLSearchParams({ title: keywords(query).join(" "), size: String(PULLPUSH_PAGE), sort: "desc", sort_type: "created_utc" });
   if (before) params.set("before", String(Math.floor(before)));
-  const data = await limited(() => fetchJson<ArcticResponse<RedditPostData>>(`${PULLPUSH}?${params}`));
+  const data = await limited(() => fetchJson<ArcticResponse<RedditPostData>>(`${PULLPUSH}?${params}`, PULLPUSH_TIMEOUT_MS));
   return data.data ?? [];
 }
 

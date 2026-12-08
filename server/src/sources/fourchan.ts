@@ -90,11 +90,11 @@ async function workSafeBoards(now = Date.now()): Promise<string[]> {
   return boardList.boards;
 }
 
-/** Per board: the catalog stories, plus the text search should look at (title, OP, and the preview replies). */
+/** Per board: the catalog stories, plus each thread's preview replies (search also looks at those). */
 interface Catalog {
   at: number;
   items: RawItem[];
-  text: Map<string, string>;
+  replies: Map<string, string[]>;
 }
 
 const catalogs = new Map<string, Catalog>();
@@ -104,7 +104,7 @@ async function catalogFor(board: string): Promise<Catalog> {
   if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit;
   const pages = await chanGet<{ threads?: FourchanThread[] }[]>(`https://a.4cdn.org/${board}/catalog.json`);
   const items: RawItem[] = [];
-  const text = new Map<string, string>();
+  const replies = new Map<string, string[]>();
   for (const page of pages) {
     for (const t of page.threads ?? []) {
       if (t.sticky) continue;
@@ -112,11 +112,10 @@ async function catalogFor(board: string): Promise<Catalog> {
       if (!item) continue;
       items.push(item);
       // a topic discussed in a live thread's replies should find the thread, not only one named in its subject
-      const replies = (t.last_replies ?? []).map((r) => stripHtml(r.com)).join(" ");
-      text.set(item.url, `${item.title} ${item.description} ${replies}`);
+      replies.set(item.url, (t.last_replies ?? []).map((r) => stripHtml(r.com).replace(/>>\d+\s*/g, "").trim()).filter(Boolean));
     }
   }
-  const catalog = { at: Date.now(), items, text };
+  const catalog = { at: Date.now(), items, replies };
   catalogs.set(board, catalog);
   return catalog;
 }
@@ -254,7 +253,8 @@ async function foolFuukaPage(
       boards: boards.join("."),
       // "+word" makes FoolFuuka require the word (a plain "a b c" is a loose best-match ranking)
       [field]: kws.slice(0, kept).map((k) => `+${k}`).join(" "),
-      results: "thread", // every matching thread, including ones whose replies mention the topic
+      // no `results: "thread"`: that answers with each thread's opening post, which often never names the topic a
+      // reply was about ("One Piece" for a search on "where winds meet"); the matching post itself is the result
       order: "desc",
       page: String(page),
     });
@@ -266,8 +266,12 @@ async function foolFuukaPage(
       const posts = data.error ? [] : (data["0"]?.posts ?? []);
       if (posts.length > 0) {
         rememberKeywords(key, kws.slice(0, kept));
+        // "+winds +meet" finds the words anywhere in a post (Winds of Winter chatter); keep posts that say what was asked,
+        // checked on the whole post, before it is clipped for the card
+        const asked = kws.slice(0, kept).join(" ");
+        const said = filterByQuery(posts, (p) => `${stripHtml(p.title)} ${stripHtml(p.comment)}`, asked);
         return {
-          items: posts.map((p) => parseArchivePost(p, host)).filter((i): i is RawItem => i !== null),
+          items: said.map((p) => parseArchivePost(p, host)).filter((i): i is RawItem => i !== null),
           more: posts.length >= ARCHIVE_PAGE_SIZE,
           kws: kws.slice(0, kept),
         };
@@ -336,7 +340,7 @@ async function warosuSearch(query: string, page: number): Promise<{ items: RawIt
         task: "search2",
         ghost: "false",
         search_ord: "new",
-        search_res: "op", // one row per matching thread, not one per matching reply
+        search_res: "post", // the matching post itself, not its thread's opening post (which may be about something else)
         [field]: text,
         offset: String(offset),
       });
@@ -354,7 +358,7 @@ async function warosuSearch(query: string, page: number): Promise<{ items: RawIt
       }
       await sleep(150); // stay polite between the same board's two searches
     }
-    return { items: found, rows };
+    return { items: filterByQuery(found, (i) => `${i.title} ${i.description}`, text), rows }; // warosu matches loose words too
   });
   return {
     items: pages.flatMap((p) => p.items).filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true))),
@@ -401,6 +405,16 @@ async function archivePage(query: string, page: number): Promise<{ items: RawIte
   return { items, more: page < ARCHIVE_MAX_PAGES && (hosts.some((h) => h.more) || warosu.more) };
 }
 
+/**
+ * A live thread for the query: as it is when its subject or opening post matches; when only a preview reply does,
+ * with that reply as its text, so the card shows why it was found. No match: nothing.
+ */
+export function liveMatch(item: RawItem, replies: readonly string[], query: string): RawItem[] {
+  if (filterByQuery([item], (i) => `${i.title} ${i.description}`, query).length > 0) return [item];
+  const reply = filterByQuery(replies, (r) => r, query)[0];
+  return reply ? [{ ...item, description: clip(reply) }] : [];
+}
+
 const searchPager = new QueryPager<number>(); // cursor = archive page (1-based)
 
 /**
@@ -414,7 +428,7 @@ export function searchFourchan(query: string, page: number): Promise<RawItem[]> 
     const live =
       archivePageNo === 1
         ? [...catalogs.values()]
-            .flatMap((c) => filterByQuery(c.items, (i) => c.text.get(i.url) ?? `${i.title} ${i.description}`, query))
+            .flatMap((c) => c.items.flatMap((i) => liveMatch(i, c.replies.get(i.url) ?? [], query)))
             .sort((a, b) => (b.metrics.comments ?? 0) - (a.metrics.comments ?? 0))
         : [];
     const archived = await archivePage(query, archivePageNo);

@@ -69,6 +69,14 @@ describe("Mastodon", () => {
     expect(new URL(fetchJson.mock.calls[1]![0] as string).searchParams.get("max_id")).toBe("9");
   });
 
+  it("reads a title's own hashtag, small words kept (#wherewindsmeet, not #windsmeet)", async () => {
+    fetchJson.mockResolvedValueOnce([status("20", "<p>Where Winds Meet cosplay</p>")]);
+    expect((await searchMastodon("where winds meet", 0)).map((i) => i.title)).toEqual(["Where Winds Meet cosplay"]);
+    const url = new URL(fetchJson.mock.calls[0]![0] as string);
+    expect(url.pathname).toBe("/api/v1/timelines/tag/wherewindsmeet");
+    expect(url.searchParams.getAll("any[]")).toEqual(["windsmeet", "winds", "meet"]);
+  });
+
   it("refreshes from trending posts plus one interest's hashtags, then pages trends, then interests", async () => {
     fetchJson.mockImplementation(async (url: string) => (url.includes("/trends/") ? [status("t", "<p>trending</p>")] : [status("h", "<p>tagged</p>")]));
     const first = await fetchMastodon(null);

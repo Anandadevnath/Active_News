@@ -8,7 +8,7 @@ vi.mock("../src/sources/http.js", () => ({
   }),
 }));
 
-const { arcticRefresh, arcticSearchPage, arcticStep, classifySubreddits, groupPage, ARCTIC_CURSOR } = await import("../src/sources/arctic.js");
+const { arcticRefresh, arcticSearchPage, arcticStep, classifySubreddits, groupPage, topicSubreddits, ARCTIC_CURSOR } = await import("../src/sources/arctic.js");
 const { INTERESTS } = await import("../src/sources/interests.js");
 const { QueryPager } = await import("../src/sources/pager.js");
 
@@ -157,5 +157,15 @@ describe("removed Reddit posts", () => {
       { title: "kept", permalink: "/r/x/comments/3/c/", created_utc: 3 },
     ]);
     expect(items.map((i) => i.title)).toEqual(["kept"]);
+  });
+});
+
+describe("subreddits named after a query", () => {
+  it("keeps a title's small words: \"where winds meet\" finds r/WhereWindsMeet", async () => {
+    fetchJson.mockImplementation(async (url: string) => {
+      const prefix = new URL(url).searchParams.get("subreddit_prefix");
+      return { data: prefix === "wherewindsmeet" ? [{ display_name: "WhereWindsMeet", subscribers: 90_000 }] : [] };
+    });
+    expect(await topicSubreddits("where winds meet")).toEqual({ full: ["WhereWindsMeet"], partial: [] });
   });
 });

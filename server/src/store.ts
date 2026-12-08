@@ -263,10 +263,11 @@ export class NewsStore extends EventEmitter {
     const mixUntil = Math.min(deadline, this.now() + MIX_WAIT_MS);
     const want = offset + limit;
     let waitedToFill = false;
-    for (let round = 0; round < MAX_LOAD_ROUNDS; round += 1) {
+    for (let round = 0; ; round += 1) {
       const targets = this.needMore(filter, want + PREFETCH, seed, sort);
       if (targets.length === 0) break;
       const before = this.items(filter).length;
+      const cursorsBefore = targets.map((p) => this.cursors.get(p));
       const loads = Promise.allSettled(targets.map((p) => this.loadMore(p)));
       const full = before >= want;
       // wait to mix only on deeper "all" pages: one platform has nothing to mix, and page 1 and a page just filled answer now
@@ -284,7 +285,11 @@ export class NewsStore extends EventEmitter {
         this.off("status", check);
       }
       waitedToFill = !full;
-      if (this.items(filter).length === before || this.now() >= until) break; // nothing new or out of time
+      if (this.now() >= until) break; // out of time
+      // a page of stories already held (restored from the snapshot) adds nothing but moves the cursor on: an unfilled page keeps reading
+      const moved = targets.some((p, i) => this.cursors.get(p) !== cursorsBefore[i]);
+      if (this.items(filter).length === before && (full || !moved)) break; // nothing new, nowhere further to go
+      if (full && round + 1 >= MAX_LOAD_ROUNDS) break;
     }
     const list = this.items(filter, seed, sort);
     return { items: list.slice(offset, offset + limit), hasMore: list.length > offset + limit || this.canGrow(filter), total: list.length };
