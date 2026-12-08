@@ -21,6 +21,8 @@ Run from repo root:
 | `npm run build` | Builds web for production (`next build`) |
 | `npm test` | Runs server tests only (Vitest) |
 | `npm run typecheck` | Type-checks server (`tsc --noEmit`) + web (`tsc --noEmit`) |
+| `npm run check:platforms` | Live check against a running API (`--api`, default `:4000`): 3 searches per platform (results, ≥ 80% relevant) and each feed past 1,000 stories (`--target`); exits 1 on a failure. Real network, ~3 min |
+| `npm run load-test` | Feed latency one at a time and 20 at once against a running API; `--pid <server pid>` adds RSS and server CPU per request (Linux) |
 
 Server-only: `npm run test -w server`, `npm run typecheck -w server`
 Web-only: `npm run build -w web`, `npm run lint -w web`. Web has **no** `typecheck` script — type-check it with `npx -w web tsc --noEmit`.
@@ -139,6 +141,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 ## References
 
 - `README.md` — full feature list, API docs, source table
+- `docs/architecture-plan.md` — the plan to serve ~100 users on free hosting (Render + Supabase), its baseline numbers and phases
 - `docs/source-references.md` — open-source projects to read when a platform source breaks. It carries a rule: learn the technique, never copy AGPL/GPL code into this repo
 - `DESIGN.md` — Vercel/Geist design-system analysis (type scale, radius, spacing, do's and don'ts). It describes a light canvas; the app is dark-only, so `web/app/globals.css` and the components are the source of truth for the actual look
 - `web/AGENTS.md` — Next.js 16 agent rules, re-added by `next dev` on every run (commit it rather than deleting it). It points to the bundled Next docs, which live at `node_modules/next/dist/docs/` in the repo root (`next` is hoisted, not under `web/`) — read the relevant guide before writing Next code
