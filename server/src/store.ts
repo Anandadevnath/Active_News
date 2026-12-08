@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 
-import { byHeat, byTime, interleave, keywords, shuffleByHeat } from "./feed.js";
+import { byHeat, byTime, interleave, keywords, roundsFor, shuffleByHeat, topByShuffledHeat } from "./feed.js";
 import { itemId, rememberEngagement, scoreItems, type Seen } from "./heat.js";
 import type { SourceDef } from "./sources/index.js";
 import type { FeedPage, Filter, NewsItem, Platform, RawItem, Sort, SourceStatus, Suggestion } from "./types.js";
@@ -83,6 +83,24 @@ export class NewsStore extends EventEmitter {
   }
 
   /**
+   * The first n stories of items(filter, seed, sort), in the same order, computing only what those need: a feed page
+   * shuffles a few hundred stories instead of every story in the pool.
+   */
+  private ranked(filter: Filter, seed: number | undefined, sort: Sort, n: number): readonly NewsItem[] {
+    if (sort === "latest" || seed === undefined) return this.items(filter, seed, sort).slice(0, n); // cached orders
+    if (filter !== "all") return topByShuffledHeat(this.scored.get(filter) ?? [], seed, n);
+    const lists = this.platforms().map((p) => this.scored.get(p) ?? []);
+    const rounds = roundsFor(lists.map((l) => l.length), n);
+    return interleave(lists.map((l) => topByShuffledHeat(l, seed, Math.min(l.length, rounds)))).slice(0, n);
+  }
+
+  /** How many stories items(filter) holds, without ordering them. */
+  private count(filter: Filter): number {
+    const targets = filter === "all" ? this.platforms() : [filter];
+    return targets.reduce((sum, p) => sum + (this.scored.get(p)?.length ?? 0), 0);
+  }
+
+  /**
    * Every collected story newest first; undated stories go last, hottest first among them. "all" takes the
    * newest remaining story of each platform per round, so a platform with thousands of posts (4chan) cannot bury the rest.
    */
@@ -138,7 +156,7 @@ export class NewsStore extends EventEmitter {
 
   /** Platforms whose stories run out within the reader's next screenful and can still fetch more. */
   private needMore(filter: Filter, upTo: number, seed?: number, sort: Sort = "hot"): Platform[] {
-    const window = this.items(filter, seed, sort).slice(0, upTo);
+    const window = this.ranked(filter, seed, sort, upTo);
     const targets = filter === "all" ? this.platforms() : [filter];
     return targets.filter((p) => {
       if (!this.sources[p] || this.cursors.get(p) === null || this.status.get(p)?.error) return false;
@@ -266,7 +284,7 @@ export class NewsStore extends EventEmitter {
     for (let round = 0; ; round += 1) {
       const targets = this.needMore(filter, want + PREFETCH, seed, sort);
       if (targets.length === 0) break;
-      const before = this.items(filter).length;
+      const before = this.count(filter);
       const cursorsBefore = targets.map((p) => this.cursors.get(p));
       const loads = Promise.allSettled(targets.map((p) => this.loadMore(p)));
       const full = before >= want;
@@ -275,7 +293,7 @@ export class NewsStore extends EventEmitter {
       const until = full ? mixUntil : deadline;
       let check = () => {};
       const filled = new Promise<void>((resolve) => {
-        check = () => void (!full && this.items(filter).length >= want && resolve());
+        check = () => void (!full && this.count(filter) >= want && resolve());
         this.on("status", check);
       });
       const timeout = new Promise((r) => setTimeout(r, Math.max(0, until - this.now())).unref());
@@ -288,11 +306,12 @@ export class NewsStore extends EventEmitter {
       if (this.now() >= until) break; // out of time
       // a page of stories already held (restored from the snapshot) adds nothing but moves the cursor on: an unfilled page keeps reading
       const moved = targets.some((p, i) => this.cursors.get(p) !== cursorsBefore[i]);
-      if (this.items(filter).length === before && (full || !moved)) break; // nothing new, nowhere further to go
+      if (this.count(filter) === before && (full || !moved)) break; // nothing new, nowhere further to go
       if (full && round + 1 >= MAX_LOAD_ROUNDS) break;
     }
-    const list = this.items(filter, seed, sort);
-    return { items: list.slice(offset, offset + limit), hasMore: list.length > offset + limit || this.canGrow(filter), total: list.length };
+    const total = this.count(filter);
+    const items = this.ranked(filter, seed, sort, offset + limit).slice(offset);
+    return { items, hasMore: total > offset + limit || this.canGrow(filter), total };
   }
 
   start(): void {

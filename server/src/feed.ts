@@ -22,11 +22,39 @@ const JITTER_FLOOR = 0.35; // a story keeps at least 35% of its heat when shuffl
  * Hot stories still tend to lead, but every reload brings different ones up.
  */
 export function shuffleByHeat(items: readonly NewsItem[], seed: number): NewsItem[] {
-  const key = (i: NewsItem) => (i.rising ? i.heat : i.heat * (JITTER_FLOOR + (1 - JITTER_FLOOR) * seededRandom(seed, i.id)));
   return items
-    .map((item) => ({ item, k: key(item) }))
+    .map((item) => ({ item, k: shuffleKey(item, seed) }))
     .sort((a, b) => b.k - a.k)
     .map(({ item }) => item);
+}
+
+const shuffleKey = (i: NewsItem, seed: number) => (i.rising ? i.heat : i.heat * (JITTER_FLOOR + (1 - JITTER_FLOOR) * seededRandom(seed, i.id)));
+
+/**
+ * shuffleByHeat(items, seed).slice(0, k) without shuffling everything: `items` must be sorted hottest first (byHeat).
+ * A story's key lies between JITTER_FLOOR x heat and its heat, so the k hottest stories all score at least
+ * JITTER_FLOOR x (k-th heat), and no story colder than that can reach the top k.
+ */
+export function topByShuffledHeat(items: readonly NewsItem[], seed: number, k: number): NewsItem[] {
+  if (k <= 0) return [];
+  if (k >= items.length) return shuffleByHeat(items, seed);
+  const cutoff = JITTER_FLOOR * items[k - 1]!.heat * (1 - 1e-9); // a hair lower, against float rounding
+  let end = k;
+  while (end < items.length && items[end]!.heat >= cutoff) end += 1;
+  return shuffleByHeat(items.slice(0, end), seed).slice(0, k);
+}
+
+/** How many interleave rounds give at least n stories from lists of these lengths (all of them if there are fewer). */
+export function roundsFor(lengths: readonly number[], n: number): number {
+  let lo = 0;
+  let hi = Math.max(0, ...lengths);
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    const count = lengths.reduce((sum, len) => sum + Math.min(len, mid), 0);
+    if (count >= n) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
 }
 
 /** One story from each list per round (hottest first within the round). */

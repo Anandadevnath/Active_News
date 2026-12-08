@@ -139,11 +139,25 @@ Each phase is its own branch and pull request. Tests and the typecheck stay gree
 | Phase | Change | Done when |
 |---|---|---|
 | 0 | Move the live platform check (search, 1,000+ scroll, relevance) and a load test into `scripts/`, and record the baseline | done: `npm run check:platforms`, `npm run load-test` |
-| 1 | Feed cache | feed CPU under 3 ms locally; 20 parallel requests p95 under 100 ms; platform check passes |
+| 1 | Feed cache | done: see "Phase 1 results" |
 | 2 | Search cache, single-flight, account budgets | 100 searches for one query in one minute make one X request; an exhausted budget shows a status, not a 429 |
 | 3 | `SnapshotStore` and Postgres | restart in production restores the feed within seconds |
 | 4 | Pinger and memory cap | RSS under 350 MB after an hour of load |
 | 5 | Optional accounts | sign-in, saved topics and seen sync work; anonymous use unchanged |
+
+## Phase 1 results (2026-12-09)
+
+Built differently from section 1 above, with the same aim: instead of keeping sorted views, a feed request now computes only the stories its page needs (`topByShuffledHeat`, `roundsFor` in `feed.ts`, `ranked` in `store.ts`). The order is exactly the same as before: tests compare every page with the full ordering for each filter, sort and seed.
+
+| `npm run load-test` (same machine) | Before | After |
+|---|---|---|
+| Server CPU per first-page request | ~15 ms | 1.3 ms |
+| First page, 20 at once | p50 257 ms, p95 562 ms, 65 req/s | p50 8.5 ms, p95 24 ms, 1,721 req/s |
+| Deep page (offset 900), CPU per request | not measured | 4.1 ms |
+| Deep page, 20 at once | not measured | p50 47 ms, p95 96 ms |
+| RSS after load | 296 MB | 294 MB |
+
+`npm run check:platforms`: 10 of 10 feeds and 28 of 30 searches passed, the same two search failures as the baseline. Reddit's "where winds meet" returned 0 on the first run after a start in both runs, so it looks like a cold-start problem rather than chance. It belongs with phase 2 (search).
 
 ## Risks and open questions
 
