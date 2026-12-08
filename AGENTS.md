@@ -45,6 +45,8 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `INSTAGRAM_SESSION_ID` / `INSTAGRAM_CSRF_TOKEN` / `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session; without the first two, `enabledSources()` leaves Instagram out |
 | `INSTAGRAM_USER_AGENT` | unset | The session browser's exact `navigator.userAgent`; requests fall back to a Chrome UA, which Instagram sometimes rejects |
 | `INSTAGRAM_ACCOUNTS` | unset | Accounts whose posts fill the Instagram feed (up to 6) |
+| `X_AUTH_TOKEN` / `X_CT0` | unset | `auth_token` and `ct0` cookies from a logged-in x.com session; without both, `enabledSources()` leaves X out |
+| `X_USER_AGENT` | unset | The session browser's `navigator.userAgent`; falls back to a Chrome UA |
 | `YTDLP_BIN` | `.venv/bin/yt-dlp` if present, else `yt-dlp` on `PATH` | YouTube fallback binary |
 
 `server/.env` is loaded via `process.loadEnvFile` in `config.ts`, **unless running under Vitest** — tests never read `.env`, so they cannot hit real APIs with your keys. Real environment variables win over the file.
@@ -68,6 +70,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
   | `youtube` | `youtubei.js` (Innertube — its own HTTP, not `http.ts`); yt-dlp via `runCli` as fallback | none |
   | `news` | outlet RSS/Atom feeds (`outlets.ts`) + Google News RSS through `spaced(2000)` | none |
   | `instagram` | the private web GraphQL API a logged-in browser uses (`PolarisProfilePostsTabContentQuery_connection` on `/api/graphql`), direct `fetch` through `spaced(2500)` | session cookies (required) |
+  | `x` | the private web GraphQL API (`HomeTimeline`, `ListLatestTweetsTimeline`, `SearchTimeline`); query IDs + features read from fa0311/TwitterInternalAPIDocument (6 h cache), each call signed with `x-client-transaction-id`; direct `fetch` through `spaced(1500)` | session cookies (required) |
 
 - **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`)
 - **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites), `sources/interests.ts` (`INTERESTS` — label, query, subreddits, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/arctic.ts` (Arctic Shift + PullPush archives), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
@@ -84,7 +87,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 
 - **Imports**: the server is NodeNext ESM run straight from TypeScript by `tsx` (no build step, in Docker too), so relative imports **must** end in `.js` (`./store.js`). Web imports use the `@/` alias for the `web/` root (`@/lib/types`), no extension
 - **Hand-synced copies** (no shared package): `server/src/types.ts` ↔ `web/lib/types.ts` (`PLATFORMS`, `NewsItem`, `Sort`… — change one, mirror the other); interests in `sources/interests.ts` ↔ topic chips in `web/lib/types.ts` (`TOPICS`)
-- **Network access** goes through `sources/http.ts`: `fetchText`/`fetchJson` for platform APIs; `fetchPublicText` for URLs taken from posts (https only, refuses private/loopback addresses, re-checks every redirect — the SSRF guard, don't bypass it); `runCli` (no shell) for yt-dlp. The only direct `fetch` calls are the HN live SSE stream (`hackernews.ts`) and Reddit's official API incl. OAuth (`reddit-api.ts`); `youtubei.js` does its own HTTP
+- **Network access** goes through `sources/http.ts`: `fetchText`/`fetchJson` for platform APIs; `fetchPublicText` for URLs taken from posts (https only, refuses private/loopback addresses, re-checks every redirect — the SSRF guard, don't bypass it); `runCli` (no shell) for yt-dlp. The only direct `fetch` calls are the HN live SSE stream (`hackernews.ts`) Reddit's official API incl. OAuth (`reddit-api.ts`), and X's GraphQL API (`x.ts`, which uses `fetchJson` only for the public query-ID document); `youtubei.js` does its own HTTP
 - **Bump `SNAPSHOT_VERSION`** in `store.ts` whenever `RawItem` changes shape, so stale `pool.json` files are ignored. That includes changes to how items are normalised (a new `Video` kind, a URL filter): the pool stores finished `RawItem`s and `restore()` merges them as-is — nothing is re-parsed on the way back in
 - **Error text is an interface**: `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Arctic Shift`, `Google News`, `not found`) — keep them when rewording a source's errors
 - **Feed seed**: `newSeed()` in `web/lib/api.ts` shuffles equal-heat stories per visit; reuse it for every page of that visit or paging breaks
@@ -104,7 +107,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 - `npm test` takes ~15 s, ~14 of them in `search-sources.test.ts` (real 2 s spacing between Google News requests); every other file finishes in under a second
 - Tests make no network calls and never read `.env`. Isolation patterns:
   - **Mock the boundary module** (most source tests): `const { fetchJson } = vi.hoisted(() => ({ fetchJson: vi.fn() }));` then `vi.mock("../src/sources/http.js", () => ({ fetchJson }))`. The factory exports only the helpers the source imports: when a source starts using another one, add it there or the import is `undefined`
-  - **Stub `global.fetch`** with `vi.stubGlobal("fetch", …)` for the code that calls `fetch` itself: `http.test.ts`, `hn-live.test.ts`, `credentials-sources.test.ts`
+  - **Stub `global.fetch`** with `vi.stubGlobal("fetch", …)` for the code that calls `fetch` itself: `http.test.ts`, `hn-live.test.ts`, `credentials-sources.test.ts`, `x.test.ts` (which also mocks `x-client-transaction-id` and `config.js`)
   - **Fake timers** for anything clock-driven: `store-app.test.ts` (`vi.useFakeTimers()` + `advanceTimersByTimeAsync`); `hn-live.test.ts` and `search-sources.test.ts` pass `toFake: [...]` to freeze only `Date` or `setTimeout`
 - Store and API tests (`store-app.test.ts`) build `NewsStore` / `createApp` from in-memory fake `SourceDef`s — the constructor takes a partial source map, so one platform is enough
 - Parsers (`parseHnItem`, `parseCatalog`, `parsePlaylist`…) are tested with plain fixture objects: keep parsing functions exported and free of side effects
@@ -129,6 +132,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 - **Bluesky videos**: HLS streams — cards show thumbnail, open post
 - **Mastodon search**: Hashtag-only (no full-text without login)
 - **Instagram**: no anonymous API exists (verified: profile/hashtag/GraphQL all answer a login wall), so `instagram.ts` needs session cookies plus that browser's exact user agent from a real login and is registered only when `enabledSources()` sees them; read-only, 2.5 s apart, 10-min refresh. Feed = every `INSTAGRAM_ACCOUNTS` timeline, page after page; search = the query's top accounts from `fbsearch/topsearch_flat` (mobile headers, `node:https` — fetch's Sec-Fetch is rejected) and their posts
+- **X**: no free anonymous API, so `x.ts` uses the logged-in web API with `X_AUTH_TOKEN` + `X_CT0` (against X's ToS — spare account); read-only, 1.5 s apart, 3-min refresh. X rotates GraphQL query IDs: a 404 refetches the ID document and retries once. Feed = 5 pages of the home timeline (`For you` repeats itself after that), then each interest's public X List (`xList` in `interests.ts`, 100 posts a request) in turn; search = `Top` (hot) / `Latest` (latest) through `QueryPager`. Rate limits are per account and per endpoint, 15-min windows: lists and home 500, search only 50 — never page the feed through search, or the search box gets 429s
 - **4chan archives**: 42 of 53 work-safe boards; /tv/ /sp/ /x/ /adv/ (and /trv/ /po/ /cm/ /gd/ /o/ /lgbt/) are live-only. warosu serves HTML search and rate-limits bursts, so it gets a budget and a cooldown
 - **API binds to 127.0.0.1** — no auth; add before exposing publicly
 

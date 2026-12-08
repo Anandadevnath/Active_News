@@ -37,4 +37,9 @@ export const config = {
   instagramUserAgent: process.env.INSTAGRAM_USER_AGENT ?? "",
   /** Accounts whose posts fill the feed, comma separated ("nasa,natgeo"). */
   instagramAccounts: process.env.INSTAGRAM_ACCOUNTS ?? "",
+  /** Optional: auth_token and ct0 cookies from a logged-in x.com browser session (read-only). */
+  xAuthToken: process.env.X_AUTH_TOKEN ?? "",
+  xCt0: process.env.X_CT0 ?? "",
+  /** The logged-in browser's navigator.userAgent; a Chrome agent is sent otherwise. */
+  xUserAgent: process.env.X_USER_AGENT ?? "",
 } as const;

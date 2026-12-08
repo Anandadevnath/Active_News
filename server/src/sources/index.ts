@@ -7,6 +7,7 @@ import { fetchLemmy, searchLemmy } from "./lemmy.js";
 import { fetchMastodon, searchMastodon } from "./mastodon.js";
 import { fetchNews, searchNews } from "./news.js";
 import { fetchReddit, searchReddit } from "./reddit.js";
+import { fetchX, hasX, searchX } from "./x.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
 
 const MINUTE = 60_000;
@@ -36,11 +37,12 @@ export const SOURCES: Record<Platform, SourceDef> = {
   mastodon: { fetch: fetchMastodon, search: searchMastodon, intervalMs: 2 * MINUTE }, // mastodon.social public API
   lemmy: { fetch: fetchLemmy, search: searchLemmy, intervalMs: 2 * MINUTE }, // lemmy.world public API
   instagram: { fetch: fetchInstagram, search: searchInstagram, intervalMs: 10 * MINUTE, retryMs: 10 * MINUTE, readAhead: 12 }, // logged-in private API: a 429 means back off, not retry in 30 s
+  x: { fetch: fetchX, search: searchX, intervalMs: 3 * MINUTE, retryMs: 5 * MINUTE }, // logged-in private API, requests spaced 1.5 s
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
 };
 
-/** The sources this server can actually read: Instagram needs its session cookies, so it is left out until set. */
+/** The sources this server can actually read: Instagram and X need session cookies, so each is left out until set. */
 export function enabledSources(): Partial<Record<Platform, SourceDef>> {
-  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram() };
+  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram(), x: hasX() };
   return Object.fromEntries(Object.entries(SOURCES).filter(([p]) => limits[p as Platform] !== false)) as Partial<Record<Platform, SourceDef>>;
 }

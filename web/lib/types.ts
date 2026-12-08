@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "news"] as const;
+export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "news"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export type Filter = Platform | "all";
 
@@ -74,6 +74,7 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   mastodon: "Mastodon",
   lemmy: "Lemmy",
   instagram: "Instagram",
+  x: "X",
   news: "News sites",
 };
 
@@ -109,5 +110,7 @@ export function fixHint(error: string): string | null {
   if (error.includes("Instagram checkpoint")) return "Instagram wants a security check. Open instagram.com in a browser, clear the prompt, then retry.";
   if (error.includes("Instagram rate limit")) return "Instagram is throttling this session. It retries on its own in a few minutes.";
   if (error.includes("Instagram 404")) return "Instagram answered a login wall. Check INSTAGRAM_SESSION_ID in server/.env, or that the account exists.";
+  if (error.includes("X_AUTH_TOKEN")) return "The X login expired or was rejected. Copy fresh auth_token and ct0 cookies into server/.env (see the README).";
+  if (error.includes("X rate limit")) return "X is throttling this session. It retries on its own in a few minutes.";
   return null;
 }
