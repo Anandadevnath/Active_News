@@ -14,6 +14,13 @@
       "source": "vercel-labs/skills",
       "sourceType": "github"
     },
+    "headroom": {
+      "commit": "42d681b673ed6c753db9f730c12b1ff437192b66",
+      "computedHash": "a8eaac845279b8e3c094d2cd905fe39aed92d492db2dd0c0f23528bf733c725f",
+      "skillPath": "skills/headroom/SKILL.md",
+      "source": "headroomlabs-ai/headroom",
+      "sourceType": "github"
+    },
     "impeccable": {
       "commit": "2fc5e1459efbbf06d92c7306517c286bf12490cf",
       "computedHash": "ba5494cb853df34dc3284176083f954829717c42474107d5d01934b2f43930b4",

@@ -1,0 +1,6 @@
+.agents/
+.claude-flow/
+.swarm/
+.serena/
+.claude/
+.playwright-mcp/
