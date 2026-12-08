@@ -128,7 +128,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 - **News search**: Uses Google News RSS (rate-limited: 2s spacing, 2min pause on 429)
 - **Bluesky videos**: HLS streams — cards show thumbnail, open post
 - **Mastodon search**: Hashtag-only (no full-text without login)
-- **Instagram**: no anonymous API exists (verified: profile/hashtag/GraphQL all answer a login wall), so `instagram.ts` needs session cookies plus that browser's exact user agent from a real login and is registered only when `enabledSources()` sees them; read-only, 2.5 s apart, 10-min refresh. Feed = `INSTAGRAM_ACCOUNTS` newest posts; search = collected posts only (live search needs a signed Comet request)
+- **Instagram**: no anonymous API exists (verified: profile/hashtag/GraphQL all answer a login wall), so `instagram.ts` needs session cookies plus that browser's exact user agent from a real login and is registered only when `enabledSources()` sees them; read-only, 2.5 s apart, 10-min refresh. Feed = every `INSTAGRAM_ACCOUNTS` timeline, page after page; search = the query's top accounts from `fbsearch/topsearch_flat` (mobile headers, `node:https` — fetch's Sec-Fetch is rejected) and their posts
 - **4chan archives**: 42 of 53 work-safe boards; /tv/ /sp/ /x/ /adv/ (and /trv/ /po/ /cm/ /gd/ /o/ /lgbt/) are live-only. warosu serves HTML search and rate-limits bursts, so it gets a budget and a cooldown
 - **API binds to 127.0.0.1** — no auth; add before exposing publicly
 

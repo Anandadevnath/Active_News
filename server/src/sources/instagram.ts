@@ -1,6 +1,8 @@
+import { get as httpsGet } from "node:https";
 import { clip, epochIso, stripHtml } from "../media.js";
 import type { Page, RawItem } from "../types.js";
 import { config } from "../config.js";
+import { QueryPager } from "./pager.js";
 import { spaced } from "./spaced.js";
 
 /**
@@ -24,6 +26,10 @@ const GAP_MS = 2_500; // Instagram answers 429/checkpoint to bursts; one request
 const TOKEN_TTL_MS = 30 * 60_000;
 const MAX_ACCOUNTS = 6; // the feed takes turns over these, one account per refresh
 const PROFILE_POSTS_DOC = "29059488230420563"; // PolarisProfilePostsTabContentQuery_connection (current web build)
+const MOBILE_UA = "Instagram 361.0.0.35.82 (iPad13,8; iOS 18_0; en_US; en-US; scale=2.00; 2048x2732; 674117118) AppleWebKit/420+";
+const MOBILE_APP_ID = "124024574287414"; // Instagram app id: the top-search endpoint accepts a session only with a mobile agent
+const SEARCH_USERS = 2; // accounts a query resolves to; their posts are the live search result
+const TOPSEARCH_TTL_MS = 10 * 60_000;
 
 export function hasInstagram(): boolean {
   return Boolean(config.instagramSessionId && config.instagramCsrfToken);
@@ -347,7 +353,7 @@ function decodeCursor(value: string): FeedCursor | null {
 /** The query and variables the web app sends for a profile's posts tab. */
 const profileVariables = (username: string, after: string | null) => ({
   data: {
-    count: 24,
+    count: 33,
     include_reel_media_seen_timestamp: true,
     include_relationship_info: true,
     latest_besties_reel_media: true,
@@ -355,7 +361,7 @@ const profileVariables = (username: string, after: string | null) => ({
   },
   after,
   before: null,
-  first: 24,
+  first: 33,
   last: null,
   include_multi_captions: true,
   pass_links_in_media_enabled: true,
@@ -370,6 +376,12 @@ const profileVariables = (username: string, after: string | null) => ({
   __relay_internal__pv__PolarisReelsRecoDebugOverlayEnabledrelayprovider: false,
 });
 
+/** One page of an account's timeline (the web app's posts-tab query). */
+async function profilePage(username: string, after: string | null): Promise<{ items: RawItem[]; next: string | null }> {
+  const data = await igGraphql<IgFeedPage>(PROFILE_POSTS_DOC, "PolarisProfilePostsTabContentQuery_connection", profileVariables(username, after), `${WEB}/${username}/`);
+  return parseIgFeed(data);
+}
+
 /**
  * Live first page: the newest posts of the next account in INSTAGRAM_ACCOUNTS (one account per refresh, so a
  * long list is read evenly instead of all at once). `cursor` continues an account's older posts.
@@ -379,8 +391,7 @@ export async function fetchInstagram(cursor: string | null = null): Promise<Page
   if (accounts.length === 0) throw new Error("Instagram needs INSTAGRAM_ACCOUNTS in server/.env, e.g. INSTAGRAM_ACCOUNTS=nasa,natgeo");
   const target = (cursor && decodeCursor(cursor)) || { username: accounts[feedTurn % accounts.length]!, after: null };
   if (!cursor) feedTurn += 1;
-  const data = await igGraphql<IgFeedPage>(PROFILE_POSTS_DOC, "PolarisProfilePostsTabContentQuery_connection", profileVariables(target.username, target.after), `${WEB}/${target.username}/`);
-  const { items, next } = parseIgFeed(data);
+  const { items, next } = await profilePage(target.username, target.after);
   if (items.length === 0 && !target.after) throw new Error(`Instagram returned no posts for @${target.username} (private account, or the session is not following it)`);
   if (next) exhaustedAccounts.delete(target.username);
   else exhaustedAccounts.add(target.username);
@@ -391,10 +402,106 @@ export async function fetchInstagram(cursor: string | null = null): Promise<Page
 
 // ---- search ----
 
+interface IgTopSearch {
+  list?: { user?: { username?: string }; hashtag?: { name?: string } }[];
+  message?: string;
+  status?: string;
+}
+
+const searchUsersCache = new Map<string, { at: number; users: string[] }>();
+
 /**
- * Instagram's own web search needs a signed Comet request; the collected posts are still searchable from the
- * server's pool, so the live source contributes nothing here.
+ * Node's fetch always adds Sec-Fetch-Mode, which the mobile endpoint answers with "SecFetch Policy violation";
+ * a plain https.get keeps the request to the headers below.
  */
-export async function searchInstagram(): Promise<RawItem[]> {
-  return [];
+function httpsJson<T>(url: string, headers: Record<string, string>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const req = httpsGet(url, { headers, timeout: TIMEOUT_MS }, (res) => {
+      const chunks: Buffer[] = [];
+      res.on("data", (chunk: Buffer) => chunks.push(chunk));
+      res.on("end", () => {
+        const status = res.statusCode ?? 0;
+        if (status === 302 || status === 303) reject(new Error("Instagram search: login expired, copy fresh INSTAGRAM_SESSION_ID cookies"));
+        else if (status === 401) reject(new Error("Instagram search: session rejected (401), copy fresh INSTAGRAM_SESSION_ID cookies"));
+        else if (status === 429) reject(new Error("Instagram search: rate limit (429), try again shortly"));
+        else if (status === 403) reject(new Error("Instagram search: checkpoint (403), clear it in the browser"));
+        else if (status !== 200) reject(new Error(`Instagram search HTTP ${status}`));
+        else {
+          try {
+            resolve(JSON.parse(Buffer.concat(chunks).toString()) as T);
+          } catch {
+            reject(new Error("Instagram search: invalid JSON"));
+          }
+        }
+      });
+    });
+    req.on("timeout", () => req.destroy(new Error("Instagram search timed out")));
+    req.on("error", (error) => reject(error));
+  });
+}
+
+/**
+ * The accounts Instagram's own top search returns for a query (the endpoint the app uses; it needs a mobile
+ * user agent even though the session came from the web).
+ */
+async function topsearchUsers(query: string): Promise<string[]> {
+  const params = new URLSearchParams({ context: "blended", query, timezone_offset: "0" });
+  const headers = {
+    Cookie: cookieHeader(),
+    "User-Agent": MOBILE_UA,
+    "X-IG-App-ID": MOBILE_APP_ID,
+    "X-IG-Capabilities": "36r/F/8=",
+    "X-IG-Connection-Type": "WiFi",
+    "X-IG-WWW-Claim": "0",
+    "Accept-Language": "en-US,en;q=0.9",
+    Accept: "*/*",
+  };
+  const data = await igQueue(() => httpsJson<IgTopSearch>(`https://i.instagram.com/api/v1/fbsearch/topsearch_flat/?${params}`, headers));
+  if (data.status === "fail") throw new Error(`Instagram search: ${data.message ?? "request failed"}`);
+  return [...new Set((data.list ?? []).map((entry) => entry.user?.username).filter((u): u is string => Boolean(u)))];
+}
+
+async function searchUsers(query: string): Promise<string[]> {
+  const key = query.toLowerCase();
+  const hit = searchUsersCache.get(key);
+  if (hit && Date.now() - hit.at < TOPSEARCH_TTL_MS) return hit.users;
+  const users = await topsearchUsers(query);
+  searchUsersCache.delete(key);
+  searchUsersCache.set(key, { at: Date.now(), users });
+  if (searchUsersCache.size > 200) searchUsersCache.delete(searchUsersCache.keys().next().value!);
+  return users;
+}
+
+const userPagers = new Map<string, QueryPager<string>>();
+
+function pagerFor(username: string): QueryPager<string> {
+  let pager = userPagers.get(username);
+  if (!pager) {
+    pager = new QueryPager<string>();
+    userPagers.set(username, pager);
+    if (userPagers.size > 200) userPagers.delete(userPagers.keys().next().value!);
+  }
+  return pager;
+}
+
+/**
+ * Live search: the query's top accounts from Instagram's top search, then each one's posts, page after page.
+ * Instagram's hashtag-post search needs a signed Comet request the server cannot produce, so accounts stand in
+ * for hashtags; the collected pool is searched too.
+ */
+export async function searchInstagram(query: string, page: number): Promise<RawItem[]> {
+  let users: string[];
+  try {
+    users = await searchUsers(query);
+  } catch {
+    return []; // search is best-effort: the pool still answers this query
+  }
+  const settled = await Promise.allSettled(
+    users.slice(0, SEARCH_USERS).map((username) =>
+      pagerFor(username).page(`${query.toLowerCase()}\u0000${username}`, page, async (after) => profilePage(username, after ?? null)),
+    ),
+  );
+  const found = new Map<string, RawItem>();
+  for (const result of settled) if (result.status === "fulfilled") for (const item of result.value) found.set(item.url, item);
+  return [...found.values()];
 }
