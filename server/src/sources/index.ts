@@ -2,6 +2,7 @@ import type { Page, Platform, RawItem, Sort } from "../types.js";
 import { fetchBluesky, searchBluesky } from "./bluesky.js";
 import { fetchFourchan, searchFourchan } from "./fourchan.js";
 import { fetchHackerNews, searchHackerNews, watchHackerNews } from "./hackernews.js";
+import { fetchInstagram, hasInstagram, searchInstagram } from "./instagram.js";
 import { fetchLemmy, searchLemmy } from "./lemmy.js";
 import { fetchMastodon, searchMastodon } from "./mastodon.js";
 import { fetchNews, searchNews } from "./news.js";
@@ -22,6 +23,8 @@ export interface SourceDef {
   live?: (push: (items: RawItem[]) => void) => () => void;
   /** Stories kept ready past the reader's next screenful (default 10); more for slow platforms, so a page is fetched before it is needed. */
   readAhead?: number;
+  /** How soon an empty platform retries after a failed refresh (default 30 s); longer for platforms that punish retries. */
+  retryMs?: number;
 }
 
 export const SOURCES: Record<Platform, SourceDef> = {
@@ -32,5 +35,12 @@ export const SOURCES: Record<Platform, SourceDef> = {
   bluesky: { fetch: fetchBluesky, search: searchBluesky, intervalMs: 1 * MINUTE }, // public API, no login; one request per refresh
   mastodon: { fetch: fetchMastodon, search: searchMastodon, intervalMs: 2 * MINUTE }, // mastodon.social public API
   lemmy: { fetch: fetchLemmy, search: searchLemmy, intervalMs: 2 * MINUTE }, // lemmy.world public API
+  instagram: { fetch: fetchInstagram, search: searchInstagram, intervalMs: 10 * MINUTE, retryMs: 10 * MINUTE, readAhead: 12 }, // logged-in private API: a 429 means back off, not retry in 30 s
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
 };
+
+/** The sources this server can actually read: Instagram needs its session cookies, so it is left out until set. */
+export function enabledSources(): Partial<Record<Platform, SourceDef>> {
+  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram() };
+  return Object.fromEntries(Object.entries(SOURCES).filter(([p]) => limits[p as Platform] !== false)) as Partial<Record<Platform, SourceDef>>;
+}

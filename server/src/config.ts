@@ -29,4 +29,12 @@ export const config = {
   /** Optional: a Reddit "script" app (reddit.com/prefs/apps) for the official API. */
   redditClientId: process.env.REDDIT_CLIENT_ID ?? "",
   redditClientSecret: process.env.REDDIT_CLIENT_SECRET ?? "",
+  /** Optional: cookies from a logged-in instagram.com browser session (read-only). */
+  instagramSessionId: process.env.INSTAGRAM_SESSION_ID ?? "",
+  instagramCsrfToken: process.env.INSTAGRAM_CSRF_TOKEN ?? "",
+  instagramUserId: process.env.INSTAGRAM_USER_ID ?? "",
+  /** The browser's exact navigator.userAgent: Instagram binds a session to it and answers "useragent mismatch" otherwise. */
+  instagramUserAgent: process.env.INSTAGRAM_USER_AGENT ?? "",
+  /** Accounts whose posts fill the feed, comma separated ("nasa,natgeo"). */
+  instagramAccounts: process.env.INSTAGRAM_ACCOUNTS ?? "",
 } as const;

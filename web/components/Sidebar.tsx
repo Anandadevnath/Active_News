@@ -79,7 +79,8 @@ export function Sidebar({ mini, isHome, filter, sort, statuses, now, onHome, onS
         </li>
       </Group>
       <Group title="Platforms" mini={mini}>
-        {PLATFORMS.map((p) => {
+        {PLATFORMS.filter((p) => statuses[p]).map((p) => {
+          // the server only reports platforms it can read, so an unconfigured one (Instagram without cookies) stays out
           const s = statuses[p];
           const state = stateOf(s);
           const detail = s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading");

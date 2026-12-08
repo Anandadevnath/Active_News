@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "news"] as const;
+export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "news"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 export type Filter = Platform | "all";
 
@@ -73,6 +73,7 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   bluesky: "Bluesky",
   mastodon: "Mastodon",
   lemmy: "Lemmy",
+  instagram: "Instagram",
   news: "News sites",
 };
 
@@ -103,5 +104,10 @@ export function fixHint(error: string): string | null {
   if (error.includes("Arctic Shift")) return "Reddit is refusing this network and the Reddit archive did not answer. It retries on its own.";
   if (error.includes("Google News")) return "Google News is limiting requests from this network. It retries on its own in about 2 minutes.";
   if (error.includes("not found")) return "A required tool is missing. See the README setup steps.";
+  if (error.includes("INSTAGRAM_SESSION_ID")) return "The Instagram login expired. Copy a fresh session cookie into server/.env (see the README).";
+  if (error.includes("INSTAGRAM_USER_AGENT")) return "Instagram rejected the browser user agent. Set INSTAGRAM_USER_AGENT to the exact navigator.userAgent of the logged-in browser.";
+  if (error.includes("Instagram checkpoint")) return "Instagram wants a security check. Open instagram.com in a browser, clear the prompt, then retry.";
+  if (error.includes("Instagram rate limit")) return "Instagram is throttling this session. It retries on its own in a few minutes.";
+  if (error.includes("Instagram 404")) return "Instagram answered a login wall. Check INSTAGRAM_SESSION_ID in server/.env, or that the account exists.";
   return null;
 }

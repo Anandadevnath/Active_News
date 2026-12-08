@@ -1,33 +1,47 @@
 {
-  "version": 2,
   "skills": {
+    "agent-reach": {
+      "commit": "8d9ecc1f5521fe7d223cde782aaa4005695e2671",
+      "computedHash": "871e4c85834be6bbfccd9e71a4c9c61b308cd33dca7fa7ad58022cd387d600b6",
+      "skillPath": "agent_reach/skill/SKILL.md",
+      "source": "panniantong/agent-reach",
+      "sourceType": "github"
+    },
     "find-skills": {
-      "source": "vercel-labs/skills",
       "commit": "57217cf86ba38148a57af9e90d14a4c049558330",
-      "sourceType": "github",
+      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f",
       "skillPath": "skills/find-skills/SKILL.md",
-      "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f"
+      "source": "vercel-labs/skills",
+      "sourceType": "github"
     },
     "impeccable": {
-      "source": "pbakaus/impeccable",
       "commit": "2fc5e1459efbbf06d92c7306517c286bf12490cf",
-      "sourceType": "github",
+      "computedHash": "ba5494cb853df34dc3284176083f954829717c42474107d5d01934b2f43930b4",
       "skillPath": ".agents/skills/impeccable/SKILL.md",
-      "computedHash": "ba5494cb853df34dc3284176083f954829717c42474107d5d01934b2f43930b4"
+      "source": "pbakaus/impeccable",
+      "sourceType": "github"
+    },
+    "scrapling-official": {
+      "commit": "d36a41dcd85902b546d896a5497804ee33f1ff8f",
+      "computedHash": "87dde052e611ad1364ac72a07bc1a29baa9286f425d02ac17f645911acb405ab",
+      "skillPath": "agent-skill/Scrapling-Skill/SKILL.md",
+      "source": "d4vinci/scrapling",
+      "sourceType": "github"
     },
     "tailwind-4-docs": {
-      "source": "Lombiq/Tailwind-Agent-Skills",
       "commit": "634ec184c36e495fae1d8cf7975df7e6969e3a89",
-      "sourceType": "github",
+      "computedHash": "263961b82698e3defdb26dd6a1b7328044517e67a3bbe91c1b33bb2a4273f4ee",
       "skillPath": "skills/tailwind-4-docs/SKILL.md",
-      "computedHash": "263961b82698e3defdb26dd6a1b7328044517e67a3bbe91c1b33bb2a4273f4ee"
+      "source": "Lombiq/Tailwind-Agent-Skills",
+      "sourceType": "github"
     },
     "web-design-guidelines": {
-      "source": "vercel-labs/agent-skills",
       "commit": "5a37a6329fbad3666c3207392a6a7c0110e92efb",
-      "sourceType": "github",
+      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71",
       "skillPath": "skills/web-design-guidelines/SKILL.md",
-      "computedHash": "5994e4cfd86144903d2ba750f862b9e36af15e3297aac983679e347b99f6cb71"
+      "source": "vercel-labs/agent-skills",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

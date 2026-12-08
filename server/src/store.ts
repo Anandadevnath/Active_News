@@ -221,7 +221,7 @@ export class NewsStore extends EventEmitter {
           const retry = setTimeout(() => {
             this.retries.delete(platform);
             void this.refresh(platform);
-          }, EMPTY_RETRY_MS);
+          }, def.retryMs ?? EMPTY_RETRY_MS);
           this.retries.set(platform, retry.unref());
         }
       }

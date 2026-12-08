@@ -241,4 +241,45 @@ describe("4chan archive posts", () => {
     expect(item).toMatchObject({ title: "One Piece is peak", url: "https://desuarchive.org/a/thread/10/#12", author: "/a/", thumbnail: null });
     expect(parseArchivePost({ num: "1", comment: "no thread" }, "desuarchive.org")).toBeNull();
   });
+
+  it("plays clips the archive kept even after 4chan pruned the thread", async () => {
+    const { parseArchivePost } = await import("../src/sources/fourchan.js");
+    const item = parseArchivePost(
+      { num: "10", thread_num: "10", title: "Clip", board: { shortname: "v" }, media: { thumb_link: "https://a.4cdn.org/x.jpg", media_link: "https://arch.b4k.dev/v/image/1.webm" } },
+      "arch.b4k.dev",
+    );
+    expect(item).toMatchObject({ video: { kind: "file", url: "https://arch.b4k.dev/v/image/1.webm" }, thumbnail: "https://a.4cdn.org/x.jpg" });
+  });
 });
+
+describe("4chan warosu search", () => {
+  it("reads OP rows, keeps the subject and date, and turns webm attachments into video", async () => {
+    const { parseWarosuSearch } = await import("../src/sources/fourchan.js");
+    const html = `<div class="content"><table><tr><td class="doubledash">&gt;&gt;</td><td class=" comment reply">
+      <label><span class="filetitle">One Piece | chapter 1201</span>
+      <span class="postername">Anonymous</span><span class="posttime" title="1795766908000">date</span></label>
+      <a href="/jp/thread/51427273">No.51427273</a><br>
+      <span class="fileinfo">File: 444 KB, 960x540, clip.webm</span>
+      <a href="https://i.warosu.org/data/jp/img/1/clip.webm"><img class="thumb" src="https://i.warosu.org/data/jp/thumb/1/clips.jpg"></a>
+      <blockquote><p>new chapter</p></blockquote></td></tr></table></div>`;
+    const [item] = parseWarosuSearch(html, "jp");
+    expect(item).toMatchObject({
+      title: "One Piece | chapter 1201",
+      url: "https://warosu.org/jp/thread/51427273",
+      author: "/jp/",
+      publishedAt: "2026-11-27T08:08:28.000Z",
+      video: { kind: "file", url: "https://i.warosu.org/data/jp/img/1/clip.webm" },
+      thumbnail: "https://i.warosu.org/data/jp/thumb/1/clips.jpg",
+      description: "new chapter",
+    });
+  });
+
+  it("keeps a reply match pointing at that reply and falls back to its text for the title", async () => {
+    const { parseWarosuSearch } = await import("../src/sources/fourchan.js");
+    const html = `<div class="content"><table><tr><td class=" comment reply">
+      <a href="/jp/thread/51#p52">No.52</a>
+      <blockquote><p><a href="/jp/post/1">&gt;&gt;1</a><br>zoro is lost</p></blockquote></td></tr></table></div>`;
+    expect(parseWarosuSearch(html, "jp")[0]).toMatchObject({ title: "zoro is lost", url: "https://warosu.org/jp/thread/51#p52" });
+  });
+});
+

@@ -1,11 +1,19 @@
+import * as cheerio from "cheerio";
+
 import { clip, epochIso, stripHtml } from "../media.js";
 import type { Page, RawItem, Video } from "../types.js";
-import { filterByQuery, keywords } from "../feed.js";
-import { fetchJson } from "./http.js";
+import { dropOrder, filterByQuery, keywords } from "../feed.js";
+import { fetchJson, fetchText } from "./http.js";
 import { QueryPager } from "./pager.js";
 import { spaced } from "./spaced.js";
 
 const VIDEO_EXTS = new Set([".webm", ".mp4"]);
+
+function extOf(url: string): string {
+  const path = url.split(/[?#]/)[0] ?? "";
+  const dot = path.lastIndexOf(".");
+  return dot >= 0 ? path.slice(dot).toLowerCase() : "";
+}
 
 export interface FourchanThread {
   no: number;
@@ -17,6 +25,7 @@ export interface FourchanThread {
   time?: number;
   tim?: number;
   ext?: string;
+  last_replies?: { com?: string }[];
 }
 
 function media(board: string, t: FourchanThread): { video: Video | null; thumbnail: string | null } {
@@ -27,26 +36,32 @@ function media(board: string, t: FourchanThread): { video: Video | null; thumbna
   return { video, thumbnail };
 }
 
+/** One catalog thread as a story; null when it has neither a subject nor any text. */
+export function parseThread(t: FourchanThread, board: string): RawItem | null {
+  const body = stripHtml(t.com);
+  const title = stripHtml(t.sub) || clip(body, 120);
+  if (!title) return null;
+  return {
+    platform: "4chan",
+    title,
+    url: `https://boards.4chan.org/${board}/thread/${t.no}`,
+    author: t.name ?? "",
+    description: body && body !== title ? clip(body) : "",
+    publishedAt: epochIso(t.time),
+    discussionUrl: null,
+    ...media(board, t),
+    metrics: { comments: t.replies ?? 0 },
+  };
+}
+
 /** Catalog order is bump order, i.e. the threads people are replying to right now. */
 export function parseCatalog(pages: { threads?: FourchanThread[] }[], board: string): RawItem[] {
   return pages
     .flatMap((p) => p.threads ?? [])
     .filter((t) => !t.sticky)
-    .flatMap((t): RawItem[] => {
-      const body = stripHtml(t.com);
-      const title = stripHtml(t.sub) || clip(body, 120);
-      if (!title) return [];
-      return [{
-        platform: "4chan",
-        title,
-        url: `https://boards.4chan.org/${board}/thread/${t.no}`,
-        author: t.name ?? "",
-        description: body && body !== title ? clip(body) : "",
-        publishedAt: epochIso(t.time),
-        discussionUrl: null,
-        ...media(board, t),
-        metrics: { comments: t.replies ?? 0 },
-      }];
+    .flatMap((t) => {
+      const item = parseThread(t, board);
+      return item ? [item] : [];
     });
 }
 
@@ -55,8 +70,8 @@ const FALLBACK_BOARDS = "3 a adv an biz c cgl ck cm co diy fa fit g gd his int j
 const BOARDS_TTL_MS = 24 * 3_600_000;
 const API_GAP_MS = 1_100; // 4chan API rule: at most one request per second
 const CATALOG_TTL_MS = 5 * 60_000;
-const ARCHIVE_PAGE_SIZE = 25; // FoolFuuka returns 25 posts per page
-const ARCHIVE_MAX_PAGES = 200; // FoolFuuka stops at 5,000 results per query
+const ARCHIVE_TIMEOUT_MS = 12_000;
+const WAROSU_CONCURRENCY = 3; // warosu sits behind Cloudflare; a few at a time is fine, a big burst is not
 
 // every 4chan API request goes through one queue, spaced API_GAP_MS apart (feed and search share it)
 const chanQueue = spaced(API_GAP_MS);
@@ -75,14 +90,35 @@ async function workSafeBoards(now = Date.now()): Promise<string[]> {
   return boardList.boards;
 }
 
-const catalogs = new Map<string, { at: number; items: RawItem[] }>();
+/** Per board: the catalog stories, plus the text search should look at (title, OP, and the preview replies). */
+interface Catalog {
+  at: number;
+  items: RawItem[];
+  text: Map<string, string>;
+}
 
-async function boardItems(board: string): Promise<RawItem[]> {
+const catalogs = new Map<string, Catalog>();
+
+async function catalogFor(board: string): Promise<Catalog> {
   const hit = catalogs.get(board);
-  if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit.items;
-  const items = parseCatalog(await chanGet<{ threads?: FourchanThread[] }[]>(`https://a.4cdn.org/${board}/catalog.json`), board);
-  catalogs.set(board, { at: Date.now(), items });
-  return items;
+  if (hit && Date.now() - hit.at < CATALOG_TTL_MS) return hit;
+  const pages = await chanGet<{ threads?: FourchanThread[] }[]>(`https://a.4cdn.org/${board}/catalog.json`);
+  const items: RawItem[] = [];
+  const text = new Map<string, string>();
+  for (const page of pages) {
+    for (const t of page.threads ?? []) {
+      if (t.sticky) continue;
+      const item = parseThread(t, board);
+      if (!item) continue;
+      items.push(item);
+      // a topic discussed in a live thread's replies should find the thread, not only one named in its subject
+      const replies = (t.last_replies ?? []).map((r) => stripHtml(r.com)).join(" ");
+      text.set(item.url, `${item.title} ${item.description} ${replies}`);
+    }
+  }
+  const catalog = { at: Date.now(), items, text };
+  catalogs.set(board, catalog);
+  return catalog;
 }
 
 /**
@@ -92,21 +128,57 @@ async function boardItems(board: string): Promise<RawItem[]> {
 export async function fetchFourchan(): Promise<Page> {
   const boards = await workSafeBoards();
   const perBoard = [];
-  for (const board of boards) perBoard.push(await boardItems(board).catch(() => [] as RawItem[]));
+  for (const board of boards) perBoard.push(await catalogFor(board).then((c) => c.items, () => [] as RawItem[]));
   const items = perBoard.flat();
   if (items.length === 0) throw new Error("4chan returned no threads");
   return { items, next: null };
 }
 
-// ---- archives: FoolFuuka sites keep every post, including threads 4chan has deleted ----
+// ---- archives: Fuuka sites keep every post, including threads 4chan has deleted ----
 
-/** Archive hosts and the work-safe boards each one keeps (checked against their search API). */
+/** JSON (FoolFuuka) archive hosts and the work-safe boards each one keeps, checked against their search API. */
 export const ARCHIVES: { host: string; boards: string[] }[] = [
   { host: "desuarchive.org", boards: "a an c cgl co fit g his int k m mlp mu tg vr wsg".split(" ") },
   { host: "arch.b4k.dev", boards: "v vg vm vmg vp vrpg vst".split(" ") },
   { host: "archive.palanq.win", boards: "n news p out pw qst toy vip vt w wsr".split(" ") },
-  // no reachable archive (4plebs blocks this network): 3 adv biz ck cm diy fa gd jp lgbt lit o po sci sp trv tv x xs, live threads only
+  // no reachable JSON archive (4plebs blocks this network): adv cm gd lgbt o po sp trv tv x xs, live threads only
 ];
+
+/**
+ * warosu.org runs Fuuka too, but only renders search as HTML. It keeps the work-safe boards the JSON
+ * archives above do not (plus jp's many subject-titled threads); the 4chan search reads it per board.
+ */
+export const WAROSU_HOST = "warosu.org";
+export const WAROSU_BOARDS = "3 biz ck diy fa jp lit sci".split(" ");
+
+const ARCHIVE_PAGE_SIZE = 25; // FoolFuuka returns 25 posts (or threads) per page
+const ARCHIVE_MAX_PAGES = 200; // the JSON archives go back to 2006; warosu stops when a page comes back short
+const ARCHIVE_DROP_TRIES = 3; // every keyword, then give up the weakest words (like filterByQuery) before an empty page
+const WAROSU_BUDGET_MS = 8_000; // warosu sits behind Cloudflare: slow for a moment is normal, waiting on it is not
+const WAROSU_REQUEST_MS = 6_000;
+const WAROSU_COOLDOWN_MS = 10 * 60_000; // after this many slow boards in a row, leave warosu alone a while (it is rate-limiting us)
+const WAROSU_MAX_TIMEOUTS = 3;
+const KEYWORD_SET_TTL_MS = 10 * 60_000;
+
+let warosuQuietUntil = 0;
+let warosuTimeouts = 0;
+
+/**
+ * The keyword list each archive query settled on. Page 1 may give up the query's weakest words to find
+ * anything at all; later pages must ask for the same words, or their offsets slide and repeat results.
+ */
+const keywordSets = new Map<string, { at: number; kws: string[] }>();
+
+function settledKeywords(key: string): string[] | undefined {
+  const hit = keywordSets.get(key);
+  return hit && Date.now() - hit.at < KEYWORD_SET_TTL_MS ? hit.kws : undefined;
+}
+
+function rememberKeywords(key: string, kws: string[]): void {
+  keywordSets.delete(key);
+  keywordSets.set(key, { at: Date.now(), kws });
+  if (keywordSets.size > 500) keywordSets.delete(keywordSets.keys().next().value!);
+}
 
 export interface FoolFuukaPost {
   num?: string;
@@ -115,7 +187,7 @@ export interface FoolFuukaPost {
   comment?: string | null;
   timestamp?: number;
   board?: { shortname?: string };
-  media?: { thumb_link?: string | null } | null;
+  media?: { thumb_link?: string | null; media_link?: string | null; media_filename?: string | null } | null;
 }
 
 export function parseArchivePost(p: FoolFuukaPost, host: string): RawItem | null {
@@ -125,6 +197,9 @@ export function parseArchivePost(p: FoolFuukaPost, host: string): RawItem | null
   const title = stripHtml(p.title) || clip(body, 120);
   if (!title) return null;
   const thumb = p.media?.thumb_link;
+  // the archive keeps the file, including clips 4chan has since pruned
+  const file = p.media?.media_link ?? "";
+  const video: Video | null = file.startsWith("https://") && VIDEO_EXTS.has(extOf(file)) ? { kind: "file", url: file } : null;
   return {
     platform: "4chan",
     title,
@@ -133,45 +208,222 @@ export function parseArchivePost(p: FoolFuukaPost, host: string): RawItem | null
     description: body && body !== title ? clip(body) : "",
     publishedAt: epochIso(p.timestamp),
     discussionUrl: null,
-    video: null,
+    video,
     thumbnail: thumb?.startsWith("https://") ? thumb : null,
     metrics: {},
   };
 }
 
-async function archivePage(query: string, page: number): Promise<{ items: RawItem[]; more: boolean }> {
-  const results = await Promise.all(
-    ARCHIVES.map(async ({ host, boards }) => {
-      // type=op: thread starters only; replies match a query's words scattered through chatter
-      const params = new URLSearchParams({ boards: boards.join("."), text: keywords(query).join(" "), type: "op", page: String(page) });
-      try {
-        const data = await fetchJson<Record<string, { posts?: FoolFuukaPost[] }> & { error?: string }>(`https://${host}/_/api/chan/search/?${params}`);
-        const posts = data.error ? [] : (data["0"]?.posts ?? []);
-        return { items: posts.map((p) => parseArchivePost(p, host)).filter((i): i is RawItem => i !== null), more: posts.length === ARCHIVE_PAGE_SIZE };
-      } catch {
-        return { items: [], more: false };
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/** Run fn over items, `limit` at a time (warosu is behind Cloudflare and dislikes bursts). */
+async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const out = new Array<R>(items.length);
+  let next = 0;
+  await Promise.all(
+    Array.from({ length: Math.min(limit, items.length) }, async () => {
+      while (next < items.length) {
+        const i = next++;
+        out[i] = await fn(items[i]!);
       }
     }),
   );
-  return { items: results.flatMap((r) => r.items), more: page < ARCHIVE_MAX_PAGES && results.some((r) => r.more) };
+  return out;
+}
+
+/**
+ * One FoolFuuka search, threads grouped, newest activity first. `field` is text (comments) or subject:
+ * FoolFuuka's text search never looks at subjects, so a thread titled "One Piece | chapter 1201" is only
+ * found through subject. When a long query finds nothing, its weakest words are given up before the page
+ * counts as empty, so "how to make an anime website" still finds anime threads.
+ */
+async function foolFuukaPage(
+  host: string,
+  boards: readonly string[],
+  field: "text" | "subject",
+  query: string,
+  page: number,
+): Promise<{ items: RawItem[]; more: boolean; kws: string[] }> {
+  const key = `${field}\u0000${boards.join(".")}\u0000${query.toLowerCase()}`;
+  const settled = settledKeywords(key);
+  const kws = settled ?? dropOrder(keywords(query));
+  const tries = settled ? 1 : field === "text" ? Math.min(ARCHIVE_DROP_TRIES, kws.length) : 1;
+  const shortest = settled ? kws.length : Math.min(kws.length, Math.max(2, kws.length - tries + 1));
+  for (let kept = kws.length; kept >= shortest; kept -= 1) {
+    const params = new URLSearchParams({
+      boards: boards.join("."),
+      // "+word" makes FoolFuuka require the word (a plain "a b c" is a loose best-match ranking)
+      [field]: kws.slice(0, kept).map((k) => `+${k}`).join(" "),
+      results: "thread", // every matching thread, including ones whose replies mention the topic
+      order: "desc",
+      page: String(page),
+    });
+    try {
+      const data = await fetchJson<Record<string, { posts?: FoolFuukaPost[] }> & { error?: string }>(
+        `https://${host}/_/api/chan/search/?${params}`,
+        ARCHIVE_TIMEOUT_MS,
+      );
+      const posts = data.error ? [] : (data["0"]?.posts ?? []);
+      if (posts.length > 0) {
+        rememberKeywords(key, kws.slice(0, kept));
+        return {
+          items: posts.map((p) => parseArchivePost(p, host)).filter((i): i is RawItem => i !== null),
+          more: posts.length >= ARCHIVE_PAGE_SIZE,
+          kws: kws.slice(0, kept),
+        };
+      }
+    } catch {
+      // one archive answering slowly or refusing: keep the others' results
+    }
+    if (kws.length < 2) break; // a one-word query has nothing to drop
+  }
+  return { items: [], more: false, kws };
+}
+
+/**
+ * warosu's advanced search, grouped by thread (search_res=op): every thread with a matching post, OP shown.
+ * The simple search box only scans comments, exactly like FoolFuuka's text search, so subjects are asked
+ * for separately.
+ */
+export function parseWarosuSearch(html: string, board: string, host = WAROSU_HOST): RawItem[] {
+  const $ = cheerio.load(html);
+  const items: RawItem[] = [];
+  $("td.comment").each((_, cell) => {
+    const td = $(cell);
+    const href = td.find('a[href*="/thread/"]').first().attr("href") ?? "";
+    const found = /\/thread\/(\d+)(?:#p(\d+))?/.exec(href);
+    if (!found) return;
+    const thread = found[1]!;
+    const post = found[2] ?? thread;
+    const subject = td.find("span.filetitle").first().text().trim();
+    const body = stripHtml(td.find("blockquote").first().html() ?? "").replace(/>>\d+\s*/g, "").trim();
+    const title = subject || clip(body, 120);
+    if (!title) return;
+    const ms = Number(td.find("span.posttime").first().attr("title"));
+    const full = td.find('a[href^="https://i.warosu.org/data/"]').first().attr("href") ?? "";
+    const thumb = td.find("img.thumb").first().attr("src") ?? "";
+    items.push({
+      platform: "4chan",
+      title,
+      url: `https://${host}/${board}/thread/${thread}${post !== thread ? `#p${post}` : ""}`,
+      author: `/${board}/`,
+      description: body && body !== title ? clip(body) : "",
+      publishedAt: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null,
+      discussionUrl: null,
+      video: full.startsWith("https://") && VIDEO_EXTS.has(extOf(full)) ? { kind: "file", url: full } : null,
+      thumbnail: thumb.startsWith("https://") ? thumb : null,
+      metrics: {},
+    });
+  });
+  return items;
+}
+
+const WAROSU_PAGE_SIZE = 24; // results per HTML page
+
+async function warosuSearch(query: string, page: number): Promise<{ items: RawItem[]; more: boolean }> {
+  const offset = (page - 1) * WAROSU_PAGE_SIZE;
+  const text = dropOrder(keywords(query)).slice(0, 4).join(" "); // warosu's form is a plain search box
+  if (!text || Date.now() < warosuQuietUntil) return { items: [], more: false };
+  const deadline = Date.now() + WAROSU_BUDGET_MS;
+  const seen = new Set<string>();
+  const pages = await mapLimit(WAROSU_BOARDS, WAROSU_CONCURRENCY, async (board) => {
+    let found: RawItem[] = [];
+    let rows = 0;
+    for (const field of ["search_text", "search_subject"] as const) {
+      const budget = deadline - Date.now();
+      if (budget < 1_000) break; // out of time: answer with what this board already gave
+      const params = new URLSearchParams({
+        task: "search2",
+        ghost: "false",
+        search_ord: "new",
+        search_res: "op", // one row per matching thread, not one per matching reply
+        [field]: text,
+        offset: String(offset),
+      });
+      try {
+        const html = await fetchText(`https://${WAROSU_HOST}/${board}/?${params}`, Math.min(WAROSU_REQUEST_MS, budget));
+        if (!/<h2>[^<]*Search:/.test(html)) continue; // Cloudflare interstitial or an error page
+        warosuTimeouts = 0;
+        rows += (html.match(/class=" comment/g) ?? []).length;
+        found = found.concat(parseWarosuSearch(html, board));
+      } catch {
+        // one board being slow must not empty the search; a run of timeouts means we are being held off
+        warosuTimeouts += 1;
+        if (warosuTimeouts >= WAROSU_MAX_TIMEOUTS) warosuQuietUntil = Date.now() + WAROSU_COOLDOWN_MS;
+        break; // no point asking this board's second field while it is timing out
+      }
+      await sleep(150); // stay polite between the same board's two searches
+    }
+    return { items: found, rows };
+  });
+  return {
+    items: pages.flatMap((p) => p.items).filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true))),
+    more: pages.some((p) => p.rows >= WAROSU_PAGE_SIZE),
+  };
+}
+
+const BOARD_THREAD_RE = /^\/([^/]+)\/thread\/(\d+)/;
+const BOARD_THREAD_URL_RE = /boards\.4chan\.org\/([^/]+)\/thread\/(\d+)/;
+
+/** A thread's identity across hosts: live on boards.4chan.org and archived on several sites it is one thread. */
+function threadKey(url: string): string | null {
+  const m = BOARD_THREAD_RE.exec(new URL(url).pathname) ?? BOARD_THREAD_URL_RE.exec(url);
+  return m ? `${m[1]}/${m[2]}` : null;
+}
+
+/** A thread's own subject and opening post, where an archive gives it: `title` is the OP's subject when it has one. */
+function threadHeading(i: RawItem, query: string): number {
+  return filterByQuery([i], () => `${i.title} ${i.description}`, query).length > 0 ? 1 : 0;
+}
+
+async function archivePage(query: string, page: number): Promise<{ items: RawItem[]; more: boolean }> {
+  const [hosts, warosu] = await Promise.all([
+    Promise.all(
+      ARCHIVES.map(async ({ host, boards }) => {
+        const [text, subject] = await Promise.all([
+          foolFuukaPage(host, boards, "text", query, page),
+          foolFuukaPage(host, boards, "subject", query, page),
+        ]);
+        return { items: [...text.items, ...subject.items], more: text.more || subject.more };
+      }),
+    ),
+    warosuSearch(query, page),
+  ]);
+  const seen = new Set<string>();
+  const items = [...hosts.flatMap((h) => h.items), ...warosu.items].filter((i) => {
+    // the same thread can match both text and subject, or be kept by two archives
+    const key = threadKey(i.url) ?? i.url;
+    return seen.has(key) ? false : (seen.add(key), true);
+  });
+  // a thread about the topic (its subject or opening post) ranks above one that only mentions it in a reply, but
+  // nothing is dropped: a topic discussed only inside someone else's thread still finds that thread
+  items.sort((a, b) => threadHeading(b, query) - threadHeading(a, query));
+  return { items, more: page < ARCHIVE_MAX_PAGES && (hosts.some((h) => h.more) || warosu.more) };
 }
 
 const searchPager = new QueryPager<number>(); // cursor = archive page (1-based)
 
 /**
- * Page 0: live threads on every work-safe board that mention the query (from the feed's catalogs, no extra
- * requests), most-replied first, plus the first archive page. Later pages: older and older archived threads.
+ * Page 0: live threads on every work-safe board that mention the query (title, OP and preview replies, from the
+ * feed's catalogs, no extra requests), most-replied first, plus the first archive page. Later pages: older and
+ * older archived threads, from every post of each thread and not just its opening post.
  */
 export function searchFourchan(query: string, page: number): Promise<RawItem[]> {
   return searchPager.page(query, page, async (cursor) => {
     const archivePageNo = cursor ?? 1;
     const live =
       archivePageNo === 1
-        ? filterByQuery([...catalogs.values()].flatMap((c) => c.items), (i) => `${i.title} ${i.description}`, query).sort(
-            (a, b) => (b.metrics.comments ?? 0) - (a.metrics.comments ?? 0),
-          )
+        ? [...catalogs.values()]
+            .flatMap((c) => filterByQuery(c.items, (i) => c.text.get(i.url) ?? `${i.title} ${i.description}`, query))
+            .sort((a, b) => (b.metrics.comments ?? 0) - (a.metrics.comments ?? 0))
         : [];
     const archived = await archivePage(query, archivePageNo);
-    return { items: [...live, ...archived.items], next: archived.more ? archivePageNo + 1 : null };
+    const seen = new Set<string>();
+    const items = [...live, ...archived.items].filter((i) => {
+      // a live thread that also sits in an archive is one result, with the live link first
+      const key = threadKey(i.url) ?? i.url;
+      return seen.has(key) ? false : (seen.add(key), true);
+    });
+    return { items, next: archived.more ? archivePageNo + 1 : null };
   });
 }

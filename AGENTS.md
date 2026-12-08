@@ -42,6 +42,9 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `WEB_ORIGIN` | `http://localhost:3000` | CORS origin |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | API URL for web |
 | `REDDIT_CLIENT_ID/SECRET` | unset | Reddit "script" app for official API |
+| `INSTAGRAM_SESSION_ID` / `INSTAGRAM_CSRF_TOKEN` / `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session; without the first two, `enabledSources()` leaves Instagram out |
+| `INSTAGRAM_USER_AGENT` | unset | The session browser's exact `navigator.userAgent`; requests fall back to a Chrome UA, which Instagram sometimes rejects |
+| `INSTAGRAM_ACCOUNTS` | unset | Accounts whose posts fill the Instagram feed (up to 6) |
 | `YTDLP_BIN` | `.venv/bin/yt-dlp` if present, else `yt-dlp` on `PATH` | YouTube fallback binary |
 
 `server/.env` is loaded via `process.loadEnvFile` in `config.ts`, **unless running under Vitest** — tests never read `.env`, so they cannot hit real APIs with your keys. Real environment variables win over the file.
@@ -64,6 +67,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
   | `reddit` | official OAuth API (with keys) or public JSON; on failure Arctic Shift (feed) / PullPush (title search) in `arctic.ts` | keys optional |
   | `youtube` | `youtubei.js` (Innertube — its own HTTP, not `http.ts`); yt-dlp via `runCli` as fallback | none |
   | `news` | outlet RSS/Atom feeds (`outlets.ts`) + Google News RSS through `spaced(2000)` | none |
+  | `instagram` | the private web GraphQL API a logged-in browser uses (`PolarisProfilePostsTabContentQuery_connection` on `/api/graphql`), direct `fetch` through `spaced(2500)` | session cookies (required) |
 
 - **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`)
 - **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites), `sources/interests.ts` (`INTERESTS` — label, query, subreddits, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/arctic.ts` (Arctic Shift + PullPush archives), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
@@ -124,7 +128,8 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 - **News search**: Uses Google News RSS (rate-limited: 2s spacing, 2min pause on 429)
 - **Bluesky videos**: HLS streams — cards show thumbnail, open post
 - **Mastodon search**: Hashtag-only (no full-text without login)
-- **4chan archives**: Only 34 of ~50 work-safe boards covered
+- **Instagram**: no anonymous API exists (verified: profile/hashtag/GraphQL all answer a login wall), so `instagram.ts` needs session cookies plus that browser's exact user agent from a real login and is registered only when `enabledSources()` sees them; read-only, 2.5 s apart, 10-min refresh. Feed = `INSTAGRAM_ACCOUNTS` newest posts; search = collected posts only (live search needs a signed Comet request)
+- **4chan archives**: 42 of 53 work-safe boards; /tv/ /sp/ /x/ /adv/ (and /trv/ /po/ /cm/ /gd/ /o/ /lgbt/) are live-only. warosu serves HTML search and rate-limits bursts, so it gets a budget and a cooldown
 - **API binds to 127.0.0.1** — no auth; add before exposing publicly
 
 ## References
