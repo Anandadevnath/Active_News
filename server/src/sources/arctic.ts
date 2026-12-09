@@ -229,10 +229,14 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   let state = cursor;
   let pp: RedditPostData[];
   if (!state) {
+    const failures: string[] = [];
+    const why = (name: string) => (err: unknown) => void failures.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
     const [named, first] = await Promise.all([
-      topicSubreddits(query).catch((): NamedSubreddits => ({ full: [], partial: [] })),
-      pullpushTitle(query).catch(() => [] as RedditPostData[]),
+      topicSubreddits(query).catch((err): NamedSubreddits => (why("Arctic Shift")(err), { full: [], partial: [] })),
+      pullpushTitle(query).catch((err) => (why("PullPush")(err), [] as RedditPostData[])),
     ]);
+    // both archives down: an error, so it is not cached as "no results"
+    if (failures.length === 2) throw new Error(`Reddit search: Arctic Shift and PullPush did not answer (${failures.join("; ")})`);
     pp = first;
     const { whole, filtered } = classifySubreddits(named, filterByQuery(pp, (p) => p.title, query));
     state = { subs: Object.fromEntries(whole.map((s) => [s, 0])), filtered: Object.fromEntries(filtered.map((s) => [s, 0])), page: 0, pullpush: undefined };

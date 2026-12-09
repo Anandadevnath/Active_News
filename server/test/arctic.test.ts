@@ -169,3 +169,11 @@ describe("subreddits named after a query", () => {
     expect(await topicSubreddits("where winds meet")).toEqual({ full: ["WhereWindsMeet"], partial: [] });
   });
 });
+
+describe("Reddit archive search failures", () => {
+  it("reports an error, not an empty result, when neither archive answers the first page", async () => {
+    fetchJson.mockReset();
+    fetchJson.mockRejectedValue(new Error("HTTP 503"));
+    await expect(arcticSearchPage("where winds meet", undefined)).rejects.toThrow(/Arctic Shift/);
+  });
+});

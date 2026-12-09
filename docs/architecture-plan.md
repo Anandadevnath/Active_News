@@ -140,7 +140,7 @@ Each phase is its own branch and pull request. Tests and the typecheck stay gree
 |---|---|---|
 | 0 | Move the live platform check (search, 1,000+ scroll, relevance) and a load test into `scripts/`, and record the baseline | done: `npm run check:platforms`, `npm run load-test` |
 | 1 | Feed cache | done: see "Phase 1 results" |
-| 2 | Search cache, single-flight, account budgets | 100 searches for one query in one minute make one X request; an exhausted budget shows a status, not a 429 |
+| 2 | Search cache, single-flight, account budgets | done: see "Phase 2 results" |
 | 3 | `SnapshotStore` and Postgres | restart in production restores the feed within seconds |
 | 4 | Pinger and memory cap | RSS under 350 MB after an hour of load |
 | 5 | Optional accounts | sign-in, saved topics and seen sync work; anonymous use unchanged |
@@ -158,6 +158,22 @@ Built differently from section 1 above, with the same aim: instead of keeping so
 | RSS after load | 296 MB | 294 MB |
 
 `npm run check:platforms`: 10 of 10 feeds and 28 of 30 searches passed, the same two search failures as the baseline. Reddit's "where winds meet" returned 0 on the first run after a start in both runs, so it looks like a cold-start problem rather than chance. It belongs with phase 2 (search).
+
+## Phase 2 results (2026-12-09)
+
+- `search-cache.ts` (`SearchCache`): each platform's results per query, sort and page, shared by every reader and by "all" and single-platform searches. Identical searches in flight make one upstream call. Results last 10 min (30 min for X and Instagram). When a platform fails, results up to 2 h old are served instead of the error. Errors are never stored. The `Searcher`'s 2-min page cache now also drops a page that has a failed platform.
+- X budget (`x.ts`): `x-rate-limit-remaining` / `x-rate-limit-reset` are read from every answer. Once an endpoint is used up, X is not called again before the reset, and the error says `X rate limit: searches resume in N min`.
+- Reader first (`spaced.ts`): searches run inside `urgently()`, so on every rate-limited queue (Instagram, X, 4chan, Google News) they go ahead of waiting feed polls. Before, an Instagram search queued behind the startup refresh timed out at 25 s.
+- Reddit: when both archives fail on a search's first page, `arcticSearchPage` now throws (with each archive's own error) instead of returning an empty page that was then cached as "no results". This was the "where winds meet" failure on the first run after a start.
+- Instagram: no fixed budget was added; the 2-hour stale results cover its rate limits for now.
+
+Measured:
+
+| Check | Result |
+|---|---|
+| 100 concurrent searches for one query (mixed case, trailing space, "all" and "x") | 1 request to X, 0 errors |
+| `npm run check:platforms`, first run after a start | 39 of 40 pass (all 10 feeds; Reddit 3 of 3, first time since the baseline); the one failure is Instagram "where winds meet" at 77.3% relevant, as in the baseline |
+| `npm test` | 194 passing |
 
 ## Risks and open questions
 
