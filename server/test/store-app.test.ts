@@ -267,6 +267,16 @@ describe("Searcher", () => {
     expect(live).toHaveBeenCalledWith("mars", 1, "hot"); // the next page is built in the background
   });
 
+  it("asks a failed platform again on the next search instead of serving the cached error", async () => {
+    const live = vi.fn().mockRejectedValueOnce(new Error("busy")).mockResolvedValue([item("https://live/1", 5, "youtube", "Mars live")]);
+    const sources = { youtube: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live } } satisfies Partial<Record<Platform, SourceDef>>;
+    const searcher = new Searcher(new NewsStore(sources), sources);
+    expect((await searcher.search("mars", "all", 0)).errors).toEqual([{ platform: "youtube", error: "busy" }]);
+    const again = await searcher.search("mars", "all", 0);
+    expect(again.errors).toEqual([]);
+    expect(again.items.map((i) => i.url)).toEqual(["https://live/1"]);
+  });
+
   it("answers a fast request with what quick platforms found, then the full page on the next ask", async () => {
     let finishSlow = (_: RawItem[]) => {};
     const sources = {

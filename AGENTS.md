@@ -21,6 +21,8 @@ Run from repo root:
 | `npm run build` | Builds web for production (`next build`) |
 | `npm test` | Runs server tests only (Vitest) |
 | `npm run typecheck` | Type-checks server (`tsc --noEmit`) + web (`tsc --noEmit`) |
+| `npm run check:platforms` | Live check against a running API (`--api`, default `:4000`): 3 searches per platform (results, ≥ 80% relevant) and each feed past 1,000 stories (`--target`); exits 1 on a failure. Real network, ~3 min |
+| `npm run load-test` | Feed latency one at a time and 20 at once against a running API; `--pid <server pid>` adds RSS and server CPU per request (Linux) |
 
 Server-only: `npm run test -w server`, `npm run typecheck -w server`
 Web-only: `npm run build -w web`, `npm run lint -w web`. Web has **no** `typecheck` script — type-check it with `npx -w web tsc --noEmit`.
@@ -48,6 +50,7 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `X_AUTH_TOKEN` / `X_CT0` | unset | `auth_token` and `ct0` cookies from a logged-in x.com session; without both, `enabledSources()` leaves X out |
 | `X_USER_AGENT` | unset | The session browser's `navigator.userAgent`; falls back to a Chrome UA |
 | `YTDLP_BIN` | `.venv/bin/yt-dlp` if present, else `yt-dlp` on `PATH` | YouTube fallback binary |
+| `DATABASE_URL` | unset | Postgres URL (Supabase **Session pooler** string: Render is IPv4-only, Supabase's direct host is IPv6) for the snapshot; unset = `server/.cache/pool.json` |
 
 `server/.env` is loaded via `process.loadEnvFile` in `config.ts`, **unless running under Vitest** — tests never read `.env`, so they cannot hit real APIs with your keys. Real environment variables win over the file.
 
@@ -72,9 +75,9 @@ No database and no shared package: the workspaces meet only at the HTTP API.
   | `instagram` | the private web GraphQL API a logged-in browser uses (`PolarisProfilePostsTabContentQuery_connection` on `/api/graphql`), direct `fetch` through `spaced(2500)` | session cookies (required) |
   | `x` | the private web GraphQL API (`HomeTimeline`, `ListLatestTweetsTimeline`, `SearchTimeline`); query IDs + features read from fa0311/TwitterInternalAPIDocument (6 h cache), each call signed with `x-client-transaction-id`; direct `fetch` through `spaced(1500)` | session cookies (required) |
 
-- **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`)
-- **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites), `sources/interests.ts` (`INTERESTS` — label, query, subreddits, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/arctic.ts` (Arctic Shift + PullPush archives), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
-- **Cache**: pool persisted to `server/.cache/pool.json` every 2 min and on shutdown (atomic `.tmp` + rename), restored at startup — 3,000 stories per platform, anything older than 24 h dropped
+- **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`: 2-min page cache per filter, on top of `search-cache.ts` — each platform's results per query/sort/page shared by every reader and filter, identical searches in flight share one call, 10 min / 30 min for X and Instagram, stale results up to 2 h served when the platform fails, errors never cached)
+- **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites; tasks started inside `urgently()` — every `Searcher` platform search — go ahead of waiting feed polls), `sources/interests.ts` (`INTERESTS` — label, query, subreddits, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/arctic.ts` (Arctic Shift + PullPush archives), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
+- **Cache**: pool persisted through `snapshot-store.ts` and restored at startup — 3,000 stories per platform, anything older than 24 h dropped. Without `DATABASE_URL`: `server/.cache/pool.json` every 2 min (atomic `.tmp` + rename). With it: `PostgresSnapshotStore`, gzipped JSON in table `news_snapshots` (created on first use, last 2 rows kept) every 10 min. Both also save on SIGINT/SIGTERM. Its test runs only with `TEST_DATABASE_URL` set
 - **API** (`app.ts`, `createApp(store, searcher, webOrigin)`; GET-only, CORS limited to `WEB_ORIGIN`): `/api/feed` (limit ≤ 60), `/api/search` (rate-limited 30/min per IP, `fast=1` for partial), `/api/suggest` (120/min, pool only), `/api/status`, `/api/stream` (SSE: `status` and `new` events, 25 s heartbeat), `/api/health`
 
 **Web** (`web/`)
@@ -132,13 +135,14 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 - **Bluesky videos**: HLS streams — cards show thumbnail, open post
 - **Mastodon search**: Hashtag-only (no full-text without login)
 - **Instagram**: no anonymous API exists (verified: profile/hashtag/GraphQL all answer a login wall), so `instagram.ts` needs session cookies plus that browser's exact user agent from a real login and is registered only when `enabledSources()` sees them; read-only, 2.5 s apart, 10-min refresh. Feed = every `INSTAGRAM_ACCOUNTS` timeline, page after page; search = the query's top accounts from `fbsearch/topsearch_flat` (mobile headers, `node:https` — fetch's Sec-Fetch is rejected) and their posts
-- **X**: no free anonymous API, so `x.ts` uses the logged-in web API with `X_AUTH_TOKEN` + `X_CT0` (against X's ToS — spare account); read-only, 1.5 s apart, 3-min refresh. X rotates GraphQL query IDs: a 404 refetches the ID document and retries once. Feed = 5 pages of the home timeline (`For you` repeats itself after that), then each interest's public X List (`xList` in `interests.ts`, 100 posts a request) in turn; search = `Top` (hot) / `Latest` (latest) through `QueryPager`. Rate limits are per account and per endpoint, 15-min windows: lists and home 500, search only 50 — never page the feed through search, or the search box gets 429s
+- **X**: no free anonymous API, so `x.ts` uses the logged-in web API with `X_AUTH_TOKEN` + `X_CT0` (against X's ToS — spare account); read-only, 1.5 s apart, 3-min refresh. Each answer's `x-rate-limit-remaining`/`-reset` is tracked per endpoint: once one is used up, `x.ts` stops calling it and throws `X rate limit: searches resume in N min` (keep the `X rate limit` substring: `fixHint`). X rotates GraphQL query IDs: a 404 refetches the ID document and retries once. Feed = 5 pages of the home timeline (`For you` repeats itself after that), then each interest's public X List (`xList` in `interests.ts`, 100 posts a request) in turn; search = `Top` (hot) / `Latest` (latest) through `QueryPager`. Rate limits are per account and per endpoint, 15-min windows: lists and home 500, search only 50 — never page the feed through search, or the search box gets 429s
 - **4chan archives**: 42 of 53 work-safe boards; /tv/ /sp/ /x/ /adv/ (and /trv/ /po/ /cm/ /gd/ /o/ /lgbt/) are live-only. warosu serves HTML search and rate-limits bursts, so it gets a budget and a cooldown
 - **API binds to 127.0.0.1** — no auth; add before exposing publicly
 
 ## References
 
 - `README.md` — full feature list, API docs, source table
+- `docs/architecture-plan.md` — the plan to serve ~100 users on free hosting (Render + Supabase), its baseline numbers and phases
 - `docs/source-references.md` — open-source projects to read when a platform source breaks. It carries a rule: learn the technique, never copy AGPL/GPL code into this repo
 - `DESIGN.md` — Vercel/Geist design-system analysis (type scale, radius, spacing, do's and don'ts). It describes a light canvas; the app is dark-only, so `web/app/globals.css` and the components are the source of truth for the actual look
 - `web/AGENTS.md` — Next.js 16 agent rules, re-added by `next dev` on every run (commit it rather than deleting it). It points to the bundled Next docs, which live at `node_modules/next/dist/docs/` in the repo root (`next` is hoisted, not under `web/`) — read the relevant guide before writing Next code

@@ -4,7 +4,8 @@ import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus, type Sort } from "@/lib/types";
 
 import { ClockIcon, FlameIcon, HomeIcon } from "./icons";
-import { ACCENT, FOCUS, MARK } from "./platformStyle";
+import { FOCUS } from "./platformStyle";
+import { PlatformLogo } from "./PlatformLogo";
 
 type State = "wait" | "busy" | "down" | "ok";
 
@@ -34,8 +35,8 @@ interface SidebarProps {
 
 function Avatar({ platform, state }: { platform: Platform; state: State }) {
   return (
-    <span aria-hidden="true" className={`relative grid size-6 shrink-0 place-items-center rounded-full text-[10px] font-bold ring-1 ring-white/10 ${ACCENT[platform].tint} ${ACCENT[platform].text}`}>
-      {MARK[platform]}
+    <span aria-hidden="true" className="relative grid size-7 shrink-0 place-items-center rounded-full bg-black text-white ring-1 ring-white/20">
+      <PlatformLogo platform={platform} className="size-[55%]" />
       <span className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-ink ${DOT[state]}`} />
     </span>
   );

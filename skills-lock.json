@@ -7,11 +7,46 @@
       "source": "panniantong/agent-reach",
       "sourceType": "github"
     },
+    "animated-driven-frontend": {
+      "commit": "5d66afc5a9c43e14f42e6dcee5d14e0f3942416e",
+      "computedHash": "26e1a251e96707ccdbf8103bb72b3589231f529ce3c6226bb9c28613614df5ba",
+      "skillPath": "skills/animated-driven-frontend/SKILL.md",
+      "source": "logbookfordevs/atlas-skills",
+      "sourceType": "github"
+    },
     "find-skills": {
       "commit": "57217cf86ba38148a57af9e90d14a4c049558330",
       "computedHash": "7bc223e2aafbdbf6e50ea243ba6ef67fe432bb069ab439fea0390795dac0bf7f",
       "skillPath": "skills/find-skills/SKILL.md",
       "source": "vercel-labs/skills",
+      "sourceType": "github"
+    },
+    "frontend-atlas": {
+      "commit": "8c51536e2525797f0e5a0743bf68cf03b3bfaf61",
+      "computedHash": "154285ee546b873bde0edcd0b1f850a09462506e156f0c74010faadb1f99ff4e",
+      "skillPath": "skills/frontend-atlas/SKILL.md",
+      "source": "flash-hero/goated-ui-skill",
+      "sourceType": "github"
+    },
+    "git-guardrails-claude-code": {
+      "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
+      "computedHash": "7aa92e9d469c6cd0b24ed8accb2e4be681c44c1524d71604c06b4055b7b56482",
+      "skillPath": "skills/misc/git-guardrails-claude-code/SKILL.md",
+      "source": "mattpocock/skills",
+      "sourceType": "github"
+    },
+    "gsap-web": {
+      "commit": "4aeef54b92e68befcc13c78474921daffb879e81",
+      "computedHash": "f68f4364b482b270223eff5db3c453664633f45f580b048933dc273ae830b5bd",
+      "skillPath": "skills/gsap-web/SKILL.md",
+      "source": "iart-ai/web-animation-skills",
+      "sourceType": "github"
+    },
+    "handoff": {
+      "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
+      "computedHash": "1b0bcb3a4fc86b2fd3ced50146d519ae7a244097b56c9ae5c806e81654fddafb",
+      "skillPath": "skills/productivity/handoff/SKILL.md",
+      "source": "mattpocock/skills",
       "sourceType": "github"
     },
     "headroom": {
@@ -28,6 +63,13 @@
       "source": "pbakaus/impeccable",
       "sourceType": "github"
     },
+    "motion": {
+      "commit": "85e3a3919d9e0ec7f7302a5143ec4b3e66f5f6ad",
+      "computedHash": "da630a547ea0802fbd301d0862dde73b9514c0036d4dd492e4cc4fb40babb1c9",
+      "skillPath": "skills/motion/SKILL.md",
+      "source": "oakoss/agent-skills",
+      "sourceType": "github"
+    },
     "scrapling-official": {
       "commit": "d36a41dcd85902b546d896a5497804ee33f1ff8f",
       "computedHash": "87dde052e611ad1364ac72a07bc1a29baa9286f425d02ac17f645911acb405ab",
@@ -35,11 +77,32 @@
       "source": "d4vinci/scrapling",
       "sourceType": "github"
     },
+    "security-audit": {
+      "commit": "c1c8a8c1471069fb0e188eeaff69b8e8db6564a8",
+      "computedHash": "8513eb3b2c39b8d05ef4f47b32ef4d18280b93a5efb91d8df6272f7435034af5",
+      "skillPath": "skills/security-audit/SKILL.md",
+      "source": "cloudflare/security-audit-skill",
+      "sourceType": "github"
+    },
     "tailwind-4-docs": {
       "commit": "634ec184c36e495fae1d8cf7975df7e6969e3a89",
       "computedHash": "263961b82698e3defdb26dd6a1b7328044517e67a3bbe91c1b33bb2a4273f4ee",
       "skillPath": "skills/tailwind-4-docs/SKILL.md",
       "source": "Lombiq/Tailwind-Agent-Skills",
+      "sourceType": "github"
+    },
+    "token-optimizer": {
+      "commit": "21c31fe1535c1283e9ab6cda9aa76bb28afef1c0",
+      "computedHash": "77af7e6ccdaf00d388626c5ea72bbb4f4dcb462b9ab3eea67a0cc6fdb75a80fb",
+      "skillPath": "skills/token-optimizer/SKILL.md",
+      "source": "alexgreensh/token-optimizer",
+      "sourceType": "github"
+    },
+    "using-superpowers": {
+      "commit": "22f0b463e7a5e579904dd6211a520321035526f7",
+      "computedHash": "6a9104fac7e16c3cec2bc118943aefd331cac35b4cfabd427cea4dc16337c6a5",
+      "skillPath": "skills/using-superpowers/SKILL.md",
+      "source": "obra/superpowers",
       "sourceType": "github"
     },
     "web-design-guidelines": {

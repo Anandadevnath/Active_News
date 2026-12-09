@@ -28,6 +28,11 @@ export interface FourchanThread {
   last_replies?: { com?: string }[];
 }
 
+/** "/spg/ - Silver Palace General" reads as "Silver Palace General"; a bare "/nfl/" falls back to the post's text. */
+export function threadTitle(subject: string, body: string): string {
+  return subject.replace(/^\/[^/\s]+\/\s*[-–—:|]?\s*/, "") || clip(body, 120);
+}
+
 function media(board: string, t: FourchanThread): { video: Video | null; thumbnail: string | null } {
   if (!t.tim) return { video: null, thumbnail: null };
   const thumbnail = `https://i.4cdn.org/${board}/${t.tim}s.jpg`;
@@ -39,7 +44,7 @@ function media(board: string, t: FourchanThread): { video: Video | null; thumbna
 /** One catalog thread as a story; null when it has neither a subject nor any text. */
 export function parseThread(t: FourchanThread, board: string): RawItem | null {
   const body = stripHtml(t.com);
-  const title = stripHtml(t.sub) || clip(body, 120);
+  const title = threadTitle(stripHtml(t.sub), body);
   if (!title) return null;
   return {
     platform: "4chan",
@@ -193,7 +198,7 @@ export function parseArchivePost(p: FoolFuukaPost, host: string): RawItem | null
   const board = p.board?.shortname;
   if (!board || !p.thread_num) return null;
   const body = stripHtml(p.comment).replace(/>>\d+\s*/g, "").trim(); // drop reply links like ">>292451812"
-  const title = stripHtml(p.title) || clip(body, 120);
+  const title = threadTitle(stripHtml(p.title), body);
   if (!title) return null;
   const thumb = p.media?.thumb_link;
   // the archive keeps the file, including clips 4chan has since pruned
@@ -301,7 +306,7 @@ export function parseWarosuSearch(html: string, board: string, host = WAROSU_HOS
     const post = found[2] ?? thread;
     const subject = td.find("span.filetitle").first().text().trim();
     const body = stripHtml(td.find("blockquote").first().html() ?? "").replace(/>>\d+\s*/g, "").trim();
-    const title = subject || clip(body, 120);
+    const title = threadTitle(subject, body);
     if (!title) return;
     const ms = Number(td.find("span.posttime").first().attr("title"));
     const full = td.find('a[href^="https://i.warosu.org/data/"]').first().attr("href") ?? "";

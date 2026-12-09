@@ -1,9 +1,7 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import path from "node:path";
-
 import { createApp } from "./app.js";
 import { config } from "./config.js";
 import { Searcher } from "./search.js";
+import { snapshotStore } from "./snapshot-store.js";
 import { enabledSources } from "./sources/index.js";
 import { NewsStore } from "./store.js";
 
@@ -14,33 +12,37 @@ store.on("status", (s) => {
 });
 store.on("new", ({ platform, added }) => console.log(`[${platform}] +${added} new`));
 
-const SNAPSHOT_EVERY_MS = 2 * 60_000;
+// Postgres less often: each save writes the whole gzipped pool (~4 MB)
+const SNAPSHOT_EVERY_MS = (config.databaseUrl ? 10 : 2) * 60_000;
+const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+const snapshots = snapshotStore(config.databaseUrl, config.snapshotFile);
+console.log(`[snapshot] kept in ${config.databaseUrl ? "Postgres" : config.snapshotFile}`);
 try {
-  store.restore(JSON.parse(readFileSync(config.snapshotFile, "utf8")));
+  const saved = await snapshots.load();
+  if (saved) store.restore(saved);
 } catch (err) {
-  if ((err as NodeJS.ErrnoException).code !== "ENOENT") console.error(`[snapshot] not restored: ${err instanceof Error ? err.message : err}`);
+  console.error(`[snapshot] not restored: ${message(err)}`); // start empty rather than not at all
 }
-const saveSnapshot = () => {
-  try {
-    mkdirSync(path.dirname(config.snapshotFile), { recursive: true });
-    writeFileSync(`${config.snapshotFile}.tmp`, JSON.stringify(store.snapshot()));
-    renameSync(`${config.snapshotFile}.tmp`, config.snapshotFile); // never leave a half-written file
-  } catch (err) {
-    console.error(`[snapshot] not saved: ${err instanceof Error ? err.message : err}`);
-  }
-};
-setInterval(saveSnapshot, SNAPSHOT_EVERY_MS).unref();
+let saving: Promise<void> | null = null;
+const saveSnapshot = (): Promise<void> =>
+  (saving ??= snapshots
+    .save(store.snapshot())
+    .catch((err: unknown) => console.error(`[snapshot] not saved: ${message(err)}`))
+    .finally(() => (saving = null)));
+setInterval(() => void saveSnapshot(), SNAPSHOT_EVERY_MS).unref();
 
 const server = createApp(store, new Searcher(store, sources), config.webOrigin).listen(config.port, config.host, () => {
   console.log(`Active News API on http://${config.host}:${config.port} (web origin ${config.webOrigin})`);
   store.start();
 });
 
-const shutdown = () => {
+const shutdown = async () => {
   store.stop();
-  saveSnapshot();
-  server.close(() => process.exit(0));
+  server.close();
   server.closeAllConnections(); // SSE streams never end on their own
+  await saveSnapshot();
+  await snapshots.close().catch(() => undefined);
+  process.exit(0);
 };
-process.on("SIGINT", shutdown);
-process.on("SIGTERM", shutdown);
+process.once("SIGINT", () => void shutdown());
+process.once("SIGTERM", () => void shutdown());

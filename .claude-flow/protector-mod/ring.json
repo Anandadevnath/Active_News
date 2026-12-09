@@ -1,0 +1,1 @@
+{"schemaVersion":1,"events":[{"k":"tool","tool":"Bash","head":"rtk","heads":["rtk","echo","rtk","rtk","head","rtk"],"host":"","areas":[],"risk":"exec","flags":[],"tainted":false,"at":1796821170702}]}

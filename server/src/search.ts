@@ -1,9 +1,11 @@
 import { byHeat, dedupe, filterByQuery, namedMatch, relevance } from "./feed.js";
 import { scoreItems } from "./heat.js";
 import { LatestMerge, type StreamKey, type StreamRead } from "./latest.js";
+import { SearchCache } from "./search-cache.js";
+import { urgently } from "./sources/spaced.js";
 import type { SourceDef } from "./sources/index.js";
 import type { NewsStore } from "./store.js";
-import type { Filter, NewsItem, Platform, SearchPage, Sort } from "./types.js";
+import type { Filter, NewsItem, Platform, RawItem, SearchPage, Sort } from "./types.js";
 
 const SEARCH_TIMEOUT_MS = 25_000; // 4chan reads up to 10 boards 1.1s apart (~11s) when its cache is cold
 const POOL_PAGE = 30;
@@ -12,6 +14,13 @@ const CACHE_MAX = 100;
 const LATEST_TTL_MS = 10 * 60_000; // a Latest search keeps its place while the reader scrolls
 const LATEST_MAX = 50;
 const QUICK_MS = 1_500; // a `fast` request answers by then with what the quick platforms found
+// One platform's results for (query, sort, page), shared by every reader and by "all" and single-platform searches.
+// Platforms read through one logged-in account (X allows 50 searches per 15 min) keep results longer.
+const PLATFORM_TTL_MS = 10 * 60_000;
+const ACCOUNT_TTL_MS = 30 * 60_000;
+const ACCOUNT_PLATFORMS: ReadonlySet<Platform> = new Set(["x", "instagram"]);
+const STALE_MS = 2 * 60 * 60_000; // served when the platform fails (rate limit, busy archive) instead of the error
+const PLATFORM_CACHE_MAX = 300;
 
 interface LiveResult {
   platform: Platform;
@@ -41,6 +50,7 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
 export class Searcher {
   private cache = new Map<string, { at: number; run: PageRun }>();
   private latestRuns = new Map<string, { created: number; at: number; merge: LatestMerge }>();
+  private platformCaches = new Map<Platform, SearchCache<RawItem[]>>();
 
   constructor(
     private readonly store: NewsStore,
@@ -58,8 +68,20 @@ export class Searcher {
 
   /** One platform's live results, scored. No age cut: like each platform's own search; heat ranks recent, active posts first. */
   private async searchPlatform(platform: Platform, query: string, page: number, sort: Sort): Promise<NewsItem[]> {
-    const raw = await withTimeout(this.sources[platform]!.search!(query, page, sort), SEARCH_TIMEOUT_MS);
+    const key = `${sort}\u0000${page}\u0000${query.trim().toLowerCase()}`;
+    // urgently: a reader is waiting, so its requests go ahead of feed polling on the rate-limited queues
+    const raw = await this.platformCache(platform).get(key, () => withTimeout(urgently(() => this.sources[platform]!.search!(query, page, sort)), SEARCH_TIMEOUT_MS));
     return scoreItems(raw, new Map(), this.now());
+  }
+
+  private platformCache(platform: Platform): SearchCache<RawItem[]> {
+    let cache = this.platformCaches.get(platform);
+    if (!cache) {
+      const ttlMs = ACCOUNT_PLATFORMS.has(platform) ? ACCOUNT_TTL_MS : PLATFORM_TTL_MS;
+      cache = new SearchCache<RawItem[]>({ ttlMs, staleMs: STALE_MS, max: PLATFORM_CACHE_MAX }, this.now);
+      this.platformCaches.set(platform, cache);
+    }
+    return cache;
   }
 
   /**
@@ -123,6 +145,8 @@ export class Searcher {
       preview: () => ({ ...build(), hasMore: true, partial: true, pending: platforms.filter((p) => !arrived.some((r) => r.platform === p)) }),
     };
     this.cache.set(key, { at: this.now(), run });
+    // a page with a failed platform is not kept: the next reader asks that platform again
+    void full.then((result) => result.errors.length > 0 && this.cache.get(key)?.run === run && this.cache.delete(key), () => this.cache.delete(key));
     if (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value!);
     return run;
   }

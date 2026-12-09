@@ -63,6 +63,11 @@ describe("Bluesky", () => {
     expect(item.description.length).toBeGreaterThan(item.title.length);
   });
 
+  it("titles a post by its first sentence", () => {
+    const item = parseBskyPost(post("p8", "This is not legal and an impeachable offense. The Democrats will ignore this at their peril."))!;
+    expect(item.title).toBe("This is not legal and an impeachable offense.");
+  });
+
   it("drops posts quoting adult posts or from authors hidden from logged-out readers, and links by DID", () => {
     expect(parseBskyPost(post("q1", "x", { embed: { $type: "app.bsky.embed.record#view", record: { labels: [{ val: "porn" }] } } }))).toBeNull();
     expect(parseBskyPost(post("q2", "x", { author: { handle: "a.b", labels: [{ val: "!no-unauthenticated" }] } }))).toBeNull();

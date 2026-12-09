@@ -1,0 +1,37 @@
+{
+  "schemaVersion": 1,
+  "version": 1,
+  "name": "protector",
+  "modVersion": "0.1.1",
+  "mode": "learn",
+  "guard": true,
+  "calls": 156,
+  "blocked": 0,
+  "startedAt": 1796821192820,
+  "startedMs": 1796821192820,
+  "updatedAt": 1796828537918,
+  "updatedMs": 1796828537918,
+  "summary": "Project Anatole · learn · 0 open alerts · 0 blocked · baseline learning 35%",
+  "alerts": {
+    "open": 0,
+    "critical": 0,
+    "high": 0,
+    "medium": 0,
+    "low": 0,
+    "total": 0
+  },
+  "baseline": {
+    "state": "learning",
+    "maturity": 35,
+    "events": 59,
+    "sessions": 2,
+    "firstSeenAt": 1796819898079
+  },
+  "rules": {
+    "total": 13,
+    "block": 4,
+    "notify": 9,
+    "off": 0
+  },
+  "degraded": false
+}

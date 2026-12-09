@@ -139,6 +139,15 @@ describe("X requests", () => {
   });
 
 
+  it("stops searching once X says the search allowance is used up, and says when it returns", async () => {
+    const search = { data: { search_by_raw_query: { search_timeline: { timeline: { instructions: [{ type: "TimelineAddEntries", entries: [entry("1", tweet("1", "a"))] }] } } } } };
+    const reset = Math.ceil(Date.now() / 1000) + 600;
+    fetchMock.mockResolvedValueOnce(new Response(JSON.stringify(search), { headers: { "x-rate-limit-remaining": "0", "x-rate-limit-reset": String(reset) } }));
+    await searchX("budget one", 0);
+    await expect(searchX("budget two", 0)).rejects.toThrow(/X rate limit: searches resume in 10 min/);
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the second search never reached X
+  });
+
   it("names the cookies to replace when X rejects the login (the web's fix hint matches X_AUTH_TOKEN)", async () => {
     fetchMock.mockResolvedValue(new Response("", { status: 401 }));
     await expect(fetchX(null)).rejects.toThrow(/X_AUTH_TOKEN/);

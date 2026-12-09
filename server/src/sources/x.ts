@@ -1,6 +1,6 @@
 import { ClientTransaction, fetchXDocument } from "x-client-transaction-id";
 
-import { clip, decodeEntities } from "../media.js";
+import { clip, decodeEntities, headline } from "../media.js";
 import type { Page, RawItem, Sort, Video } from "../types.js";
 import { config } from "../config.js";
 import { fetchJson } from "./http.js";
@@ -130,7 +130,7 @@ export function parseTweet(raw: XTweet | undefined): RawItem | null {
   const id = t?.rest_id ?? legacy?.id_str;
   if (!t || !legacy || !handle || !id || legacy.possibly_sensitive) return null;
   const text = tweetText(t);
-  const title = clip(text, TITLE_MAX);
+  const title = headline(text, TITLE_MAX);
   if (!title) return null;
   const date = Date.parse(legacy.created_at ?? "");
   const url = `https://x.com/${handle}/status/${id}`;
@@ -222,6 +222,25 @@ async function transactionId(path: string, refresh = false): Promise<string> {
 
 const xQueue = spaced(GAP_MS);
 
+// X limits each account per endpoint per 15 min (search 50, home and lists 500) and says how much is left in every
+// answer. Once an endpoint is used up it is not called again before X's reset time: more calls only prolong the block.
+const RATE_WINDOW_MS = 15 * 60_000;
+const blockedUntil = new Map<Operation, number>();
+
+function noteLimit(op: Operation, res: Response): void {
+  const remaining = res.headers.get("x-rate-limit-remaining");
+  const reset = Number(res.headers.get("x-rate-limit-reset")) * 1000;
+  if (res.status === 429 || remaining === "0") blockedUntil.set(op, reset > Date.now() ? reset : Date.now() + RATE_WINDOW_MS);
+}
+
+function checkLimit(op: Operation): void {
+  const until = blockedUntil.get(op) ?? 0;
+  if (Date.now() >= until) return;
+  const minutes = Math.max(1, Math.ceil((until - Date.now()) / 60_000));
+  const what = op === "SearchTimeline" ? "searches resume" : "the feed resumes";
+  throw new Error(`X rate limit: ${what} in ${minutes} min`);
+}
+
 async function graphql<T>(op: Operation, variables: Record<string, unknown>): Promise<T> {
   const { id, features } = await operation(op);
   const path = `/i/api/graphql/${id}/${op}`;
@@ -241,14 +260,17 @@ async function graphql<T>(op: Operation, variables: Record<string, unknown>): Pr
       },
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
+  checkLimit(op);
   return xQueue(async () => {
+    checkLimit(op);
     let res = await send(false).catch(() => send(false)); // one retry: X sometimes stalls a single request past the timeout
     if (res.status === 404) {
       doc = null; // a rotated query id or a stale transaction key: re-sign now, re-read the ids for the next request
       res = await send(true);
     }
     if (res.status === 401 || res.status === 403) throw new Error(`X login rejected (${res.status}): copy fresh X_AUTH_TOKEN and X_CT0 cookies into server/.env`);
-    if (res.status === 429) throw new Error("X rate limit (429): this session is throttled, it retries on its own");
+    noteLimit(op, res);
+    if (res.status === 429) checkLimit(op);
     if (!res.ok) throw new Error(`X ${op} HTTP ${res.status}`);
     const body = (await res.json()) as T & { errors?: { message?: string }[] };
     if (!("data" in (body as object)) && body.errors?.length) throw new Error(`X ${op}: ${body.errors[0]?.message ?? "error"}`);

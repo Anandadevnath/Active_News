@@ -15,6 +15,7 @@ const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
 const MAX_PAGE = 100; // lemmy.world answers 400 past page 100
 const SEARCH_BUDGET = 9; // lemmy.world allows ~100 searches per 600 s per IP, and the app prefetches
 const SEARCH_WINDOW_MS = 60_000;
+const SEARCH_MAX_WAIT_MS = 15_000; // a search waits this long for a free slot (searches time out at 25 s)
 let searchTimes: number[] = [];
 
 /** Test helper: forget past searches. */
@@ -78,9 +79,12 @@ export async function fetchLemmy(cursor: string | null): Promise<Page> {
 export async function searchLemmy(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
   if (page + 1 > MAX_PAGE) return [];
   const now = Date.now();
-  searchTimes = searchTimes.filter((t) => now - t < SEARCH_WINDOW_MS);
-  if (searchTimes.length >= SEARCH_BUDGET) throw new Error("Lemmy search limit reached; retrying soon");
-  searchTimes = [...searchTimes, now];
+  searchTimes = searchTimes.filter((t) => now - t < SEARCH_WINDOW_MS); // reserved future slots stay
+  // the earliest time the window has room again: when the BUDGET-th latest search leaves it
+  const slot = searchTimes.length < SEARCH_BUDGET ? now : searchTimes[searchTimes.length - SEARCH_BUDGET]! + SEARCH_WINDOW_MS;
+  if (slot - now > SEARCH_MAX_WAIT_MS) throw new Error("Lemmy search limit reached; retrying soon");
+  searchTimes = [...searchTimes, slot].sort((a, b) => a - b);
+  if (slot > now) await new Promise((r) => setTimeout(r, slot - now));
   const params = new URLSearchParams({ q: keywords(query).join(" "), type_: "Posts", listing_type: "All", sort: sort === "latest" ? "New" : "TopAll", limit: String(LIMIT), page: String(page + 1) });
   const { posts } = await fetchJson<{ posts: LemmyPostView[] }>(`${BASE}/search?${params}`);
   return filterByQuery(toItems(posts), (i) => `${i.title} ${i.description}`, query);

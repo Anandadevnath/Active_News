@@ -219,7 +219,9 @@ export function Feed() {
         Skip to stories
       </a>
 
-      <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 bg-ink/85 px-2 backdrop-blur-xl sm:gap-4 sm:px-4">
+      {/* one frosted layer behind the header and the topics, fading into the stories instead of two slabs with hard edges */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[15] h-36 bg-ink/80 backdrop-blur-xl mask-b-from-75%" />
+      <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 px-2 sm:gap-4 sm:px-4">
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button type="button" className={ICON_BUTTON} aria-label="Menu" onClick={toggleGuide}>
             <MenuIcon className="size-6" />
@@ -289,6 +291,17 @@ export function Feed() {
           )}
         </form>
 
+        {/* in the header, not floating over the stories: it waits here until you want it */}
+        {newCount > 0 && (
+          <button
+            type="button"
+            onClick={showNew}
+            className={`flex shrink-0 cursor-pointer items-center gap-1.5 rounded-full border border-white/15 px-3 py-1 text-xs font-medium text-zinc-200 hover:bg-white/10 ${FOCUS}`}
+          >
+            <ArrowUpIcon className="size-3.5" />
+            {newCount} new
+          </button>
+        )}
         <p className="flex shrink-0 items-center gap-2 pr-1 text-xs font-semibold tracking-wider text-zinc-300 uppercase" role="status">
           <span aria-hidden="true" className={`size-2 rounded-full ${LIVE_DOT[connection]}`} />
           <span className="sr-only sm:not-sr-only">{STATUS_TEXT[connection]}</span>
@@ -318,7 +331,7 @@ export function Feed() {
       </dialog>
 
       <div className={`pt-14 ${guideCollapsed ? "lg:pl-18" : "lg:pl-60"}`}>
-        <div className="sticky top-14 z-10 bg-ink/85 px-4 py-3 backdrop-blur-xl sm:px-6">
+        <div className="sticky top-14 z-20 px-4 py-3 sm:px-6">
           <ScrollRow label="topics" className="flex gap-3">
             <button type="button" className={CHIP} aria-pressed={!query} onClick={clearSearch}>
               All
@@ -332,17 +345,6 @@ export function Feed() {
         </div>
 
         <main id="stories" className="px-4 pt-3 pb-16 sm:px-6">
-          {newCount > 0 && (
-            <button
-              type="button"
-              onClick={showNew}
-              className={`sticky top-31 z-10 mx-auto mb-4 flex items-center gap-2 rounded-full px-4 py-2 text-sm font-semibold text-white shadow-xl shadow-black/40 hover:bg-white/20 ${GLASS} ${FOCUS}`}
-            >
-              <ArrowUpIcon className="size-4" />
-              {newCount} new {newCount === 1 ? "story" : "stories"}
-            </button>
-          )}
-
           {selected?.error && (
             <div role="alert" className="mb-6 rounded-xl border border-live/30 bg-live/10 px-5 py-4 text-sm text-zinc-200">
               <strong className="text-white">{PLATFORM_LABEL[selected.platform]} could not be reached.</strong> {fixHint(selected.error) ?? ""}

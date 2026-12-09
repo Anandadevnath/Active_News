@@ -37,4 +37,15 @@ describe("Lemmy search budget", () => {
     vi.setSystemTime(60_000);
     await expect(searchLemmy("rust", 0)).resolves.toHaveLength(1);
   });
+
+  it("waits for a slot that frees within 15 s instead of failing", async () => {
+    vi.useFakeTimers({ now: 0 });
+    for (let i = 0; i < 9; i++) await searchLemmy("rust", 0);
+    vi.setSystemTime(50_000);
+    const waiting = searchLemmy("rust", 0);
+    await vi.advanceTimersByTimeAsync(9_999);
+    expect(fetchJson).toHaveBeenCalledTimes(9);
+    await vi.advanceTimersByTimeAsync(1);
+    await expect(waiting).resolves.toHaveLength(1);
+  });
 });

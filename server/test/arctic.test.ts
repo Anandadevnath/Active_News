@@ -169,3 +169,20 @@ describe("subreddits named after a query", () => {
     expect(await topicSubreddits("where winds meet")).toEqual({ full: ["WhereWindsMeet"], partial: [] });
   });
 });
+
+describe("Reddit archive search failures", () => {
+  it("reports an error, not an empty result, when neither archive answers the first page", async () => {
+    fetchJson.mockReset();
+    fetchJson.mockRejectedValue(new Error("HTTP 503"));
+    await expect(arcticSearchPage("where winds meet", undefined)).rejects.toThrow(/Arctic Shift/);
+  });
+
+  it("reports an error, not a thin cached page, when the query's own subreddit does not answer", async () => {
+    fetchJson.mockImplementation(async (url: string) => {
+      if (url.includes("subreddits/search")) return { data: [{ display_name: "spacex", subscribers: 2_000_000 }] };
+      if (url.includes("pullpush")) return { data: [post("p1", 90, { title: "spacex launch", subreddit: "space" })] };
+      throw new Error("Timeout"); // r/spacex itself, twice with the retry
+    });
+    await expect(arcticSearchPage("spacex", undefined)).rejects.toThrow(/r\/spacex/);
+  });
+});
