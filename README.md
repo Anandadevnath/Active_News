@@ -4,7 +4,7 @@
 
 ### Everything the internet is posting, on every interest, in one live feed
 
-YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · news sites, merged into one endless, self-updating page.
+YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · X · news sites, merged into one endless, self-updating page.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
@@ -13,11 +13,11 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · new
 [![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Vitest](https://img.shields.io/badge/tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 
-[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Known limits](#known-limits)
+[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Deploy](#deploy) · [Known limits](#known-limits)
 
 <br />
 
-<img src="docs/screenshot.png" alt="Active News: a dark feed of stories from six platforms" width="900" />
+<img src="docs/screenshot.png" alt="Active News: a dark feed of stories from ten platforms, with a Rising now shelf" width="900" />
 
 </div>
 
@@ -25,7 +25,7 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · new
 
 ## Features
 
-- **Eight sources, one feed.** Stories from YouTube, Reddit, Hacker News, every work-safe 4chan board, Bluesky, Mastodon, Lemmy and thousands of news sites, interleaved so no single platform takes over.
+- **Ten sources, one feed.** Stories from YouTube, Reddit, Hacker News, every work-safe 4chan board, Bluesky, Mastodon, Lemmy, Instagram, X and thousands of news sites, interleaved so no single platform takes over.
 - **Every interest, not just news.** 18 interests (news, tech, AI, gaming, music, movies & TV, anime, sports, science, money, food, fitness, travel, cars, fun, learning, art, books) drive what each platform is read for. Each refresh reads the next interests in turn, so all of them stay current.
 - **Live.** New Hacker News stories arrive through its official live stream within seconds. The server polls every other platform on its own timer (Bluesky every minute) and pushes changes to the browser over Server-Sent Events. New stories slide in at the top on their own, or behind an "↑ N new stories" button if you have scrolled down.
 - **Endless scroll.** Every platform pages deeper as you scroll, back through its archive, so the feed and search do not run out.
@@ -37,7 +37,7 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · new
   - text-only posts show their own text.
 - **Heat score.** Each story gets a 0–100 heat score from engagement per hour and its growth since the last refresh. The fastest risers get a **Rising** badge.
 - **Search anything, including questions.** Searches every platform live and keeps paging as you scroll: "one piece" returns over 1,500 results across the first six pages, and "why is rice price rising" finds stories on six platforms. Question words are ignored; results must contain the topic's words, best matches come first, and when nothing has every keyword the search gives up generic words like "make" or "best" before topic words.
-- **Fast.** The first search results show in about 1.5 s while slow platforms (X, Reddit) finish; the next page is prepared while you read. A full feed page never waits for a slow platform, and the server saves its stories to `server/.cache/pool.json` every 2 minutes, so a restart serves the feed at once.
+- **Fast.** The first search results show in about 1.5 s while slow platforms (X, Reddit) finish; the next page is prepared while you read. A full feed page never waits for a slow platform, and the server saves its stories (to `server/.cache/pool.json` every 2 minutes, or to Postgres every 10 minutes when `DATABASE_URL` is set), so a restart serves the feed at once.
 - **Newest first, everywhere.** Hot and Latest work in the feed and in search. Searches open in Latest: results from every platform are merged newest to oldest across every page, so scrolling never jumps back to newer posts.
 
 ## Quick start
@@ -80,6 +80,8 @@ flowchart LR
     BS[Bluesky<br/>public API]
     MA[Mastodon<br/>mastodon.social API]
     LE[Lemmy<br/>lemmy.world API]
+    IG[Instagram<br/>web API + session cookies]
+    XX[X<br/>web GraphQL + session cookies]
     NW[News sites<br/>outlet feeds + Google News RSS]
   end
   Sources --> S[NewsStore<br/>pool, heat score, paging]
@@ -135,11 +137,21 @@ Set these as environment variables, or put them in `server/.env` (copy [`server/
 | `INSTAGRAM_ACCOUNTS` | unset | Comma-separated accounts whose posts fill the Instagram feed, e.g. `nasa,natgeo` (up to 6) |
 | `X_AUTH_TOKEN`, `X_CT0` | unset | The `auth_token` and `ct0` cookies of a logged-in x.com session (read-only); without them the X source stays off |
 | `X_USER_AGENT` | `Chrome` on Linux | The exact `navigator.userAgent` of the browser that session was created in |
+| `DATABASE_URL` | unset | Postgres connection string (Supabase **Session pooler**) where the story pool is kept across restarts; unset = `server/.cache/pool.json` |
+| `TRUST_PROXY` | unset | `1` = read the visitor's IP from `X-Forwarded-For` for the search rate limit, when the API sits behind one proxy. Turned on automatically on Render |
 | `YTDLP_BIN` | `.venv/bin/yt-dlp`, then `PATH` | Path to the YouTube fallback binary |
 
 To get the Instagram values: sign in at instagram.com, open DevTools → Application → Cookies → `https://www.instagram.com`, and copy `sessionid`, `csrftoken` and `ds_user_id` (the last one goes in `INSTAGRAM_USER_ID`). Then run `navigator.userAgent` in the Console and paste the whole string into `INSTAGRAM_USER_AGENT`; Instagram sometimes rejects other user agents. The session ends when Instagram asks for a security check, the account signs in elsewhere, or the browser updates its user agent (sign in again and copy fresh values).
 
 To get the X values: sign in at x.com (a spare account is safer), open DevTools → Application → Cookies → `https://x.com`, and copy `auth_token` into `X_AUTH_TOKEN` and `ct0` into `X_CT0`. Optionally paste `navigator.userAgent` from the Console into `X_USER_AGENT`. The cookies stop working when you log out of that browser session; copy fresh ones then.
+
+## Deploy
+
+The site runs on Vercel and the API on Render, with the story pool in Supabase Postgres.
+
+1. **API (Render):** New → Blueprint → pick this repository. [`render.yaml`](render.yaml) builds [`server/Dockerfile`](server/Dockerfile) on the free plan (512 MB). Set `WEB_ORIGIN` to the Vercel URL, `DATABASE_URL` to the Supabase Session pooler string, and any platform cookies you use.
+2. **Site (Vercel):** import the repository with `web` as the root directory and set `NEXT_PUBLIC_API_URL` to the Render URL.
+3. The free Render plan sleeps after 15 minutes without requests: ping `/api/health` every 10 minutes to keep it awake.
 
 ## Known limits
 
@@ -153,7 +165,7 @@ To get the X values: sign in at x.com (a spare account is safer), open DevTools 
 - **4chan archives** cover 42 of the 53 work-safe boards (desuarchive, b4k and palanq through their JSON search API; warosu renders search as HTML, so it is read a board at a time and skipped for a while when it starts timing out). The rest (for example /tv/, /sp/, /x/, /adv/) have no public archive that answers this server, so they are searched in live threads only.
 - **Shared services.** Arctic Shift, PullPush and the 4chan archives are run by volunteers; the server limits how often it calls them, and they sometimes answer slowly.
 - **YouTube** results lean toward your IP's region and language.
-- **Local only.** The API binds to 127.0.0.1 and has no authentication. Add authentication and rate limits before exposing it to the internet.
+- **No accounts.** The API is read-only and has no authentication; search is limited to 30 requests a minute per visitor. Locally it binds to 127.0.0.1.
 
 ## Contributing
 
