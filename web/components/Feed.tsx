@@ -219,8 +219,8 @@ export function Feed() {
         Skip to stories
       </a>
 
-      {/* one frosted layer behind the header and the topics, fading into the stories instead of two slabs with hard edges */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[15] h-36 bg-ink/80 backdrop-blur-xl mask-b-from-75%" />
+      {/* one black layer behind the header and the topics, solid like the sidebar, fading into the stories at its bottom edge */}
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[15] h-36 bg-ink backdrop-blur-xl mask-b-from-75%" />
       <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 px-2 sm:gap-4 sm:px-4">
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button type="button" className={ICON_BUTTON} aria-label="Menu" onClick={toggleGuide}>
