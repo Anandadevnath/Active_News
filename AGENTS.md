@@ -50,6 +50,7 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `X_AUTH_TOKEN` / `X_CT0` | unset | `auth_token` and `ct0` cookies from a logged-in x.com session; without both, `enabledSources()` leaves X out |
 | `X_USER_AGENT` | unset | The session browser's `navigator.userAgent`; falls back to a Chrome UA |
 | `YTDLP_BIN` | `.venv/bin/yt-dlp` if present, else `yt-dlp` on `PATH` | YouTube fallback binary |
+| `DATABASE_URL` | unset | Postgres URL (Supabase **Session pooler** string: Render is IPv4-only, Supabase's direct host is IPv6) for the snapshot; unset = `server/.cache/pool.json` |
 
 `server/.env` is loaded via `process.loadEnvFile` in `config.ts`, **unless running under Vitest** — tests never read `.env`, so they cannot hit real APIs with your keys. Real environment variables win over the file.
 
@@ -76,7 +77,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 
 - **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`: 2-min page cache per filter, on top of `search-cache.ts` — each platform's results per query/sort/page shared by every reader and filter, identical searches in flight share one call, 10 min / 30 min for X and Instagram, stale results up to 2 h served when the platform fails, errors never cached)
 - **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites; tasks started inside `urgently()` — every `Searcher` platform search — go ahead of waiting feed polls), `sources/interests.ts` (`INTERESTS` — label, query, subreddits, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/arctic.ts` (Arctic Shift + PullPush archives), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
-- **Cache**: pool persisted to `server/.cache/pool.json` every 2 min and on shutdown (atomic `.tmp` + rename), restored at startup — 3,000 stories per platform, anything older than 24 h dropped
+- **Cache**: pool persisted through `snapshot-store.ts` and restored at startup — 3,000 stories per platform, anything older than 24 h dropped. Without `DATABASE_URL`: `server/.cache/pool.json` every 2 min (atomic `.tmp` + rename). With it: `PostgresSnapshotStore`, gzipped JSON in table `news_snapshots` (created on first use, last 2 rows kept) every 10 min. Both also save on SIGINT/SIGTERM. Its test runs only with `TEST_DATABASE_URL` set
 - **API** (`app.ts`, `createApp(store, searcher, webOrigin)`; GET-only, CORS limited to `WEB_ORIGIN`): `/api/feed` (limit ≤ 60), `/api/search` (rate-limited 30/min per IP, `fast=1` for partial), `/api/suggest` (120/min, pool only), `/api/status`, `/api/stream` (SSE: `status` and `new` events, 25 s heartbeat), `/api/health`
 
 **Web** (`web/`)

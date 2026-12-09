@@ -26,6 +26,8 @@ export const config = {
   webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
   ytDlpBin: process.env.YTDLP_BIN ?? venvOr("yt-dlp"),
   snapshotFile: path.join(ROOT, "server", ".cache", "pool.json"), // stories kept across restarts (git-ignored)
+  /** Optional: Postgres URL (Supabase pooler) for the snapshot; Render's disk is wiped on every restart. */
+  databaseUrl: process.env.DATABASE_URL ?? "",
   /** Optional: a Reddit "script" app (reddit.com/prefs/apps) for the official API. */
   redditClientId: process.env.REDDIT_CLIENT_ID ?? "",
   redditClientSecret: process.env.REDDIT_CLIENT_SECRET ?? "",

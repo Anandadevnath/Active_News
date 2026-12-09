@@ -141,7 +141,7 @@ Each phase is its own branch and pull request. Tests and the typecheck stay gree
 | 0 | Move the live platform check (search, 1,000+ scroll, relevance) and a load test into `scripts/`, and record the baseline | done: `npm run check:platforms`, `npm run load-test` |
 | 1 | Feed cache | done: see "Phase 1 results" |
 | 2 | Search cache, single-flight, account budgets | done: see "Phase 2 results" |
-| 3 | `SnapshotStore` and Postgres | restart in production restores the feed within seconds |
+| 3 | `SnapshotStore` and Postgres | done: see "Phase 3 results" |
 | 4 | Pinger and memory cap | RSS under 350 MB after an hour of load |
 | 5 | Optional accounts | sign-in, saved topics and seen sync work; anonymous use unchanged |
 
@@ -174,6 +174,24 @@ Measured:
 | 100 concurrent searches for one query (mixed case, trailing space, "all" and "x") | 1 request to X, 0 errors |
 | `npm run check:platforms`, first run after a start | 39 of 40 pass (all 10 feeds; Reddit 3 of 3, first time since the baseline); the one failure is Instagram "where winds meet" at 77.3% relevant, as in the baseline |
 | `npm test` | 194 passing |
+
+## Phase 3 results (2026-12-09)
+
+- `snapshot-store.ts`: `SnapshotStore` (`load`, `save`, `close`) with `FileSnapshotStore` (development, unchanged format) and `PostgresSnapshotStore`, picked by `DATABASE_URL`. Client: postgres.js 4.3 with `prepare: false` and one connection, so it works through Supabase's shared pooler in session or transaction mode.
+- Table `news_snapshots(id, created_at, data bytea)`, created on first use, last 2 rows kept. There is no `version` column: the version stays inside the JSON, and `restore()` already ignores a wrong one.
+- Saves every 10 minutes with Postgres (2 with the file) and on SIGTERM. A save never overlaps another one; a failed save or restore is logged, and the server starts empty instead of not starting.
+- Connection: Render's free plan has no IPv6 and Supabase's direct host is IPv6-only, so use the **Session pooler** string from Supabase's Connect dialog.
+
+Measured on a local Postgres 17 container:
+
+| Check | Result |
+|---|---|
+| Full pool (21,437 stories, 13.7 MB JSON) | 3.7 MB gzipped; encode 387 ms (the JSON.stringify part on the main thread), decode 138 ms |
+| Database size | 2 rows, about 7.5 MB of the 500 MB free limit |
+| Write volume | about 0.5 GB a day at one save per 10 min |
+| Restart on Postgres | stories served from the snapshot before the first refresh finished; table stayed at 2 rows |
+
+Not yet checked against a real Supabase project.
 
 ## Risks and open questions
 
