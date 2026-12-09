@@ -105,3 +105,12 @@ describe("4chan search", () => {
     });
   });
 });
+
+describe("threadTitle", () => {
+  it("drops a general's board tag and replaces a bare tag with the post text", async () => {
+    const { threadTitle } = await import("../src/sources/fourchan.js");
+    expect(threadTitle("/spg/ - Silver Palace General #3", "")).toBe("Silver Palace General #3");
+    expect(threadTitle("/nfl/", "Week 14 thread")).toBe("Week 14 thread");
+    expect(threadTitle("What is this?", "x")).toBe("What is this?");
+  });
+});

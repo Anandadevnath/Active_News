@@ -1,6 +1,6 @@
 import { ClientTransaction, fetchXDocument } from "x-client-transaction-id";
 
-import { clip, decodeEntities } from "../media.js";
+import { clip, decodeEntities, headline } from "../media.js";
 import type { Page, RawItem, Sort, Video } from "../types.js";
 import { config } from "../config.js";
 import { fetchJson } from "./http.js";
@@ -130,7 +130,7 @@ export function parseTweet(raw: XTweet | undefined): RawItem | null {
   const id = t?.rest_id ?? legacy?.id_str;
   if (!t || !legacy || !handle || !id || legacy.possibly_sensitive) return null;
   const text = tweetText(t);
-  const title = clip(text, TITLE_MAX);
+  const title = headline(text, TITLE_MAX);
   if (!title) return null;
   const date = Date.parse(legacy.created_at ?? "");
   const url = `https://x.com/${handle}/status/${id}`;

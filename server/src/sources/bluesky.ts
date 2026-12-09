@@ -1,5 +1,5 @@
 import { filterByQuery, keywords } from "../feed.js";
-import { clip, videoFor, youtubeThumb } from "../media.js";
+import { clip, headline, videoFor, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, topicAt } from "./interests.js";
@@ -65,19 +65,21 @@ export function parseBskyPost(p: BskyPost): RawItem | null {
   const shared = https(embed?.external?.uri);
   const gif = shared && GIF_HOSTS.test(new URL(shared).hostname) ? shared : null; // a picture, not a link to open
   const link = gif ? null : shared;
-  const title = clip(p.record.text, 140) || clip(embed?.external?.title, 140);
+  const title = headline(p.record.text) || clip(embed?.external?.title, 140);
   if (!title) return null;
   const video = link ? videoFor(link) : null;
+  const thumbnail = youtubeThumb(video) ?? https(embed?.images?.[0]?.thumb) ?? https(embed?.external?.thumb) ?? gif ?? https(embed?.thumbnail);
+  const text = clip(p.record.text);
   return {
     platform: "bluesky",
     title,
     url: link ?? postUrl,
     author: p.author.displayName || (p.author.handle === "handle.invalid" ? "" : p.author.handle),
-    description: (link ? clip(embed?.external?.title) : "") || (title !== clip(p.record.text) ? clip(p.record.text) : ""), // a long post: the rest of its text
+    description: (link ? clip(embed?.external?.title) : "") || (title !== text ? text : ""), // a long post: the rest of its text
     publishedAt: postTime(p),
     discussionUrl: postUrl,
     video,
-    thumbnail: youtubeThumb(video) ?? https(embed?.images?.[0]?.thumb) ?? https(embed?.external?.thumb) ?? gif ?? https(embed?.thumbnail),
+    thumbnail,
     metrics: { score: p.likeCount, comments: p.replyCount },
   };
 }

@@ -1,5 +1,5 @@
 import { filterByQuery, keywords } from "../feed.js";
-import { clip, stripHtml, videoFor, youtubeThumb } from "../media.js";
+import { clip, headline, stripHtml, videoFor, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, stepOf } from "./interests.js";
@@ -52,7 +52,7 @@ export function parseMastoStatus(status: MastoStatus): RawItem | null {
   const text = stripHtml(s.content);
   const link = https(s.card?.url);
   const postUrl = https(s.url) ?? https(s.uri);
-  const title = clip(text, 140) || clip(s.card?.title, 140);
+  const title = headline(text) || clip(s.card?.title, 140);
   if (!title || !postUrl) return null;
   const media = s.media_attachments[0];
   const clip_ = media && (media.type === "video" || media.type === "gifv") ? https(media.url) : null;

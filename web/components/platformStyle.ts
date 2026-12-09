@@ -15,17 +15,3 @@ export const ACCENT: Record<Platform, { text: string; border: string; tint: stri
 };
 
 export const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-ink";
-
-/** Short monogram per platform, drawn in a tinted circle where YouTube shows a channel avatar. */
-export const MARK: Record<Platform, string> = {
-  youtube: "YT",
-  reddit: "R",
-  hackernews: "HN",
-  "4chan": "4c",
-  bluesky: "Bs",
-  mastodon: "M",
-  lemmy: "L",
-  instagram: "IG",
-  x: "X",
-  news: "N",
-};

@@ -11,6 +11,13 @@ export function clip(text: string | null | undefined, limit = DESCRIPTION_MAX): 
   return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`;
 }
 
+/** A post's first sentence when it is a readable headline (20-limit chars), else its clipped text. */
+export function headline(text: string | null | undefined, limit = 140): string {
+  const flat = clip(text, Number.MAX_SAFE_INTEGER);
+  const first = new RegExp(`^(.{20,${limit - 1}}?[.!?])(\\s|$)`).exec(flat)?.[1];
+  return first ?? clip(flat, limit);
+}
+
 export function decodeEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))

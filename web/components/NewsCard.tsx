@@ -1,14 +1,14 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element -- thumbnails come from many external hosts */
 import { memo, useState } from "react";
 
 import { compact, safeUrl, timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
 import { ChatIcon, ExternalIcon, TrendingIcon } from "./icons";
-import { ACCENT, FOCUS, MARK } from "./platformStyle";
-import { MEDIA, VideoPlayer } from "./VideoPlayer";
+import { ACCENT, FOCUS } from "./platformStyle";
+import { PlatformLogo } from "./PlatformLogo";
+import { MEDIA, Thumb, VideoPlayer } from "./VideoPlayer";
 
 interface NewsCardProps {
   item: NewsItem;
@@ -36,12 +36,11 @@ export function hostOf(item: NewsItem, href: string | undefined): string | null 
   return href ? new URL(href).hostname.replace(/^www\./, "") : null;
 }
 
-/** Platform monogram in a tinted circle, where YouTube shows the channel avatar. */
+/** The platform's logo, white on a black disc, where YouTube shows the channel avatar. */
 export function PlatformAvatar({ item, className }: { item: NewsItem; className: string }) {
-  const accent = ACCENT[item.platform];
   return (
-    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full font-bold ring-1 ring-white/10 ${accent.tint} ${accent.text} ${className}`}>
-      {MARK[item.platform]}
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-black text-white ring-1 ring-white/20 ${className}`}>
+      <PlatformLogo platform={item.platform} className="size-[55%]" />
     </span>
   );
 }
@@ -56,18 +55,22 @@ function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardPr
   const host = hostOf(item, href);
 
   return (
-    <article ref={cardRef} className={`flex min-w-0 flex-col gap-3 ${fresh ? "outline-2 outline-offset-4 outline-live" : ""}`} data-platform={item.platform} data-id={item.id}>
+    <article
+      ref={cardRef}
+      // a playing preview lifts the whole card over its neighbours, like YouTube's home page; the ring widens its panel without moving the grid
+      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow] duration-300 ease-out has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06] ${fresh ? "outline-2 outline-offset-4 outline-live" : ""}`} data-platform={item.platform} data-id={item.id}>
       {/* Show only what the platform gives: video, else image, else the post's own text in the same 16:9 slot. */}
       {item.video ? (
         <VideoPlayer video={item.video} thumbnail={item.thumbnail} title={item.title} onPlayingChange={(playing) => onPlayingChange(item.id, playing)} />
       ) : thumb ? (
         <a href={href} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true" className="group block">
-          <img className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} />
+          <Thumb className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} loading="lazy" referrerPolicy="no-referrer" onFail={() => setImageFailed(true)} />
         </a>
       ) : (
         <div className={`${MEDIA} p-4`}>
-          {item.description ? (
-            <p className="h-full text-[15px] leading-relaxed text-zinc-300 mask-b-from-60% [overflow-wrap:anywhere]">{item.description}</p>
+          {/* a text-only post (it links to itself) shows its own text rather than its host */}
+          {item.description || item.url === item.discussionUrl ? (
+            <p className="h-full text-[15px] leading-relaxed text-zinc-300 mask-b-from-60% [overflow-wrap:anywhere]">{item.description || item.title}</p>
           ) : (
             <p className="flex h-full items-center justify-center gap-2 text-sm text-zinc-500">
               {host ? (
@@ -83,7 +86,7 @@ function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardPr
       )}
 
       <div className="flex gap-3">
-        <PlatformAvatar item={item} className="mt-0.5 size-9 text-xs" />
+        <PlatformAvatar item={item} className="mt-0.5 size-10" />
         <div className="min-w-0 flex-1">
           <h3 className="line-clamp-2 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
             <a href={href} target="_blank" rel="noopener noreferrer" className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
