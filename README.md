@@ -17,7 +17,7 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Ins
 
 <br />
 
-<img src="docs/screenshot.png" alt="Active News: a dark feed of stories from ten platforms, with a Rising now shelf" width="900" />
+<img src="docs/feed.png" alt="Active News: a dark feed of stories from ten platforms, with a Rising now shelf" width="900" />
 
 </div>
 
