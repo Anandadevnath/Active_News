@@ -24,6 +24,7 @@ export const config = {
   host: process.env.HOST ?? "127.0.0.1",
   port: intEnv("PORT", 4000),
   webOrigin: process.env.WEB_ORIGIN ?? "http://localhost:3000",
+  behindProxy: process.env.RENDER === "true" || process.env.TRUST_PROXY === "1", // Render sets RENDER=true
   ytDlpBin: process.env.YTDLP_BIN ?? venvOr("yt-dlp"),
   snapshotFile: path.join(ROOT, "server", ".cache", "pool.json"), // stories kept across restarts (git-ignored)
   /** Optional: Postgres URL (Supabase pooler) for the snapshot; Render's disk is wiped on every restart. */

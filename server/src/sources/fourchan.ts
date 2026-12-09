@@ -5,7 +5,7 @@ import type { Page, RawItem, Video } from "../types.js";
 import { dropOrder, filterByQuery, keywords } from "../feed.js";
 import { fetchJson, fetchText } from "./http.js";
 import { QueryPager } from "./pager.js";
-import { spaced } from "./spaced.js";
+import { limiter, spaced } from "./spaced.js";
 
 const VIDEO_EXTS = new Set([".webm", ".mp4"]);
 
@@ -221,18 +221,9 @@ export function parseArchivePost(p: FoolFuukaPost, host: string): RawItem | null
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Run fn over items, `limit` at a time (warosu is behind Cloudflare and dislikes bursts). */
-async function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
-  const out = new Array<R>(items.length);
-  let next = 0;
-  await Promise.all(
-    Array.from({ length: Math.min(limit, items.length) }, async () => {
-      while (next < items.length) {
-        const i = next++;
-        out[i] = await fn(items[i]!);
-      }
-    }),
-  );
-  return out;
+function mapLimit<T, R>(items: readonly T[], limit: number, fn: (item: T) => Promise<R>): Promise<R[]> {
+  const run = limiter(limit);
+  return Promise.all(items.map((item) => run(() => fn(item))));
 }
 
 /**

@@ -43,3 +43,30 @@ export function spaced(gapMs: number): <T>(task: () => Promise<T>) => Promise<T>
       }
     });
 }
+
+/**
+ * A semaphore: at most `max` tasks run at once, the rest wait. Tasks queued inside urgently() start before waiting
+ * background tasks, so a reader's search never waits behind a feed refresh of hundreds of links.
+ */
+export function limiter(max: number): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: { start: () => void; urgent: boolean }[] = [];
+  return async (task) => {
+    if (active < max) active += 1;
+    else {
+      const isUrgent = urgent.getStore() === true;
+      // a finishing task hands its slot straight over, so `active` never goes past max
+      await new Promise<void>((start) => {
+        const firstBackground = isUrgent ? waiting.findIndex((w) => !w.urgent) : -1;
+        waiting.splice(firstBackground === -1 ? waiting.length : firstBackground, 0, { start, urgent: isUrgent });
+      });
+    }
+    try {
+      return await task();
+    } finally {
+      const next = waiting.shift();
+      if (next) next.start();
+      else active -= 1;
+    }
+  };
+}

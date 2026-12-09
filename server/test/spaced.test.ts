@@ -27,3 +27,33 @@ describe("spaced queue", () => {
     expect(await queue(async () => "ok")).toBe("ok");
   });
 });
+
+describe("limiter", () => {
+  it("runs at most max tasks at once and lets urgent tasks skip waiting background ones", async () => {
+    const { limiter, urgently } = await import("../src/sources/spaced.js");
+    const run = limiter(2);
+    let active = 0;
+    let peak = 0;
+    const order: string[] = [];
+    const releases: (() => void)[] = [];
+    const task = (name: string) => () =>
+      new Promise<void>((done) => {
+        active += 1;
+        peak = Math.max(peak, active);
+        order.push(name);
+        releases.push(() => {
+          active -= 1;
+          done();
+        });
+      });
+    const all = [run(task("a")), run(task("b")), run(task("bg")), urgently(() => run(task("reader")))];
+    while (order.length < 4) {
+      await new Promise((r) => setTimeout(r, 0));
+      releases.shift()?.();
+    }
+    releases.forEach((r) => r());
+    await Promise.all(all);
+    expect(peak).toBe(2);
+    expect(order).toEqual(["a", "b", "reader", "bg"]);
+  });
+});

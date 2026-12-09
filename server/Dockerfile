@@ -10,7 +10,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY package.json package-lock.json ./
 COPY server/package.json server/
-RUN npm ci --workspace server --include-workspace-root=false
+RUN npm ci --workspace server --include-workspace-root=false --omit=dev # tsx is a runtime dependency; tests stay out
 COPY server/src server/src
 COPY server/tsconfig.json server/
 
@@ -19,4 +19,5 @@ EXPOSE 10000
 RUN chown node /app/server # the snapshot cache (.cache/pool.json) is written here
 USER node
 WORKDIR /app/server
-CMD ["npx", "tsx", "src/index.ts"]
+# node directly: no npx process alongside the server on a 512 MB plan
+CMD ["node", "--import", "tsx", "src/index.ts"]
