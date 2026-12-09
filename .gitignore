@@ -17,3 +17,14 @@ next-env.d.ts
 .claude-flow/data/
 .claude-flow/logs/
 .claude-flow/sessions/
+
+# ruflo / Claude Flow runtime state: changes every session and can hold chat transcripts
+.claude-flow/data/
+.claude-flow/sessions/
+.claude-flow/neural/
+.claude-flow/cost/
+.claude-flow/metrics/
+.claude-flow/logs/
+.swarm/*.db
+.swarm/*.ruvector
+.swarm/ewc-fisher.json
