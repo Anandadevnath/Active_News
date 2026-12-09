@@ -198,12 +198,20 @@ async function pullpushTitle(query: string, before?: number): Promise<RedditPost
 /** Posts of each subreddit older than its cursor, and the next cursors (null once a sub returns a short page). */
 async function readSubs(cursors: Record<string, number | null>, limit: number) {
   const names = Object.keys(cursors).filter((s) => cursors[s] !== null);
-  const perSub = await Promise.all(names.map((s) => subredditPosts(s, limit, cursors[s] || undefined).catch(() => [] as RedditPostData[])));
+  const failed: string[] = [];
+  const perSub = await Promise.all(
+    names.map((s) =>
+      subredditPosts(s, limit, cursors[s] || undefined).catch((err: unknown) => {
+        failed.push(`r/${s}: ${err instanceof Error ? err.message : String(err)}`);
+        return [] as RedditPostData[];
+      }),
+    ),
+  );
   const next = { ...cursors };
   names.forEach((s, i) => {
     next[s] = perSub[i]!.length === limit ? oldest(perSub[i]!) : null;
   });
-  return { bySub: new Map(names.map((s, i) => [s, perSub[i]!])), next, fullOldest: perSub.filter((p) => p.length === limit).map(oldest) };
+  return { bySub: new Map(names.map((s, i) => [s, perSub[i]!])), next, fullOldest: perSub.filter((p) => p.length === limit).map(oldest), failed };
 }
 
 /**
@@ -247,6 +255,8 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const ppUsed = !(latest && subsActive(state));
   if (!ppUsed) pp = [];
   const [wholeRead, partialRead] = await Promise.all([readSubs(state.subs, SEARCH_PER_SUB), readSubs(state.filtered, FILTERED_PER_SUB)]);
+  // the query's own subreddit did not answer: an error, so the thin page is not cached as if it had no posts
+  if (wholeRead.failed.length > 0) throw new Error(`Reddit search: Arctic Shift did not answer (${wholeRead.failed.join("; ")})`);
   const floor = latest ? Math.max(-Infinity, ...wholeRead.fullOldest, ...partialRead.fullOldest) : -Infinity;
   const whole = cutAt(wholeRead, floor);
   const partial = cutAt(partialRead, floor);

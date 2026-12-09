@@ -203,10 +203,13 @@ export async function searchHackerNews(query: string, page: number, sort: Sort =
   };
   const endpoint = sort === "latest" ? "search_by_date" : "search";
   const items = await searchPager.page(`${sort}\u0000${query}`, page, (c) => algoliaPage(endpoint, params, c ?? { page: 0, before: null }));
-  if (kws.length >= 3) return filterByQuery(items, (i) => i.title, query);
   // Algolia also prefix-matches ("ado" finds "adopts"): keep whole words, plurals ("LLMs") and accented forms ("Pokémon")
   const patterns = kws.map((k) => wordPattern(foldAccents(k), "iu"));
-  return items.filter((i) => containsPhrase(i.title, kws.join(" ")) || patterns.every((re) => re.test(foldAccents(i.title))));
+  const found =
+    kws.length >= 3
+      ? filterByQuery(items, (i) => i.title, query)
+      : items.filter((i) => containsPhrase(i.title, kws.join(" ")) || patterns.every((re) => re.test(foldAccents(i.title))));
+  return Promise.all(found.map(withArticleMeta)); // the linked articles' preview images, as on the feed
 }
 
 // ---- live stream ----

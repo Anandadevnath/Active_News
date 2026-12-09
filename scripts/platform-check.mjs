@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Live check of every platform a running API serves: search finds results (1), the feed scrolls past
-// --target stories (2), and search results are about the query (3). Exits 1 if any check fails.
+// --target stories with a title and link each (2), and search results are about the query (3); media= is the share
+// with a picture or video. Exits 1 if any check fails.
 //
 //   node scripts/platform-check.mjs [--api URL] [--platforms a,b] [--only search|feed] [--target 1000] [--json FILE]
 //
@@ -24,12 +25,21 @@ const QUERIES = {
   "where winds meet": ["where winds meet", "wherewindsmeet", "wwm"],
   "gta 6": ["gta", "grand theft auto"],
   "elden ring": ["elden ring", "eldenring", "nightreign"],
+  spacex: ["spacex", "starship", "falcon 9"],
+  "taylor swift": ["taylor swift", "taylorswift", "swifties"],
 };
 const MIN_RELEVANT = 0.8;
 const SEARCH_GAP_MS = 2200;
 const FEED_PAGE = 60;
 const MAX_FEED_PAGES = 60;
 const REQUEST_TIMEOUT_MS = 90_000;
+
+/** Share of stories with a picture or video, and how many have no title or link: "is all the content showing". */
+function contentOf(items) {
+  const media = items.filter((i) => i.thumbnail || i.video).length;
+  const broken = items.filter((i) => !i.title?.trim() || !/^https?:\/\//.test(i.url ?? "")).length;
+  return { media: items.length ? media / items.length : 0, broken };
+}
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -67,13 +77,14 @@ async function searchCheck(platform, query, terms) {
   const share = items.length ? relevant / items.length : 0;
   const pass = items.length > 0 && errors.length === 0 && share >= MIN_RELEVANT;
   const misses = items.filter((i) => !isRelevant(i, terms)).map((i) => i.title.slice(0, 90));
-  console.log(`${pass ? "PASS" : "FAIL"} search ${platform.padEnd(10)} ${JSON.stringify(query).padEnd(20)} n=${String(items.length).padStart(3)} relevant=${(100 * share).toFixed(1).padStart(5)}%${errors.length ? ` error=${errors[0]}` : ""}`);
+  const content = contentOf(items);
+  console.log(`${pass ? "PASS" : "FAIL"} search ${platform.padEnd(10)} ${JSON.stringify(query).padEnd(20)} n=${String(items.length).padStart(3)} relevant=${(100 * share).toFixed(1).padStart(5)}% media=${(100 * content.media).toFixed(0).padStart(3)}% broken=${content.broken}${errors.length ? ` error=${errors[0]}` : ""}`);
   for (const m of misses.slice(0, 3)) console.log(`       miss: ${m}`);
-  return { platform, query, count: items.length, relevant, pass, errors: errors.slice(0, 2), misses: misses.slice(0, 5) };
+  return { platform, query, count: items.length, relevant, ...content, pass, errors: errors.slice(0, 2), misses: misses.slice(0, 5) };
 }
 
 async function feedCheck(platform, target) {
-  const seen = new Set();
+  const seen = new Map();
   const started = Date.now();
   let offset = 0;
   let pages = 0;
@@ -83,14 +94,15 @@ async function feedCheck(platform, target) {
     pages += 1;
     if (last.error) break;
     const items = last.items ?? [];
-    for (const i of items) seen.add(i.id);
+    for (const i of items) seen.set(i.id, i);
     offset += items.length;
     if (!last.hasMore || items.length === 0) break;
   }
-  const pass = seen.size >= target;
+  const content = contentOf([...seen.values()]);
+  const pass = seen.size >= target && content.broken === 0;
   const secs = Math.round((Date.now() - started) / 1000);
-  console.log(`${pass ? "PASS" : "FAIL"} feed   ${platform.padEnd(10)} unique=${seen.size} pages=${pages} secs=${secs} hasMore=${last.hasMore}${last.error ? ` error=${last.error}` : ""}`);
-  return { platform, unique: seen.size, pages, secs, hasMore: last.hasMore ?? null, error: last.error ?? null, pass };
+  console.log(`${pass ? "PASS" : "FAIL"} feed   ${platform.padEnd(10)} unique=${seen.size} pages=${pages} secs=${secs} media=${(100 * content.media).toFixed(0)}% broken=${content.broken} hasMore=${last.hasMore}${last.error ? ` error=${last.error}` : ""}`);
+  return { platform, unique: seen.size, pages, secs, ...content, hasMore: last.hasMore ?? null, error: last.error ?? null, pass };
 }
 
 async function main() {
