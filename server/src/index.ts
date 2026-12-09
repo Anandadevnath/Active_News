@@ -15,6 +15,8 @@ store.on("new", ({ platform, added }) => console.log(`[${platform}] +${added} ne
 // Postgres less often: each save writes the whole gzipped pool (~4 MB)
 const SNAPSHOT_EVERY_MS = (config.databaseUrl ? 10 : 2) * 60_000;
 const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
+// a stray rejection in one source must not take down the server and every other source with it
+process.on("unhandledRejection", (err) => console.error(`[unhandled] ${message(err)}`));
 const snapshots = snapshotStore(config.databaseUrl, config.snapshotFile);
 console.log(`[snapshot] kept in ${config.databaseUrl ? "Postgres" : config.snapshotFile}`);
 try {
@@ -31,7 +33,7 @@ const saveSnapshot = (): Promise<void> =>
     .finally(() => (saving = null)));
 setInterval(() => void saveSnapshot(), SNAPSHOT_EVERY_MS).unref();
 
-const server = createApp(store, new Searcher(store, sources), config.webOrigin).listen(config.port, config.host, () => {
+const server = createApp(store, new Searcher(store, sources), config.webOrigin, config.behindProxy).listen(config.port, config.host, () => {
   console.log(`Active News API on http://${config.host}:${config.port} (web origin ${config.webOrigin})`);
   store.start();
 });

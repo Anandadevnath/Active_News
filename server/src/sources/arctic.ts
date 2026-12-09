@@ -2,6 +2,7 @@ import { filterByQuery, keywords } from "../feed.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { withArticleMeta } from "./article.js";
 import { fetchJson } from "./http.js";
+import { limiter } from "./spaced.js";
 import { INTERESTS, rotation } from "./interests.js";
 import { QueryPager, type CursorPage } from "./pager.js";
 import { parseListing, type RedditPostData } from "./reddit.js";
@@ -42,19 +43,7 @@ interface SubredditInfo {
   over18?: boolean;
 }
 
-// tiny semaphore: the archives are shared, volunteer-run services
-let active = 0;
-const waiting: (() => void)[] = [];
-async function limited<T>(task: () => Promise<T>): Promise<T> {
-  if (active >= MAX_CONCURRENT) await new Promise<void>((r) => waiting.push(r));
-  active += 1;
-  try {
-    return await task();
-  } finally {
-    active -= 1;
-    waiting.shift()?.();
-  }
-}
+const limited = limiter(MAX_CONCURRENT); // the archives are shared, volunteer-run services
 
 const RETRY_DELAY_MS = 1_500;
 

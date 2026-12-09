@@ -3,11 +3,13 @@ import * as cheerio from "cheerio";
 import { clip } from "../media.js";
 import type { RawItem } from "../types.js";
 import { fetchPublicText } from "./http.js";
+import { limiter } from "./spaced.js";
 
 const ARTICLE_TIMEOUT_MS = 8_000;
 const ARTICLE_MAX_BYTES = 1024 * 1024; // the meta tags are in the <head>
 const DESCRIPTION_SELECTORS = ['meta[property="og:description"]', 'meta[name="description"]', 'meta[name="twitter:description"]'];
 const IMAGE_SELECTORS = ['meta[property="og:image"]', 'meta[property="og:image:url"]', 'meta[name="twitter:image"]', 'meta[name="twitter:image:src"]'];
+const ARTICLE_CONCURRENCY = 6; // each page is up to 1 MB in memory while it is read and parsed
 const BLOCKED_HOSTS = ["reddit.com", "redd.it"]; // Reddit answers 403 here; never worth the wait
 
 function firstContent($: cheerio.CheerioAPI, selectors: readonly string[]): string {
@@ -34,6 +36,14 @@ export function parseMetaImage(html: string, pageUrl: string): string | null {
   }
 }
 
+const articleSlot = limiter(ARTICLE_CONCURRENCY); // shared by every source, so a refresh of hundreds of links queues
+
+/** The page up to </head>: the meta tags live there, and parsing the body would only cost memory. */
+function headOf(html: string): string {
+  const end = html.search(/<\/head>/i);
+  return end >= 0 ? html.slice(0, end) : html;
+}
+
 /** Fill a missing description and/or preview image from the linked article's meta tags. */
 export async function withArticleMeta(item: RawItem): Promise<RawItem> {
   const needsText = !item.description;
@@ -42,11 +52,11 @@ export async function withArticleMeta(item: RawItem): Promise<RawItem> {
   const host = new URL(item.url).hostname;
   if (BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return item;
   try {
-    const html = await fetchPublicText(item.url, ARTICLE_TIMEOUT_MS, ARTICLE_MAX_BYTES);
+    const head = await articleSlot(async () => headOf(await fetchPublicText(item.url, ARTICLE_TIMEOUT_MS, ARTICLE_MAX_BYTES)));
     return {
       ...item,
-      description: needsText ? parseMetaDescription(html) : item.description,
-      thumbnail: needsImage ? parseMetaImage(html, item.url) : item.thumbnail,
+      description: needsText ? parseMetaDescription(head) : item.description,
+      thumbnail: needsImage ? parseMetaImage(head, item.url) : item.thumbnail,
     };
   } catch {
     return item; // article sites fail often; the story still shows without them

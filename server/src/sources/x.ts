@@ -19,7 +19,6 @@ import { spaced } from "./spaced.js";
  * signed from the x.com start page (the x-client-transaction-id package, MIT).
  */
 
-const API = "https://x.com/i/api/graphql";
 // X web's public app token, the same one every browser sends
 const BEARER = "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
 const API_DOC = "https://cdn.jsdelivr.net/gh/fa0311/TwitterInternalAPIDocument@master/docs/json/API.json";

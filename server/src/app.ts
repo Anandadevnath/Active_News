@@ -44,8 +44,14 @@ function parseQuery(value: unknown): string {
 /** Tiny fixed-window limiter: search fans out to external platforms, so cap it per client. */
 function rateLimit({ windowMs, max }: typeof SEARCH_RATE): RequestHandler {
   const hits = new Map<string, { count: number; resetAt: number }>();
+  let sweepAt = 0;
   return (req, res, next) => {
     const now = Date.now();
+    if (now >= sweepAt) {
+      // drop finished windows, so one entry per visitor ever seen does not pile up
+      for (const [ip, e] of hits) if (e.resetAt <= now) hits.delete(ip);
+      sweepAt = now + windowMs;
+    }
     const key = req.ip ?? "unknown";
     const entry = hits.get(key);
     const current = entry && entry.resetAt > now ? { ...entry, count: entry.count + 1 } : { count: 1, resetAt: now + windowMs };
@@ -74,9 +80,12 @@ const wrap =
     }
   };
 
-export function createApp(store: NewsStore, searcher: Searcher, webOrigin: string): Express {
+export function createApp(store: NewsStore, searcher: Searcher, webOrigin: string, behindProxy = false): Express {
   const app = express();
   app.disable("x-powered-by");
+  // behind Render's proxy every request comes from the proxy: read the visitor's address from X-Forwarded-For,
+  // or all readers would share one search limit. Off elsewhere, where a client could forge that header.
+  if (behindProxy) app.set("trust proxy", 1);
   app.use(cors({ origin: webOrigin, methods: ["GET"] }));
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");

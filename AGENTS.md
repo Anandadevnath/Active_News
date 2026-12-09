@@ -51,6 +51,7 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `X_USER_AGENT` | unset | The session browser's `navigator.userAgent`; falls back to a Chrome UA |
 | `YTDLP_BIN` | `.venv/bin/yt-dlp` if present, else `yt-dlp` on `PATH` | YouTube fallback binary |
 | `DATABASE_URL` | unset | Postgres URL (Supabase **Session pooler** string: Render is IPv4-only, Supabase's direct host is IPv6) for the snapshot; unset = `server/.cache/pool.json` |
+| `TRUST_PROXY` | unset | `1` = read the visitor IP from `X-Forwarded-For` (one proxy hop) for the search rate limit. On automatically on Render (`RENDER=true`); leave unset when the server is reachable directly |
 
 `server/.env` is loaded via `process.loadEnvFile` in `config.ts`, **unless running under Vitest** — tests never read `.env`, so they cannot hit real APIs with your keys. Real environment variables win over the file.
 

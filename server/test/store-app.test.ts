@@ -363,8 +363,8 @@ describe("HTTP API", () => {
     server?.close();
   });
 
-  async function start(store: NewsStore, sources: Partial<Record<Platform, SourceDef>>): Promise<string> {
-    server = createApp(store, new Searcher(store, sources), "http://localhost:3000").listen(0, "127.0.0.1");
+  async function start(store: NewsStore, sources: Partial<Record<Platform, SourceDef>>, behindProxy = false): Promise<string> {
+    server = createApp(store, new Searcher(store, sources), "http://localhost:3000", behindProxy).listen(0, "127.0.0.1");
     await new Promise((r) => server!.once("listening", r));
     return `http://127.0.0.1:${(server!.address() as AddressInfo).port}`;
   }
@@ -402,6 +402,15 @@ describe("HTTP API", () => {
     for (let i = 0; i < 31; i += 1) statuses.push((await fetch(`${base}/api/search?q=a${i}`)).status);
     expect(statuses.at(-1)).toBe(429);
     expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
+  });
+
+  it("behind a proxy, limits each visitor separately by X-Forwarded-For", async () => {
+    const sources = { hackernews: pagedSource(1, 1) };
+    const base = await start(new NewsStore(sources), sources, true);
+    const as = (ip: string, i: number) => fetch(`${base}/api/search?q=a${i}`, { headers: { "X-Forwarded-For": ip } });
+    for (let i = 0; i < 30; i += 1) await as("203.0.113.1", i);
+    expect((await as("203.0.113.1", 30)).status).toBe(429);
+    expect((await as("203.0.113.2", 31)).status).toBe(200);
   });
 
   it("streams status and new-story events", async () => {

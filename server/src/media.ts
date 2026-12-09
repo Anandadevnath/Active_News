@@ -21,7 +21,7 @@ export function headline(text: string | null | undefined, limit = 140): string {
 export function decodeEntities(text: string): string {
   return text
     .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (m, dec: string) => ENTITIES[`#${dec}`] ?? String.fromCodePoint(Number(dec)))
+    .replace(/&#(\d+);/g, (_, dec: string) => ENTITIES[`#${dec}`] ?? String.fromCodePoint(Number(dec)))
     .replace(/&(\w+);/g, (m, name: string) => ENTITIES[name] ?? m);
 }
 
