@@ -425,6 +425,8 @@ function httpsJson<T>(url: string, headers: Record<string, string>): Promise<T> 
         else if (status === 401) reject(new Error("Instagram search: session rejected (401), copy fresh INSTAGRAM_SESSION_ID cookies"));
         else if (status === 429) reject(new Error("Instagram search: rate limit (429), try again shortly"));
         else if (status === 403) reject(new Error("Instagram search: checkpoint (403), clear it in the browser"));
+        else if (status === 400 && Buffer.concat(chunks).toString().includes("challenge_required"))
+          reject(new Error("Instagram search: challenge required, open instagram.com in the browser and confirm it is you"));
         else if (status !== 200) reject(new Error(`Instagram search HTTP ${status}`));
         else {
           try {
@@ -490,12 +492,8 @@ function pagerFor(username: string): QueryPager<string> {
  * for hashtags; the collected pool is searched too.
  */
 export async function searchInstagram(query: string, page: number): Promise<RawItem[]> {
-  let users: string[];
-  try {
-    users = await searchUsers(query);
-  } catch {
-    return []; // search is best-effort: the pool still answers this query
-  }
+  // a failure is reported next to the results, which the collected pool still fills; an empty list would hide it
+  const users = await searchUsers(query);
   const settled = await Promise.allSettled(
     users.slice(0, SEARCH_USERS).map((username) =>
       pagerFor(username).page(`${query.toLowerCase()}\u0000${username}`, page, async (after) => profilePage(username, after ?? null)),
