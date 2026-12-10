@@ -277,6 +277,26 @@ describe("Searcher", () => {
     expect(again.items.map((i) => i.url)).toEqual(["https://live/1"]);
   });
 
+  it("keeps a search that outran the 25s limit running, so the same search next time answers from it", async () => {
+    let finish = (_: RawItem[]) => {};
+    const live = vi.fn((_q: string, page: number) => (page === 0 ? new Promise<RawItem[]>((r) => (finish = r)) : Promise.resolve([])));
+    const sources = { reddit: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live } } satisfies Partial<Record<Platform, SourceDef>>;
+    const searcher = new Searcher(new NewsStore(sources), sources);
+    vi.useFakeTimers();
+    try {
+      const first = searcher.search("mars", "reddit", 0);
+      await vi.advanceTimersByTimeAsync(25_000);
+      expect((await first).errors).toEqual([{ platform: "reddit", error: "timed out after 25s" }]);
+      finish([item("https://reddit/1", 5, "reddit", "Mars late")]);
+      await vi.advanceTimersByTimeAsync(2 * 60_000 + 1); // past the page cache, so the platform is asked again
+      const again = await searcher.search("mars", "reddit", 0);
+      expect(again.items.map((i) => i.url)).toEqual(["https://reddit/1"]);
+      expect(live.mock.calls.filter((c) => c[1] === 0)).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("answers a fast request with what quick platforms found, then the full page on the next ask", async () => {
     let finishSlow = (_: RawItem[]) => {};
     const sources = {

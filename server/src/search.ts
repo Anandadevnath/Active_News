@@ -70,7 +70,9 @@ export class Searcher {
   private async searchPlatform(platform: Platform, query: string, page: number, sort: Sort): Promise<NewsItem[]> {
     const key = `${sort}\u0000${page}\u0000${query.trim().toLowerCase()}`;
     // urgently: a reader is waiting, so its requests go ahead of feed polling on the rate-limited queues
-    const raw = await this.platformCache(platform).get(key, () => withTimeout(urgently(() => this.sources[platform]!.search!(query, page, sort)), SEARCH_TIMEOUT_MS));
+    // the reader waits at most SEARCH_TIMEOUT_MS; a slower search (a busy archive, a backup) still finishes into the
+    // cache, so the same search a moment later answers at once
+    const raw = await withTimeout(this.platformCache(platform).get(key, () => urgently(() => this.sources[platform]!.search!(query, page, sort))), SEARCH_TIMEOUT_MS);
     return scoreItems(raw, new Map(), this.now());
   }
 

@@ -4,6 +4,7 @@ import { fetchJson } from "./http.js";
 import { ARCTIC_CURSOR, arcticRefresh, arcticSearchPage, arcticStep, type RedditSearchCursor } from "./arctic.js";
 import { INTERESTS } from "./interests.js";
 import { hasRedditApi, redditApiGet } from "./reddit-api.js";
+import { hasMonid, monidRedditSearch } from "./monid.js";
 import { QueryPager } from "./pager.js";
 
 /** Every interest's subreddits (news, gaming, music, sports, ...). */
@@ -96,5 +97,13 @@ export async function searchReddit(query: string, page: number, sort: Sort = "ho
       // blocked network: the archives below cover it
     }
   }
-  return searchPager.page(key, page, (c) => arcticSearchPage(query, c, sort));
+  try {
+    return await searchPager.page(key, page, (c) => arcticSearchPage(query, c, sort));
+  } catch (archives) {
+    // both archives down: monid's free search, the last backup (first page only, it has no paging)
+    if (page !== 0 || !hasMonid()) throw archives;
+    const posts = await monidRedditSearch(query, sort === "latest").catch(() => []);
+    if (posts.length === 0) throw archives;
+    return parseListing({ data: { children: posts.map((data) => ({ data })) } });
+  }
 }
