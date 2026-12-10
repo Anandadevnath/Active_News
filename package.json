@@ -9,7 +9,7 @@
     "dev": "concurrently -k -n server,web -c blue,green \"npm:dev -w server\" \"npm:dev -w web\"",
     "start": "concurrently -k -n server,web -c blue,green \"npm:start -w server\" \"npm:start -w web\"",
     "build": "npm run build -w web",
-    "test": "npm test -w server",
+    "test": "npm test -w server && node --test extension/*.test.js",
     "typecheck": "npm run typecheck -w server && npx -w web tsc --noEmit",
     "check:platforms": "node scripts/platform-check.mjs",
     "load-test": "node scripts/load-test.mjs"

@@ -3,7 +3,7 @@ import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
 import { ARCTIC_CURSOR, arcticRefresh, arcticSearchPage, arcticStep, type RedditSearchCursor } from "./arctic.js";
 import { INTERESTS } from "./interests.js";
-import { hasRedditApi, redditApiGet } from "./reddit-api.js";
+import { hasRedditApi, hasRedditCookie, redditApiGet, redditCookieGet } from "./reddit-api.js";
 import { hasMonid, monidRedditSearch } from "./monid.js";
 import { QueryPager } from "./pager.js";
 
@@ -60,6 +60,19 @@ export function parseListing(listing: Listing): RawItem[] {
 }
 
 const searchPager = new QueryPager<RedditSearchCursor>();
+const directPager = new QueryPager<string>(); // Reddit's own search, paged by its `after`
+
+// a question the archives cannot search ("how to make anime website"): monid finds a few posts, and the subreddits
+// they came from (r/StreamingAnime, r/animepiracy) give many more on the next pages, kept when they match
+const MAX_LED_SUBS = 6;
+const MAX_LED_QUERIES = 100;
+const ledSubs = new Map<string, string[]>();
+const ledPager = new QueryPager<RedditSearchCursor>();
+
+function ledPage(query: string, key: string, subs: readonly string[], page: number, sort: Sort): Promise<RawItem[]> {
+  const start: RedditSearchCursor = { subs: {}, filtered: Object.fromEntries(subs.map((s) => [s, 0])), page: 0, pullpush: null };
+  return ledPager.page(key, page, (c) => arcticSearchPage(query, c ?? start, sort));
+}
 
 /**
  * Reddit "hot" across every interest's subreddits through the official API (REDDIT_CLIENT_ID/SECRET) or the
@@ -88,17 +101,31 @@ export async function fetchReddit(cursor: string | null): Promise<Page> {
 /** Reddit's own search when reachable, else every post of the query's subreddits plus archive title matches. */
 export async function searchReddit(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
   const key = `${sort}\u0000${query}`;
-  if (page === 0) {
+  // Reddit's own search with the official API or a logged-in session: every post, page after page
+  const directGet = hasRedditApi() ? redditApiGet : hasRedditCookie() ? redditCookieGet : null;
+  if (directGet) {
+    const params = { q: query, sort: sort === "latest" ? "new" : "relevance", t: "all", limit: String(SEARCH_PAGE_SIZE), raw_json: "1" };
+    const path = hasRedditApi() ? "/search" : "/search.json";
+    try {
+      return await directPager.page(key, page, async (after) => {
+        const listing = await directGet<Listing>(`${path}?${new URLSearchParams(after ? { ...params, after } : params)}`);
+        return { items: parseListing(listing), next: listing.data?.after ?? null };
+      });
+    } catch (err) {
+      console.warn(`[reddit] own search failed, using the archives: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  if (page === 0 && !directGet) {
     const params = new URLSearchParams({ q: query, sort: sort === "latest" ? "new" : "relevance", t: "all", limit: String(SEARCH_PAGE_SIZE), raw_json: "1" });
     try {
-      const direct = parseListing(
-        hasRedditApi() ? await redditApiGet<Listing>(`/search?${params}`) : await fetchJson<Listing>(`https://www.reddit.com/search.json?${params}`),
-      );
+      const direct = parseListing(await fetchJson<Listing>(`https://www.reddit.com/search.json?${params}`));
       if (direct.length > 0) return [...direct, ...(await searchPager.page(key, 0, (c) => arcticSearchPage(query, c, sort)))];
     } catch {
       // blocked network: the archives below cover it
     }
   }
+  const led = ledSubs.get(key);
+  if (page > 0 && led) return ledPage(query, key, led, page - 1, sort);
   const archive = searchPager.page(key, page, (c) => arcticSearchPage(query, c, sort));
   archive.catch(() => {}); // read below; this keeps an early failure from counting as unhandled
   if (page !== 0 || !hasMonid()) return archive;
@@ -115,6 +142,11 @@ export async function searchReddit(query: string, page: number, sort: Sort = "ho
     }
   }
   const posts = await monidRedditSearch(query, sort === "latest").catch(() => []);
-  if (posts.length > 0) return parseListing({ data: { children: posts.map((data) => ({ data })) } });
-  return archive; // monid found nothing: the archives' answer, or their error
+  if (posts.length === 0) return archive;
+  const subs = [...new Set(posts.flatMap((p) => (p.subreddit ? [p.subreddit] : [])))].slice(0, MAX_LED_SUBS);
+  ledSubs.delete(key);
+  ledSubs.set(key, subs);
+  if (ledSubs.size > MAX_LED_QUERIES) ledSubs.delete(ledSubs.keys().next().value!);
+  // monid's posts now; their subreddits are read for the pages after, so the reader is not kept waiting
+  return parseListing({ data: { children: posts.map((data) => ({ data })) } }); // monid found nothing: the archives' answer, or their error
 }

@@ -264,7 +264,7 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const nextFiltered = lastFiltered ? Object.fromEntries(Object.keys(partial.next).map((s) => [s, null])) : partial.next;
   const nextPullpush = !ppUsed ? state.pullpush : pp.length === PULLPUSH_PAGE ? oldest(pp) : null;
   // PullPush title search matches loose words ("one piece of advice"): keep real matches only
-  const items = toItems([...whole.posts, ...filterByQuery(partial.posts, postText, query), ...rankByQuery(pp, (p) => p.title, query)]);
+  const items = toItems([...whole.posts, ...rankByQuery(partial.posts, postText, query), ...rankByQuery(pp, (p) => p.title, query)]);
   // nothing found while an archive was down: an error, not "no posts", so it is not cached and the backup runs
   if (items.length === 0 && failures.length > 0) throw new Error(`Reddit search: nothing found, ${failures.join("; ")}`);
   const done = nextPullpush === null && [...Object.values(whole.next), ...Object.values(nextFiltered)].every((v) => v === null);

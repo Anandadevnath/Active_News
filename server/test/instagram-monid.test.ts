@@ -121,7 +121,7 @@ describe("monid free limits", () => {
     expect(monidCalls).toHaveLength(1);
     const asked = vi.mocked(fetch).mock.calls.map(([u]) => String(u));
     expect(asked.some((u) => u.includes("instagram.com"))).toBe(true);
-  });
+  }, 15_000); // the account's reads keep their real spacing
 
   it("retries once after a network failure instead of leaving the feed empty", async () => {
     let calls = 0;

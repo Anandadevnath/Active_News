@@ -1,0 +1,15 @@
+{
+  "manifest_version": 3,
+  "name": "Active News reader",
+  "version": "0.1.0",
+  "description": "Shows Reddit search results in Active News through your own browser session. Reads no cookies and sends nothing anywhere but reddit.com.",
+  "background": { "service_worker": "background.js", "type": "module" },
+  "host_permissions": ["https://www.reddit.com/*"],
+  "content_scripts": [
+    {
+      "matches": ["http://localhost:3000/*", "https://active-news.vercel.app/*"],
+      "js": ["content.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
