@@ -3,18 +3,23 @@
 /* eslint-disable @next/next/no-img-element -- pictures come from many external hosts */
 import { useEffect, useRef, useState } from "react";
 
-import { getStory } from "@/lib/api";
+import { getFeed, getStory, newSeed } from "@/lib/api";
 import { compact, isYoutubeId, safeUrl, timeAgo } from "@/lib/format";
-import { closeStory, type OpenStory } from "@/lib/story";
-import { PLATFORM_LABEL, type Comment, type NewsItem, type Story } from "@/lib/types";
+import { closeStory, openStory, storyHref, type OpenStory } from "@/lib/story";
+import { PLATFORM_LABEL, type Comment, type Filter, type NewsItem, type Platform, type Story } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 
-import { ChatIcon, ChevronLeftIcon, ExternalIcon } from "./icons";
+import { ChatIcon, ChevronDownIcon, ChevronLeftIcon, ExternalIcon, LogoMark, ShareIcon, ThumbUpIcon } from "./icons";
 import { metricsText, PlatformAvatar } from "./NewsCard";
 import { ACCENT, FOCUS } from "./platformStyle";
 import { PlatformLogo } from "./PlatformLogo";
 
 const COMMENTS_PAGE = 40; // top-level comments shown before "Show more"
+const UP_NEXT = 20;
+const LONG_DESCRIPTION = 300; // characters before the description box folds behind "...more"
+const PILL_SHAPE = `flex h-9 shrink-0 items-center gap-2 rounded-full px-4 text-sm font-medium transition-colors ${FOCUS}`;
+const PILL = `${PILL_SHAPE} bg-white/10 text-zinc-100 hover:bg-white/20`;
+const AVATAR_TINTS = ["bg-sky-700", "bg-emerald-700", "bg-violet-700", "bg-rose-700", "bg-amber-700", "bg-teal-700", "bg-fuchsia-700", "bg-indigo-700"];
 
 type Load = { state: "loading" } | { state: "done"; story: Story } | { state: "failed"; error: string };
 
@@ -23,7 +28,7 @@ const hostOf = (url: string | undefined) => (url ? new URL(url).hostname.replace
 /** Blank-line separated text as paragraphs; single line breaks stay inside a paragraph. */
 function Paragraphs({ text, className }: { text: string; className: string }) {
   return (
-    <div className={`space-y-4 [overflow-wrap:anywhere] ${className}`}>
+    <div className={`space-y-3 [overflow-wrap:anywhere] ${className}`}>
       {text.split(/\n{2,}/).map((p, i) => (
         <p key={i} className="whitespace-pre-line">
           {p}
@@ -33,13 +38,23 @@ function Paragraphs({ text, className }: { text: string; className: string }) {
   );
 }
 
+/** A commenter's initial on a colour picked from their name, so the same name always looks the same. */
+function Avatar({ name, className }: { name: string; className: string }) {
+  const hash = [...name].reduce((h, ch) => (h * 31 + ch.charCodeAt(0)) >>> 0, 0);
+  return (
+    <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full font-medium text-white uppercase ${AVATAR_TINTS[hash % AVATAR_TINTS.length]} ${className}`}>
+      {(name.replace(/^@/, "")[0] ?? "?").toUpperCase()}
+    </span>
+  );
+}
+
 function Media({ item }: { item: NewsItem }) {
   const [failed, setFailed] = useState(false);
   const poster = safeUrl(item.thumbnail);
   if (item.video?.kind === "youtube" && isYoutubeId(item.video.id)) {
     return (
       <iframe
-        className="aspect-video w-full rounded-xl bg-black ring-1 ring-white/10"
+        className="aspect-video w-full rounded-xl bg-black"
         src={`https://www.youtube-nocookie.com/embed/${item.video.id}?autoplay=1&rel=0`}
         title={item.title}
         allow="autoplay; encrypted-media; picture-in-picture"
@@ -49,43 +64,49 @@ function Media({ item }: { item: NewsItem }) {
     );
   }
   const file = item.video?.kind === "file" ? safeUrl(item.video.url) : undefined;
-  if (file) return <video className="max-h-[75vh] w-full rounded-xl bg-black ring-1 ring-white/10" src={file} poster={poster} controls autoPlay playsInline />;
+  if (file) return <video className="aspect-video w-full rounded-xl bg-black" src={file} poster={poster} controls autoPlay playsInline />;
   if (!poster || failed) return null;
-  return <img src={poster} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="max-h-[75vh] w-full rounded-xl bg-white/[0.04] object-contain ring-1 ring-white/10" />;
+  return <img src={poster} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="max-h-[70vh] w-full rounded-xl bg-black object-contain" />;
 }
 
 function CommentNode({ comment, now }: { comment: Comment; now: number | null }) {
-  const [open, setOpen] = useState(true);
+  const [repliesOpen, setRepliesOpen] = useState(false);
   const age = timeAgo(comment.publishedAt, now);
+  const name = comment.author || "Anonymous";
+  const count = comment.replies.length;
   return (
-    <li className="pt-4">
-      <div className="flex items-center gap-2 text-[13px] text-zinc-400">
-        <button
-          type="button"
-          onClick={() => setOpen(!open)}
-          aria-expanded={open}
-          aria-label={open ? "Collapse this thread" : "Expand this thread"}
-          className={`grid size-5 place-items-center rounded font-mono text-xs text-zinc-500 hover:bg-white/10 hover:text-white ${FOCUS}`}
-        >
-          {open ? "−" : "+"}
-        </button>
-        <span className="truncate font-medium text-zinc-200">{comment.author || "Anonymous"}</span>
-        {comment.score ? <span>· {compact(comment.score)} points</span> : null}
-        {age && <span>· {age}</span>}
-        {!open && comment.replies.length > 0 && <span>· {comment.replies.length} more</span>}
+    <li className="flex gap-3 pt-5">
+      <Avatar name={name} className="size-10 text-base" />
+      <div className="min-w-0 flex-1">
+        <p className="text-[13px]">
+          <span className="font-medium text-zinc-100">{name}</span>
+          {age && <span className="ml-1.5 text-zinc-400">{age}</span>}
+        </p>
+        <Paragraphs text={comment.text} className="mt-1 text-[15px] leading-snug text-zinc-100" />
+        {comment.score ? (
+          <p className="mt-2 flex items-center gap-1.5 text-xs text-zinc-400">
+            <ThumbUpIcon className="size-4" /> {compact(comment.score)}
+          </p>
+        ) : null}
+        {count > 0 && (
+          <button
+            type="button"
+            onClick={() => setRepliesOpen(!repliesOpen)}
+            aria-expanded={repliesOpen}
+            className={`-ml-3 mt-1 flex h-9 items-center gap-1.5 rounded-full px-3 text-sm font-medium text-sky-400 hover:bg-sky-400/15 ${FOCUS}`}
+          >
+            <ChevronDownIcon className={`size-5 transition-transform ${repliesOpen ? "rotate-180" : ""}`} />
+            {count} {count === 1 ? "reply" : "replies"}
+          </button>
+        )}
+        {repliesOpen && (
+          <ul className="-mt-2">
+            {comment.replies.map((r, i) => (
+              <CommentNode key={i} comment={r} now={now} />
+            ))}
+          </ul>
+        )}
       </div>
-      {open && (
-        <>
-          <Paragraphs text={comment.text} className="mt-1 ml-7 text-[15px] leading-relaxed text-zinc-200" />
-          {comment.replies.length > 0 && (
-            <ul className="mt-1 ml-[9px] border-l border-white/10 pl-4">
-              {comment.replies.map((r, i) => (
-                <CommentNode key={i} comment={r} now={now} />
-              ))}
-            </ul>
-          )}
-        </>
-      )}
     </li>
   );
 }
@@ -94,12 +115,14 @@ function Discussion({ load, item, source, now }: { load: Load; item: NewsItem | 
   const [shown, setShown] = useState(COMMENTS_PAGE);
   if (load.state === "loading") {
     return (
-      <div aria-busy="true" aria-label="Loading the discussion" className="space-y-5 pt-4">
+      <div aria-busy="true" aria-label="Loading the discussion" className="space-y-6 pt-6">
         {[0, 1, 2].map((i) => (
-          <div key={i} className="space-y-2">
-            <div className="h-3 w-40 rounded bg-white/10 motion-safe:animate-pulse" />
-            <div className="h-3 w-full rounded bg-white/[0.06] motion-safe:animate-pulse" />
-            <div className="h-3 w-2/3 rounded bg-white/[0.06] motion-safe:animate-pulse" />
+          <div key={i} className="flex gap-3">
+            <div className="size-10 shrink-0 rounded-full bg-white/10 motion-safe:animate-pulse" />
+            <div className="flex-1 space-y-2">
+              <div className="h-3 w-40 rounded bg-white/10 motion-safe:animate-pulse" />
+              <div className="h-3 w-full rounded bg-white/[0.06] motion-safe:animate-pulse" />
+            </div>
           </div>
         ))}
       </div>
@@ -113,7 +136,7 @@ function Discussion({ load, item, source, now }: { load: Load; item: NewsItem | 
       <p className="pt-4 text-sm text-zinc-400">
         {note ?? "No comments yet."}{" "}
         {note && source && (
-          <a href={source} target="_blank" rel="noopener noreferrer" className="text-sky-300 underline-offset-4 hover:underline">
+          <a href={source} target="_blank" rel="noopener noreferrer" className="font-medium text-sky-400 underline-offset-4 hover:underline">
             Open it on {item ? PLATFORM_LABEL[item.platform] : "the platform"}
           </a>
         )}
@@ -122,13 +145,13 @@ function Discussion({ load, item, source, now }: { load: Load; item: NewsItem | 
   }
   return (
     <>
-      <ul className="-mt-2">
+      <ul>
         {comments.slice(0, shown).map((c, i) => (
           <CommentNode key={i} comment={c} now={now} />
         ))}
       </ul>
       {shown < comments.length && (
-        <button type="button" onClick={() => setShown(shown + COMMENTS_PAGE)} className={`mt-6 rounded-full border border-white/15 px-4 py-2 text-sm font-medium text-zinc-200 hover:bg-white/10 ${FOCUS}`}>
+        <button type="button" onClick={() => setShown(shown + COMMENTS_PAGE)} className={`${PILL} mt-6`}>
           Show more comments
         </button>
       )}
@@ -136,9 +159,115 @@ function Discussion({ load, item, source, now }: { load: Load; item: NewsItem | 
   );
 }
 
-/** A story inside Active News: the video, post or article, then its discussion, with the original one click away. */
+/** Post and video details in a grey box that folds long text behind "...more", like YouTube's description. */
+function Description({ meta, text, open, onToggle }: { meta: string; text: string | null; open: boolean; onToggle: () => void }) {
+  const long = (text?.length ?? 0) > LONG_DESCRIPTION || (text?.split("\n").length ?? 0) > 5;
+  return (
+    <div className="mt-3 rounded-xl bg-white/10 p-3 text-sm text-zinc-100">
+      {meta && <p className="font-medium">{meta}</p>}
+      {text && (
+        <div className={!open && long ? "line-clamp-4" : undefined}>
+          <Paragraphs text={text} className="mt-1 leading-relaxed" />
+        </div>
+      )}
+      {long && (
+        <button type="button" onClick={onToggle} className={`mt-1 rounded font-medium text-zinc-100 hover:underline ${FOCUS}`}>
+          {open ? "Show less" : "...more"}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function UpNextCard({ item, now }: { item: NewsItem; now: number | null }) {
+  const [failed, setFailed] = useState(false);
+  const thumb = failed ? undefined : safeUrl(item.thumbnail);
+  const meta = [metricsText(item).split(" · ")[0], timeAgo(item.publishedAt, now)].filter(Boolean).join(" · ");
+  return (
+    <li>
+      <a href={storyHref(item)} onClick={(e) => openStory(item, e)} className={`group flex gap-2 rounded-lg ${FOCUS}`}>
+        <span className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-lg bg-white/[0.06]">
+          {thumb ? (
+            <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="size-full object-cover" />
+          ) : (
+            <span className={`grid size-full place-items-center ${ACCENT[item.platform].tint}`}>
+              <PlatformAvatar item={item} className="size-9" />
+            </span>
+          )}
+        </span>
+        <span className="min-w-0 py-0.5">
+          <span className="line-clamp-2 text-sm leading-snug font-medium text-zinc-100 [overflow-wrap:anywhere]">{item.title}</span>
+          <span className="mt-1 block truncate text-xs text-zinc-400">{item.author || PLATFORM_LABEL[item.platform]}</span>
+          <span className="block truncate text-xs text-zinc-400">
+            <span className={ACCENT[item.platform].text}>{PLATFORM_LABEL[item.platform]}</span>
+            {meta && ` · ${meta}`}
+          </span>
+        </span>
+      </a>
+    </li>
+  );
+}
+
+/** More stories beside the one being read: from the same platform, or from everywhere. */
+function UpNext({ platform, current, now }: { platform: Platform; current: string; now: number | null }) {
+  const [filter, setFilter] = useState<Filter>(platform);
+  const [items, setItems] = useState<NewsItem[] | null>(null);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    getFeed(filter, 0, UP_NEXT + 1, newSeed(), "hot", ctrl.signal)
+      .then((page) => setItems(page.items.filter((i) => i.url !== current).slice(0, UP_NEXT)))
+      .catch(() => !ctrl.signal.aborted && setItems([]));
+    return () => ctrl.abort();
+  }, [filter, current]);
+
+  const chip = (value: Filter, label: string) => (
+    <button
+      type="button"
+      aria-pressed={filter === value}
+      onClick={() => {
+        setItems(null);
+        setFilter(value);
+      }}
+      className={`h-8 shrink-0 rounded-lg px-3 text-sm font-medium transition-colors ${filter === value ? "bg-white text-black" : "bg-white/10 text-zinc-100 hover:bg-white/20"} ${FOCUS}`}
+    >
+      {label}
+    </button>
+  );
+
+  return (
+    <aside aria-label="Up next" className="min-w-0">
+      <div className="mb-3 flex gap-2">
+        {chip(platform, `From ${PLATFORM_LABEL[platform]}`)}
+        {chip("all", "All")}
+      </div>
+      {items === null ? (
+        <ul aria-busy="true" className="space-y-2">
+          {Array.from({ length: 6 }, (_, i) => (
+            <li key={i} className="flex gap-2">
+              <div className="aspect-video w-40 shrink-0 rounded-lg bg-white/[0.06] motion-safe:animate-pulse" />
+              <div className="flex-1 space-y-2 py-1">
+                <div className="h-3 w-full rounded bg-white/10" />
+                <div className="h-3 w-2/3 rounded bg-white/[0.06]" />
+              </div>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <ul className="space-y-2">
+          {items.map((i) => (
+            <UpNextCard key={i.id} item={i} now={now} />
+          ))}
+        </ul>
+      )}
+    </aside>
+  );
+}
+
+/** A story inside Active News, laid out like a video page: the video, post or article, its discussion, and more to read. */
 export function StoryView({ open }: { open: OpenStory }) {
   const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [more, setMore] = useState(false);
+  const [copied, setCopied] = useState(false);
   const back = useRef<HTMLButtonElement>(null);
   const now = useNow();
 
@@ -174,100 +303,111 @@ export function StoryView({ open }: { open: OpenStory }) {
   const source = safeUrl(item?.discussionUrl ?? open.discussion) ?? safeUrl(open.url); // the post on its platform
   const link = safeUrl(open.url); // what the post links to: an article, a video, a picture
   const linkHost = link !== source ? hostOf(link) : null;
-  const isVideo = item?.video?.kind === "youtube";
+  const sourceName = open.platform === "news" ? (hostOf(source) ?? platform) : platform;
   const text = story?.text ?? (item?.description || null);
-  const age = item ? timeAgo(item.publishedAt, now) : null;
-  const metrics = item ? metricsText(item) : "";
-  const commentCount = item?.metrics.comments;
+  const meta = [item?.metrics.views ? `${compact(item.metrics.views)} views` : null, item ? timeAgo(item.publishedAt, now) : null, platform].filter(Boolean).join("  ");
+  const score = item?.metrics.score;
+  const commentCount = item?.metrics.comments ?? story?.comments.length;
+
+  const share = async () => {
+    await navigator.clipboard.writeText(location.href).catch(() => undefined);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
 
   return (
     <div role="dialog" aria-modal="true" aria-label={item?.title || `${platform} story`} className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-ink">
-      <div className="sticky top-0 z-10 flex h-14 items-center gap-2 border-b border-white/10 bg-ink/90 px-2 backdrop-blur-xl sm:px-4">
-        <button ref={back} type="button" onClick={closeStory} className={`flex h-10 items-center gap-1 rounded-full pr-4 pl-2 text-sm font-medium text-zinc-200 hover:bg-white/10 hover:text-white ${FOCUS}`}>
-          <ChevronLeftIcon className="size-5" /> Back
+      <div className="sticky top-0 z-10 flex h-14 items-center gap-1 bg-ink/95 px-2 backdrop-blur-xl sm:px-4">
+        <button ref={back} type="button" onClick={closeStory} aria-label="Back to the feed" className={`grid size-10 place-items-center rounded-full text-zinc-200 hover:bg-white/10 hover:text-white ${FOCUS}`}>
+          <ChevronLeftIcon className="size-6" />
         </button>
-        <span className="ml-auto" />
-        {source && (
-          <a
-            href={source}
-            target="_blank"
-            rel="noopener noreferrer"
-            title={`Open this on ${platform}`}
-            className={`flex h-10 items-center gap-2 rounded-full bg-white px-4 text-sm font-semibold text-black transition-colors hover:bg-zinc-200 ${FOCUS}`}
-          >
-            <PlatformLogo platform={open.platform} className="size-4" />
-            <span>
-              Open on {open.platform === "news" && linkHost === null ? (hostOf(source) ?? platform) : platform}
-            </span>
-            <ExternalIcon className="size-4" />
-          </a>
-        )}
+        <button type="button" onClick={closeStory} aria-label="Active News home" className={`flex items-center gap-2 rounded-md px-1 py-1 ${FOCUS}`}>
+          <LogoMark className="size-7" />
+          <span className="hidden font-serif text-xl font-bold tracking-tight text-white sm:inline">Active News</span>
+        </button>
       </div>
 
-      <article className={`mx-auto px-4 pt-6 pb-24 sm:px-6 ${isVideo ? "max-w-5xl" : "max-w-3xl"}`}>
-        {item && <Media item={item} />}
+      <div className="mx-auto grid max-w-[1720px] gap-6 px-4 pt-2 pb-24 sm:px-6 lg:grid-cols-[minmax(0,1fr)_402px]">
+        <article className="min-w-0">
+          {item && <Media item={item} />}
 
-        <h1 className={`font-serif font-semibold tracking-tight text-zinc-50 [overflow-wrap:anywhere] ${isVideo ? "mt-4 text-2xl" : "mt-6 text-3xl leading-tight sm:text-4xl"}`}>
-          {item?.title || (load.state === "loading" ? "Loading…" : `A story from ${platform}`)}
-        </h1>
+          <h1 className="mt-3 text-xl leading-snug font-semibold text-zinc-50 [overflow-wrap:anywhere] sm:text-[22px]">
+            {item?.title || (load.state === "loading" ? "Loading…" : `A story from ${platform}`)}
+          </h1>
 
-        <div className="mt-4 flex items-center gap-3">
-          {item && <PlatformAvatar item={item} className="size-10" />}
-          <div className="min-w-0 text-sm">
-            <p className="truncate font-medium text-zinc-100">{item?.author || hostOf(link) || platform}</p>
-            <p className="truncate text-zinc-400">
-              <span className={`font-medium ${ACCENT[open.platform].text}`}>{platform}</span>
-              {metrics && ` · ${metrics}`}
-              {age && ` · ${age}`}
-            </p>
-          </div>
-        </div>
-
-        {text && (
-          <Paragraphs
-            text={text}
-            className={isVideo ? "mt-4 rounded-xl bg-white/[0.06] p-4 text-sm leading-relaxed text-zinc-200" : "mt-6 font-serif text-[19px] leading-[1.7] text-zinc-200"}
-          />
-        )}
-
-        {story?.article && (
-          <section aria-label="Article" className="mt-8 border-t border-white/10 pt-6">
-            {linkHost && <p className="mb-4 text-xs font-semibold tracking-wide text-zinc-500 uppercase">From {linkHost}</p>}
-            <div className="space-y-5 font-serif text-[19px] leading-[1.7] text-zinc-200 [overflow-wrap:anywhere]">
-              {story.article.map((p, i) =>
-                p.startsWith("## ") ? (
-                  <h2 key={i} className="pt-2 font-sans text-xl font-semibold text-zinc-50">
-                    {p.slice(3)}
-                  </h2>
-                ) : (
-                  <p key={i}>{p}</p>
-                ),
+          <div className="mt-3 flex flex-wrap items-center gap-x-6 gap-y-3">
+            <div className="flex min-w-0 items-center gap-3">
+              {item ? <PlatformAvatar item={item} className="size-10" /> : <Avatar name={platform} className="size-10" />}
+              <div className="min-w-0">
+                <p className="truncate font-medium text-zinc-100">{item?.author || hostOf(link) || platform}</p>
+                <p className={`truncate text-xs ${ACCENT[open.platform].text}`}>{platform}</p>
+              </div>
+            </div>
+            <div className="ml-auto flex flex-wrap items-center gap-2">
+              {score ? (
+                <span className={`${PILL_SHAPE} bg-white/10 text-zinc-100`} title="Points on the platform">
+                  <ThumbUpIcon className="size-5" /> {compact(score)}
+                </span>
+              ) : null}
+              {open.platform !== "news" && (
+                <a href="#comments" className={PILL}>
+                  <ChatIcon className="size-5" /> {commentCount ? compact(commentCount) : "Comments"}
+                </a>
+              )}
+              <button type="button" onClick={() => void share()} className={PILL}>
+                <ShareIcon className="size-5" /> {copied ? "Link copied" : "Share"}
+              </button>
+              {source && (
+                <a href={source} target="_blank" rel="noopener noreferrer" title={`Open this on ${sourceName}`} className={`${PILL_SHAPE} bg-white text-black hover:bg-zinc-200`}>
+                  <PlatformLogo platform={open.platform} className="size-4" />
+                  Open on {sourceName}
+                  <ExternalIcon className="size-4" />
+                </a>
               )}
             </div>
-          </section>
-        )}
+          </div>
 
-        {/* where the post points, when the article itself could not be shown here */}
-        {linkHost && !isVideo && !story?.article && load.state !== "loading" && (
-          <a href={link} target="_blank" rel="noopener noreferrer" className={`mt-6 flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.04] px-4 py-3 text-sm text-zinc-300 hover:bg-white/[0.08] ${FOCUS}`}>
-            <ExternalIcon className="size-4 shrink-0" />
-            <span className="truncate">
-              Linked page: <span className="font-medium text-zinc-100">{linkHost}</span>
-            </span>
-          </a>
-        )}
+          <Description meta={meta} text={text} open={more} onToggle={() => setMore(!more)} />
 
-        {open.platform !== "news" && ( // news sites have no comments
-        <section id="comments" aria-labelledby="comments-heading" className="mt-10 border-t border-white/10 pt-6">
-          <h2 id="comments-heading" className="flex items-center gap-2 text-lg font-semibold text-zinc-50">
-            <ChatIcon className="size-5 text-zinc-400" />
-            Discussion
-            {commentCount ? <span className="font-normal text-zinc-400">· {compact(commentCount)}</span> : null}
-          </h2>
-          <Discussion key={open.url} load={load} item={item} source={source} now={now} />
-        </section>
-        )}
-      </article>
+          {story?.article && (
+            <section aria-label="Article" className="mt-8 max-w-[72ch]">
+              {linkHost && <p className="mb-4 text-xs font-semibold tracking-wide text-zinc-500 uppercase">From {linkHost}</p>}
+              <div className="space-y-5 font-serif text-[19px] leading-[1.7] text-zinc-200 [overflow-wrap:anywhere]">
+                {story.article.map((p, i) =>
+                  p.startsWith("## ") ? (
+                    <h2 key={i} className="pt-2 font-sans text-xl font-semibold text-zinc-50">
+                      {p.slice(3)}
+                    </h2>
+                  ) : (
+                    <p key={i}>{p}</p>
+                  ),
+                )}
+              </div>
+            </section>
+          )}
+
+          {/* where the post points, when the article itself could not be shown here */}
+          {linkHost && item?.video?.kind !== "youtube" && !story?.article && load.state !== "loading" && (
+            <a href={link} target="_blank" rel="noopener noreferrer" className={`mt-4 flex items-center gap-3 rounded-xl bg-white/[0.06] px-4 py-3 text-sm text-zinc-300 hover:bg-white/10 ${FOCUS}`}>
+              <ExternalIcon className="size-4 shrink-0" />
+              <span className="truncate">
+                Linked page: <span className="font-medium text-zinc-100">{linkHost}</span>
+              </span>
+            </a>
+          )}
+
+          {open.platform !== "news" && ( // news sites have no comments
+            <section id="comments" aria-labelledby="comments-heading" className="mt-6 scroll-mt-16">
+              <h2 id="comments-heading" className="text-xl font-bold text-zinc-50">
+                {commentCount ? `${compact(commentCount)} ${open.platform === "4chan" ? "Replies" : "Comments"}` : "Comments"}
+              </h2>
+              <Discussion key={open.url} load={load} item={item} source={source} now={now} />
+            </section>
+          )}
+        </article>
+
+        <UpNext platform={open.platform} current={open.url} now={now} />
+      </div>
     </div>
   );
 }

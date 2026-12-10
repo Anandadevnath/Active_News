@@ -105,3 +105,21 @@ export const LogoMark = (p: IconProps) => (
     <path d="M25 25a50 50 0 0 0 0 70M95 25a50 50 0 0 1 0 70" fill="none" stroke="url(#logo-mark)" strokeWidth="8" strokeLinecap="round" opacity=".45" />
   </svg>
 );
+
+export const ChevronDownIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="m5 9 7 7 7-7" />
+  </Svg>
+);
+
+export const ThumbUpIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M7 10v10H4V10h3zM7 10l4-7a2.5 2.5 0 0 1 2.5 3L13 10h5.5a2 2 0 0 1 2 2.4l-1.4 6A2 2 0 0 1 17.1 20H7" />
+  </Svg>
+);
+
+export const ShareIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M14 5l7 7-7 7v-4c-5 0-8.5 1.5-11 5 1-5 4-10 11-11V5z" />
+  </Svg>
+);
