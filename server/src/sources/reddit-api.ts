@@ -13,6 +13,25 @@ export function hasRedditApi(): boolean {
   return Boolean(config.redditClientId && config.redditClientSecret);
 }
 
+/** A logged-in reddit.com session (the reddit_session cookie): Reddit's own search where it blocks anonymous readers. */
+export const hasRedditCookie = (): boolean => Boolean(config.redditSession);
+
+/** GET a reddit.com JSON path such as `/search.json?q=...` as the logged-in user. */
+export async function redditCookieGet<T>(pathAndQuery: string): Promise<T> {
+  const resp = await fetch(`https://www.reddit.com${pathAndQuery}`, {
+    headers: {
+      Cookie: `reddit_session=${config.redditSession}`,
+      "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36",
+      Accept: "application/json",
+    },
+    signal: AbortSignal.timeout(TIMEOUT_MS),
+    redirect: "manual", // an expired session redirects to the login page
+  });
+  if (resp.status >= 300 && resp.status < 400) throw new Error("Reddit login expired (REDDIT_SESSION): sign in again and copy a fresh cookie");
+  if (!resp.ok) throw new Error(`Reddit (logged in) HTTP ${resp.status}`);
+  return (await resp.json()) as T;
+}
+
 /** App-only OAuth (client credentials): read-only access to public listings, no user login. */
 async function accessToken(now = Date.now()): Promise<string> {
   if (token && token.expiresAt > now) return token.value;

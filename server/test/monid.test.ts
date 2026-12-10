@@ -81,6 +81,20 @@ describe("monid Reddit search", () => {
     }
   });
 
+  it("reads the subreddits monid's posts came from on the next pages", async () => {
+    const { arcticSearchPage } = await import("../src/sources/arctic.js");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ output: { posts: [monidPost] } }))));
+    const more = { ...parseListing({ data: { children: [{ data: { ...toRedditPost(monidPost), title: "More F1 talk", permalink: "/r/formula1/comments/other/" } }] } })[0]! };
+    vi.mocked(arcticSearchPage)
+      .mockRejectedValueOnce(new Error("archives down")) // the question search itself
+      .mockResolvedValueOnce({ items: [more], next: { subs: {}, filtered: { formula1: 5 }, page: 1, pullpush: null } })
+      .mockResolvedValueOnce({ items: [{ ...more, title: "Page two" }], next: null });
+    expect((await searchReddit("led question", 0)).map((i) => i.title)).toEqual([monidPost.title]);
+    expect((await searchReddit("led question", 1)).map((i) => i.title)).toEqual(["More F1 talk"]);
+    expect(vi.mocked(arcticSearchPage).mock.calls[1]![1]).toEqual({ subs: {}, filtered: { formula1: 0 }, page: 0, pullpush: null });
+    expect((await searchReddit("led question", 2)).map((i) => i.title)).toEqual(["Page two"]);
+  });
+
   it("keeps the archives' error when monid finds nothing", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
     await expect(searchReddit("zzzz", 0)).rejects.toThrow(/did not answer/);

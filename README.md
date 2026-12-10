@@ -132,6 +132,7 @@ Set these as environment variables, or put them in `server/.env` (copy [`server/
 | `WEB_ORIGIN` | `http://localhost:3000` | Allowed CORS origin |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | API address used by the site |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | unset | A Reddit "script" app for the official API (live `hot` list) |
+| `REDDIT_SESSION` | unset | The `reddit_session` cookie of a spare logged-in Reddit account: Reddit's own search, page after page (the server is blocked otherwise). Against Reddit's rules; heavy use can ban that account |
 | `MONID_API_KEY` | unset | A [monid.ai](https://monid.ai/free-reddit-api) key: Reddit search's last backup and Instagram's post reader (free: 50 calls/hour). More keys go in `MONID_API_KEY_01`, `_02`, ...: used one after another, in number order |
 | `INSTAGRAM_SESSION_ID`, `INSTAGRAM_CSRF_TOKEN`, `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session (read-only); without them the Instagram source stays off |
 | `INSTAGRAM_USER_AGENT` | `Chrome` on Linux | The exact `navigator.userAgent` of the browser that session was created in; Instagram may reject requests from another one |
@@ -145,6 +146,30 @@ Set these as environment variables, or put them in `server/.env` (copy [`server/
 To get the Instagram values: sign in at instagram.com, open DevTools → Application → Cookies → `https://www.instagram.com`, and copy `sessionid`, `csrftoken` and `ds_user_id` (the last one goes in `INSTAGRAM_USER_ID`). Then run `navigator.userAgent` in the Console and paste the whole string into `INSTAGRAM_USER_AGENT`; Instagram sometimes rejects other user agents. The session ends when Instagram asks for a security check, the account signs in elsewhere, or the browser updates its user agent (sign in again and copy fresh values).
 
 To get the X values: sign in at x.com (a spare account is safer), open DevTools → Application → Cookies → `https://x.com`, and copy `auth_token` into `X_AUTH_TOKEN` and `ct0` into `X_CT0`. Optionally paste `navigator.userAgent` from the Console into `X_USER_AGENT`. The cookies stop working when you log out of that browser session; copy fresh ones then.
+
+## Browser extension (Reddit through your own login)
+
+Reddit refuses most servers, so the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that runs Reddit's own search in the reader's browser. When it is installed and **Reddit** is the selected platform, the search box gets its results from `reddit.com/search.json` through your browser session instead of the server, 50 posts per page, with paging as you scroll. If the extension fails (Reddit answers 403/429, or it does not answer), the page falls back to the server's results.
+
+To load it:
+
+1. Open `chrome://extensions` and turn on **Developer mode** (top right).
+2. Click **Load unpacked** and pick the repository's `extension/` folder.
+3. Sign in at reddit.com in the same browser (optional: logged-out search often works too).
+4. Reload Active News on `http://localhost:3000` or `https://active-news.vercel.app`, pick **Reddit**, and search.
+
+After editing the extension, click its reload button on `chrome://extensions` and reload the Active News tab.
+
+What it does and does not do:
+
+- It fetches only `https://www.reddit.com/search.json`; the page can send only the query text, the sort and Reddit's `after` token, never a URL.
+- The browser attaches your reddit.com cookies to that request. The extension never reads, stores or sends cookies or passwords, and talks to no server but reddit.com.
+- One request at a time, at least 3 s apart, only when you search or scroll; a page asked twice within 5 minutes is answered from memory.
+- A content script bridges the page and the extension with `window.postMessage`, so the page needs no extension ID. It marks the page with `data-active-news-extension="1"` on `<html>`.
+
+The mapping to the site's card shape ([`extension/reddit.js`](extension/reddit.js)) mirrors the server's `parseListing`; `npm test` runs its tests (`node --test extension/*.test.js`).
+
+Instagram and X would plug in the same way: add the host to `host_permissions`, a mapper module next to `reddit.js`, and a branch on `platform` in `background.js`; then let `searchNews` in [`web/lib/api.ts`](web/lib/api.ts) ask the extension for that platform. Instagram's web search needs only its `x-ig-app-id` header. X's GraphQL needs the `ct0` cookie echoed in a header, which would mean reading a cookie, so it needs a separate decision.
 
 ## Deploy
 
