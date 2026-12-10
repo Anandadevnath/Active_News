@@ -41,6 +41,7 @@ const MONID_CURSOR = "m:"; // an account page read through monid, not the accoun
 // newest page is kept FIRST_PAGE_TTL_MS so the feed and every search that picks it share one read
 const COOKIE_READ_HOUR_BUDGET = 30;
 const FIRST_PAGE_TTL_MS = 30 * 60_000;
+const NETWORK_RETRY_MS = 3_000;
 
 export function hasInstagram(): boolean {
   return Boolean(config.instagramSessionId && config.instagramCsrfToken);
@@ -405,7 +406,12 @@ async function accountPage(username: string, after: string | null, use: "feed" |
   const now = Date.now();
   const hit = after ? undefined : firstPages.get(username);
   if (hit && now - hit.at < FIRST_PAGE_TTL_MS) return hit.page;
-  const page = await readAccount(username, after, use, now);
+  // a server just woken from sleep can fail its first connection ("fetch failed"): one quick retry, not a 10-minute wait
+  const page = await readAccount(username, after, use, now).catch(async (err: unknown) => {
+    if ((err as Error).message !== "fetch failed") throw err;
+    await new Promise((r) => setTimeout(r, NETWORK_RETRY_MS));
+    return readAccount(username, after, use, Date.now());
+  });
   if (!after) {
     firstPages.delete(username);
     firstPages.set(username, { at: now, page });

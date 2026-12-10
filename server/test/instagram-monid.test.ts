@@ -123,6 +123,16 @@ describe("monid free limits", () => {
     expect(asked.some((u) => u.includes("instagram.com"))).toBe(true);
   });
 
+  it("retries once after a network failure instead of leaving the feed empty", async () => {
+    let calls = 0;
+    vi.stubGlobal("fetch", vi.fn(async () => {
+      calls += 1;
+      if (calls <= 2) throw new TypeError("fetch failed"); // monid, then the account: the network is not up yet
+      return new Response(JSON.stringify({ output: { reels: [reel("x1", "nasa")], nextCursor: null } }));
+    }));
+    expect((await fetchInstagram(null)).items).toHaveLength(1); // real time: the 3 s retry wait plus the account's request spacing
+  }, 20_000);
+
   it("serves an account's newest page from memory for 30 minutes, to the feed and to searches", async () => {
     const asked = stubMonid();
     await fetchInstagram(null);
