@@ -47,7 +47,7 @@ const limited = limiter(MAX_CONCURRENT); // the archives are shared, volunteer-r
 
 const RETRY_DELAY_MS = 1_500;
 
-async function arcticGet<T>(path: string, params: Record<string, string>, retry = true): Promise<T[]> {
+export async function arcticGet<T>(path: string, params: Record<string, string>, retry = true): Promise<T[]> {
   const url = `${ARCTIC}/${path}?${new URLSearchParams(params)}`;
   try {
     const data = await limited(() => fetchJson<ArcticResponse<T>>(url));

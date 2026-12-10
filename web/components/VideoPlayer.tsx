@@ -1,7 +1,7 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- thumbnails come from many external hosts */
-import { useRef, useState, type ImgHTMLAttributes, type PointerEvent } from "react";
+import { useRef, useState, type ImgHTMLAttributes, type MouseEvent, type PointerEvent } from "react";
 
 import { isYoutubeId, safeUrl } from "@/lib/format";
 import type { Video } from "@/lib/types";
@@ -14,6 +14,8 @@ interface VideoPlayerProps {
   thumbnail: string | null;
   title: string;
   onPlayingChange: (playing: boolean) => void;
+  /** A click opens the story page, which plays the video, instead of playing it in the card. */
+  onOpen?: (e: MouseEvent) => void;
 }
 
 export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10";
@@ -40,7 +42,7 @@ export function Thumb({ src, onFail, ...props }: Omit<ImgHTMLAttributes<HTMLImag
   return <img alt="" {...props} src={sharpThumb(src)} onError={(e) => retry(e.currentTarget)} onLoad={(e) => e.currentTarget.naturalWidth <= 120 && retry(e.currentTarget)} />;
 }
 
-export function VideoPlayer({ video, thumbnail, title, onPlayingChange }: VideoPlayerProps) {
+export function VideoPlayer({ video, thumbnail, title, onPlayingChange, onOpen }: VideoPlayerProps) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
@@ -115,8 +117,13 @@ export function VideoPlayer({ video, thumbnail, title, onPlayingChange }: VideoP
             onPlayingChange(false);
           })
         }
-        onClick={() => {
+        onClick={(e) => {
           stopPreview(() => setPreview(false));
+          if (onOpen) {
+            onPlayingChange(false);
+            onOpen(e);
+            return;
+          }
           setOpen(true);
           onPlayingChange(true);
         }}

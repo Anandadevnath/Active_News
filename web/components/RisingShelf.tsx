@@ -4,6 +4,7 @@
 import { useState } from "react";
 
 import { safeUrl, timeAgo } from "@/lib/format";
+import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
 import { TrendingIcon } from "./icons";
@@ -13,13 +14,12 @@ import { ScrollRow } from "./ScrollRow";
 
 function ShelfCard({ item, now }: { item: NewsItem; now: number | null }) {
   const [imageFailed, setImageFailed] = useState(false);
-  const href = safeUrl(item.url);
   const thumb = imageFailed ? undefined : safeUrl(item.thumbnail);
   const meta = metricsText(item) || timeAgo(item.publishedAt, now);
 
   return (
     <li className="w-44 shrink-0 snap-start sm:w-52">
-      <a href={href} target="_blank" rel="noopener noreferrer" className={`group block rounded-xl ${FOCUS}`}>
+      <a href={storyHref(item)} onClick={(e) => openStory(item, e)} className={`group block rounded-xl ${FOCUS}`}>
         <span className="block aspect-3/4 overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10">
           {thumb ? (
             <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} className="size-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.03]" />

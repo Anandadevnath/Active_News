@@ -3,6 +3,7 @@
 import { memo, useState } from "react";
 
 import { compact, safeUrl, timeAgo } from "@/lib/format";
+import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
 import { ChatIcon, ExternalIcon, TrendingIcon } from "./icons";
@@ -47,12 +48,12 @@ export function PlatformAvatar({ item, className }: { item: NewsItem; className:
 
 function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardProps) {
   const href = safeUrl(item.url);
-  const discuss = safeUrl(item.discussionUrl);
   const age = timeAgo(item.publishedAt, now);
   const [imageFailed, setImageFailed] = useState(false); // hotlink-protected images: fall back to the text view
   const thumb = imageFailed ? undefined : safeUrl(item.thumbnail);
   const metrics = metricsText(item);
   const host = hostOf(item, href);
+  const story = storyHref(item);
 
   return (
     <article
@@ -61,13 +62,13 @@ function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardPr
       className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow] duration-300 ease-out has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06] ${fresh ? "outline-2 outline-offset-4 outline-live" : ""}`} data-platform={item.platform} data-id={item.id}>
       {/* Show only what the platform gives: video, else image, else the post's own text in the same 16:9 slot. */}
       {item.video ? (
-        <VideoPlayer video={item.video} thumbnail={item.thumbnail} title={item.title} onPlayingChange={(playing) => onPlayingChange(item.id, playing)} />
+        <VideoPlayer video={item.video} thumbnail={item.thumbnail} title={item.title} onPlayingChange={(playing) => onPlayingChange(item.id, playing)} onOpen={(e) => openStory(item, e)} />
       ) : thumb ? (
-        <a href={href} target="_blank" rel="noopener noreferrer" tabIndex={-1} aria-hidden="true" className="group block">
+        <a href={story} onClick={(e) => openStory(item, e)} tabIndex={-1} aria-hidden="true" className="group block">
           <Thumb className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} loading="lazy" referrerPolicy="no-referrer" onFail={() => setImageFailed(true)} />
         </a>
       ) : (
-        <div className={`${MEDIA} p-4`}>
+        <a href={story} onClick={(e) => openStory(item, e)} tabIndex={-1} aria-hidden="true" className={`${MEDIA} p-4 transition-colors hover:bg-white/[0.07]`}>
           {/* a text-only post (it links to itself) shows its own text rather than its host */}
           {item.description || item.url === item.discussionUrl ? (
             <p className="h-full text-[15px] leading-relaxed text-zinc-300 mask-b-from-60% [overflow-wrap:anywhere]">{item.description || item.title}</p>
@@ -82,14 +83,14 @@ function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardPr
               )}
             </p>
           )}
-        </div>
+        </a>
       )}
 
       <div className="flex gap-3">
         <PlatformAvatar item={item} className="mt-0.5 size-10" />
         <div className="min-w-0 flex-1">
           <h3 className="line-clamp-2 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
-            <a href={href} target="_blank" rel="noopener noreferrer" className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
+            <a href={story} onClick={(e) => openStory(item, e)} className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
               {item.title}
             </a>
           </h3>
@@ -118,13 +119,12 @@ function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardPr
             </span>
           </p>
         </div>
-        {discuss && (
+        {item.platform !== "news" && ( // news sites have no comments
           <a
-            href={discuss}
-            target="_blank"
-            rel="noopener noreferrer"
+            href={`${story}#comments`}
+            onClick={(e) => openStory(item, e, "#comments")}
             aria-label={`Discussion: ${item.title}`}
-            title="Open the discussion"
+            title="Read the discussion"
             className={`-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-white/10 hover:text-white ${FOCUS}`}
           >
             <ChatIcon className="size-5" />

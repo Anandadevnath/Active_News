@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent, type Keyboard
 
 import { suggestNews } from "@/lib/api";
 import { timeAgo } from "@/lib/format";
+import { useOpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Platform, type Sort, type Suggestion } from "@/lib/types";
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
 import { useNow } from "@/lib/useNow";
@@ -13,6 +14,7 @@ import { ArrowUpIcon, CloseIcon, LogoMark, MenuIcon, SearchIcon } from "./icons"
 import { FOCUS } from "./platformStyle";
 import { ScrollRow } from "./ScrollRow";
 import { Sidebar } from "./Sidebar";
+import { StoryView } from "./StoryView";
 
 const AUTO_REFRESH_SCROLL_PX = 300; // new stories slide in by themselves only when you are near the top
 const WIDE_GUIDE = "(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
@@ -57,6 +59,7 @@ export function Feed() {
   const [newCount, setNewCount] = useState(0);
   const [guideCollapsed, setGuideCollapsed] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
+  const story = useOpenStory();
   const playingIds = useRef(new Set<string>());
   const queryRef = useRef(query);
   const sugTimer = useRef<number | null>(null);
@@ -369,6 +372,8 @@ export function Feed() {
           />
         </main>
       </div>
+
+      {story && <StoryView key={story.url} open={story} />}
     </>
   );
 }

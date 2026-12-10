@@ -85,7 +85,7 @@ interface YtSearch {
 }
 
 let client: Promise<Innertube> | null = null;
-function innertube(): Promise<Innertube> {
+export function innertube(): Promise<Innertube> {
   client ??= Innertube.create({ lang: LANGUAGE, location: REGION, retrieve_player: false }).catch((err) => {
     client = null; // retry on the next call
     throw err;
