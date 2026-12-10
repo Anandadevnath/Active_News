@@ -5,6 +5,7 @@ import { fetchHackerNews, searchHackerNews, watchHackerNews } from "./hackernews
 import { fetchInstagram, hasInstagram, searchInstagram } from "./instagram.js";
 import { fetchLemmy, searchLemmy } from "./lemmy.js";
 import { fetchMastodon, searchMastodon } from "./mastodon.js";
+import { hasMonid } from "./monid.js";
 import { fetchNews, searchNews } from "./news.js";
 import { fetchReddit, searchReddit } from "./reddit.js";
 import { fetchX, hasX, searchX } from "./x.js";
@@ -43,6 +44,6 @@ export const SOURCES: Record<Platform, SourceDef> = {
 
 /** The sources this server can actually read: Instagram and X need session cookies, so each is left out until set. */
 export function enabledSources(): Partial<Record<Platform, SourceDef>> {
-  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram(), x: hasX() };
+  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram() || hasMonid(), x: hasX() };
   return Object.fromEntries(Object.entries(SOURCES).filter(([p]) => limits[p as Platform] !== false)) as Partial<Record<Platform, SourceDef>>;
 }

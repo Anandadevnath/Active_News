@@ -34,6 +34,8 @@ function SkeletonCard() {
   );
 }
 const MAX_EMPTY_PAGES = 5; // stop auto-skipping after this many pages of already-seen stories
+// an empty screen keeps skipping seen stories much longer, so it never sits on loading cards; past this it says so
+const MAX_FIRST_SCREEN_PAGES = 60;
 const SEEN_FLUSH_MS = 3000;
 const SEEN_VISIBLE_RATIO = 0.6;
 
@@ -73,6 +75,7 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
   const cardObserver = useRef<IntersectionObserver | null>(null);
   const gridObserver = useRef<ResizeObserver | null>(null);
   const shelfDecided = useRef(false);
+  const shownAny = useRef(false); // a story is on screen: later loads give up on seen pages sooner
   const isSearch = query.length > 0;
 
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
@@ -93,7 +96,12 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
     hidden.current ??= includeSeen || isSearch ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
     try {
-      for (let attempt = 0; attempt < MAX_EMPTY_PAGES; attempt += 1) {
+      const limit = shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
+      for (let attempt = 0; ; attempt += 1) {
+        if (attempt === limit) {
+          if (!shownAny.current) setHasMore(false); // all seen: show "caught up" with its "Show them" button
+          break;
+        }
         const page = !isSearch
           ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort)
           : cursor.current === 0
@@ -106,6 +114,7 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
         const visible = unique.filter((i) => !hidden.current!.has(i.id));
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
+        if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0) {
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
           const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail));

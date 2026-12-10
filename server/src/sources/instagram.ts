@@ -4,6 +4,8 @@ import type { Page, RawItem } from "../types.js";
 import { config } from "../config.js";
 import { QueryPager } from "./pager.js";
 import { spaced } from "./spaced.js";
+import { hasMonid, monidHasRoom, monidInstagramReels } from "./monid.js";
+import { filterByQuery } from "../feed.js";
 
 /**
  * Instagram, through the private web API a logged-in browser uses and nothing anonymous offers: every route below
@@ -29,7 +31,16 @@ const PROFILE_POSTS_DOC = "29059488230420563"; // PolarisProfilePostsTabContentQ
 const MOBILE_UA = "Instagram 361.0.0.35.82 (iPad13,8; iOS 18_0; en_US; en-US; scale=2.00; 2048x2732; 674117118) AppleWebKit/420+";
 const MOBILE_APP_ID = "124024574287414"; // Instagram app id: the top-search endpoint accepts a session only with a mobile agent
 const SEARCH_USERS = 2; // accounts a query resolves to; their posts are the live search result
-const TOPSEARCH_TTL_MS = 10 * 60_000;
+// The account is only asked which accounts belong to a topic: the answer changes slowly, so it is kept a day,
+// at most TOPSEARCH_HOUR_BUDGET new topics an hour are asked, and a lock (checkpoint, challenge, 429) pauses it
+const TOPSEARCH_TTL_MS = 24 * 60 * 60_000;
+const TOPSEARCH_HOUR_BUDGET = 20;
+const LOCK_PAUSE_MS = 6 * 60 * 60_000;
+const MONID_CURSOR = "m:"; // an account page read through monid, not the account
+// Reading an account's posts goes to whichever of monid and the account has room this hour; each account's
+// newest page is kept FIRST_PAGE_TTL_MS so the feed and every search that picks it share one read
+const COOKIE_READ_HOUR_BUDGET = 30;
+const FIRST_PAGE_TTL_MS = 30 * 60_000;
 
 export function hasInstagram(): boolean {
   return Boolean(config.instagramSessionId && config.instagramCsrfToken);
@@ -383,6 +394,53 @@ async function profilePage(username: string, after: string | null): Promise<{ it
 }
 
 /**
+ * One page of an account's posts: through monid when it is set up, so the Instagram account is not used (and
+ * not locked) for reading; otherwise through the account.
+ */
+type AccountPage = { items: RawItem[]; next: string | null };
+const firstPages = new Map<string, { at: number; page: AccountPage }>();
+const cookieReads: number[] = [];
+
+async function accountPage(username: string, after: string | null, use: "feed" | "search"): Promise<AccountPage> {
+  const now = Date.now();
+  const hit = after ? undefined : firstPages.get(username);
+  if (hit && now - hit.at < FIRST_PAGE_TTL_MS) return hit.page;
+  const page = await readAccount(username, after, use, now);
+  if (!after) {
+    firstPages.delete(username);
+    firstPages.set(username, { at: now, page });
+    if (firstPages.size > 300) firstPages.delete(firstPages.keys().next().value!);
+  }
+  return page;
+}
+
+/** monid while it has room; the account when monid is full or fails, within its own hourly budget and rests. */
+async function readAccount(username: string, after: string | null, use: "feed" | "search", now: number): Promise<AccountPage> {
+  const viaMonid = after ? after.startsWith(MONID_CURSOR) : monidHasRoom(use, now);
+  let monidError: unknown = null;
+  if (viaMonid) {
+    try {
+      const page = await monidInstagramReels(username, after?.slice(MONID_CURSOR.length) || null, use);
+      return { items: page.items, next: page.next ? MONID_CURSOR + page.next : null };
+    } catch (err) {
+      if (after) throw err; // monid's cursor means nothing to the account
+      monidError = err;
+    }
+  }
+  if (!hasInstagram()) throw monidError ?? new Error("Instagram needs MONID_API_KEY or INSTAGRAM_SESSION_ID cookies in server/.env");
+  if (now < lockedUntil) throw new Error(`Instagram: monid is full and the account rests until ${new Date(lockedUntil).toISOString().slice(11, 16)} UTC; showing saved posts`);
+  while (cookieReads.length > 0 && now - cookieReads[0]! > 60 * 60_000) cookieReads.shift();
+  if (cookieReads.length >= COOKIE_READ_HOUR_BUDGET) throw new Error("Instagram: monid and the account both used this hour's safe share; showing saved posts");
+  cookieReads.push(now);
+  try {
+    return await profilePage(username, after);
+  } catch (err) {
+    if (LOCKED.test((err as Error).message)) lockedUntil = now + LOCK_PAUSE_MS;
+    throw err;
+  }
+}
+
+/**
  * Live first page: the newest posts of the next account in INSTAGRAM_ACCOUNTS (one account per refresh, so a
  * long list is read evenly instead of all at once). `cursor` continues an account's older posts.
  */
@@ -391,7 +449,7 @@ export async function fetchInstagram(cursor: string | null = null): Promise<Page
   if (accounts.length === 0) throw new Error("Instagram needs INSTAGRAM_ACCOUNTS in server/.env, e.g. INSTAGRAM_ACCOUNTS=nasa,natgeo");
   const target = (cursor && decodeCursor(cursor)) || { username: accounts[feedTurn % accounts.length]!, after: null };
   if (!cursor) feedTurn += 1;
-  const { items, next } = await profilePage(target.username, target.after);
+  const { items, next } = await accountPage(target.username, target.after, "feed");
   if (items.length === 0 && !target.after) throw new Error(`Instagram returned no posts for @${target.username} (private account, or the session is not following it)`);
   if (next) exhaustedAccounts.delete(target.username);
   else exhaustedAccounts.add(target.username);
@@ -403,12 +461,13 @@ export async function fetchInstagram(cursor: string | null = null): Promise<Page
 // ---- search ----
 
 interface IgTopSearch {
-  list?: { user?: { username?: string }; hashtag?: { name?: string } }[];
+  list?: { user?: { username?: string; is_verified?: boolean }; hashtag?: { name?: string } }[];
   message?: string;
   status?: string;
 }
 
 const searchUsersCache = new Map<string, { at: number; users: string[] }>();
+const verifiedUsers = new Set<string>(); // official accounts: every post counts; others only posts naming the topic
 
 /**
  * Node's fetch always adds Sec-Fetch-Mode, which the mobile endpoint answers with "SecFetch Policy violation";
@@ -460,14 +519,44 @@ async function topsearchUsers(query: string): Promise<string[]> {
   };
   const data = await igQueue(() => httpsJson<IgTopSearch>(`https://i.instagram.com/api/v1/fbsearch/topsearch_flat/?${params}`, headers));
   if (data.status === "fail") throw new Error(`Instagram search: ${data.message ?? "request failed"}`);
-  return [...new Set((data.list ?? []).map((entry) => entry.user?.username).filter((u): u is string => Boolean(u)))];
+  // verified accounts first: a short name ("ado") otherwise brings up personal accounts before the artist's
+  const users = (data.list ?? []).map((entry) => entry.user).filter((u): u is { username: string; is_verified?: boolean } => Boolean(u?.username));
+  for (const u of users) if (u.is_verified) verifiedUsers.add(u.username);
+  return [...new Set([...users.filter((u) => u.is_verified), ...users.filter((u) => !u.is_verified)].map((u) => u.username))];
+}
+
+let lockedUntil = 0;
+const topsearchTimes: number[] = [];
+const LOCKED = /checkpoint|challenge|login expired|session rejected|rate limit/;
+
+export function resetInstagramSearchGuard(): void {
+  lockedUntil = 0;
+  topsearchTimes.splice(0);
+  searchUsersCache.clear();
+  firstPages.clear();
+  cookieReads.splice(0);
+}
+
+/** Asks the account, unless it is paused after a lock or has asked enough this hour. */
+async function guardedTopsearch(query: string, now = Date.now()): Promise<string[]> {
+  if (!hasInstagram()) throw new Error("Instagram search needs INSTAGRAM_SESSION_ID cookies to find a topic's accounts");
+  if (now < lockedUntil) throw new Error(`Instagram search paused until ${new Date(lockedUntil).toISOString().slice(11, 16)} UTC: the account was locked, so it rests`);
+  while (topsearchTimes.length > 0 && now - topsearchTimes[0]! > 60 * 60_000) topsearchTimes.shift();
+  if (topsearchTimes.length >= TOPSEARCH_HOUR_BUDGET) throw new Error("Instagram search: enough new topics this hour, to keep the account safe");
+  topsearchTimes.push(now);
+  try {
+    return await topsearchUsers(query);
+  } catch (err) {
+    if (LOCKED.test((err as Error).message)) lockedUntil = now + LOCK_PAUSE_MS;
+    throw err;
+  }
 }
 
 async function searchUsers(query: string): Promise<string[]> {
   const key = query.toLowerCase();
   const hit = searchUsersCache.get(key);
   if (hit && Date.now() - hit.at < TOPSEARCH_TTL_MS) return hit.users;
-  const users = await topsearchUsers(query);
+  const users = await guardedTopsearch(query);
   searchUsersCache.delete(key);
   searchUsersCache.set(key, { at: Date.now(), users });
   if (searchUsersCache.size > 200) searchUsersCache.delete(searchUsersCache.keys().next().value!);
@@ -493,13 +582,33 @@ function pagerFor(username: string): QueryPager<string> {
  */
 export async function searchInstagram(query: string, page: number): Promise<RawItem[]> {
   // a failure is reported next to the results, which the collected pool still fills; an empty list would hide it
-  const users = await searchUsers(query);
+  let users: string[];
+  let unasked: unknown = null;
+  try {
+    users = await searchUsers(query);
+  } catch (err) {
+    // no account to ask: a topic that is itself an account name (nasa, f1) still reads through monid
+    const guess = query.toLowerCase().replace(/[^a-z0-9._]/g, "");
+    if (!hasMonid() || !guess) throw err;
+    users = [guess];
+    unasked = err;
+  }
   const settled = await Promise.allSettled(
     users.slice(0, SEARCH_USERS).map((username) =>
-      pagerFor(username).page(`${query.toLowerCase()}\u0000${username}`, page, async (after) => profilePage(username, after ?? null)),
+      pagerFor(username).page(`${query.toLowerCase()}\u0000${username}`, page, async (after) => accountPage(username, after ?? null, "search")),
     ),
   );
   const found = new Map<string, RawItem>();
-  for (const result of settled) if (result.status === "fulfilled") for (const item of result.value) found.set(item.url, item);
+  const picked = users.slice(0, SEARCH_USERS);
+  settled.forEach((result, n) => {
+    if (result.status !== "fulfilled") return;
+    // a fan or news page posts about many things: keep its posts on the topic; the topic's own account keeps all
+    const own = unasked !== null || verifiedUsers.has(picked[n]!);
+    for (const item of own ? result.value : filterByQuery(result.value, (i) => `${i.title} ${i.description}`, query)) found.set(item.url, item);
+  });
+  if (found.size === 0 && unasked && page === 0) throw unasked;
+  // every account failed (monid's limit, a timeout): say why instead of showing "no posts"
+  const failed = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+  if (found.size === 0 && failed && settled.every((r) => r.status === "rejected")) throw failed.reason;
   return [...found.values()];
 }

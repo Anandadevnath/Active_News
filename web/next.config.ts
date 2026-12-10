@@ -22,6 +22,7 @@ const csp = [
 const nextConfig: NextConfig = {
   cacheComponents: true,
   partialPrefetching: true,
+  devIndicators: false, // hide the "N" developer menu in `npm run dev`
   async headers() {
     return [
       {

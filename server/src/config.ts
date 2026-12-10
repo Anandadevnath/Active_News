@@ -33,7 +33,13 @@ export const config = {
   redditClientId: process.env.REDDIT_CLIENT_ID ?? "",
   redditClientSecret: process.env.REDDIT_CLIENT_SECRET ?? "",
   /** Optional: a monid.ai key, the last backup for Reddit search when both archives are down (free: 50 calls/hour). */
-  monidApiKey: process.env.MONID_API_KEY ?? "",
+  // MONID_API_KEY, then MONID_API_KEY_01, _02, ... in number order; each may also hold comma-separated keys
+  monidApiKey: Object.keys(process.env)
+    .filter((name) => /^MONID_API_KEY(_\d+)?$/.test(name))
+    .sort((a, b) => Number(a.split("_")[3] ?? -1) - Number(b.split("_")[3] ?? -1))
+    .map((name) => process.env[name] ?? "")
+    .filter(Boolean)
+    .join(","),
   /** Optional: cookies from a logged-in instagram.com browser session (read-only). */
   instagramSessionId: process.env.INSTAGRAM_SESSION_ID ?? "",
   instagramCsrfToken: process.env.INSTAGRAM_CSRF_TOKEN ?? "",
