@@ -142,6 +142,16 @@ export function filterByQuery<T>(items: readonly T[], text: (item: T) => string,
   return [];
 }
 
+/** Like filterByQuery, but keeps the looser matches too, after the closer ones, down to two keywords. */
+export function rankByQuery<T>(items: readonly T[], text: (item: T) => string, query: string): T[] {
+  const kws = keywords(query);
+  if (kws.length <= 2) return filterByQuery(items, text, query);
+  const order = dropOrder(kws);
+  const kept = new Set<T>();
+  for (let n = order.length; n >= 2; n -= 1) for (const i of items) if (hasWordStarts(text(i), order.slice(0, n))) kept.add(i);
+  return [...kept];
+}
+
 /** Merge lists keeping the first occurrence of each id. */
 export function dedupe(items: readonly NewsItem[]): NewsItem[] {
   const seen = new Set<string>();

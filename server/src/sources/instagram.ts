@@ -409,7 +409,7 @@ async function accountPage(username: string, after: string | null, use: "feed" |
   // a server just woken from sleep can fail its first connection ("fetch failed"): one quick retry, not a 10-minute wait
   const page = await readAccount(username, after, use, now).catch(async (err: unknown) => {
     if ((err as Error).message !== "fetch failed") throw err;
-    await new Promise((r) => setTimeout(r, NETWORK_RETRY_MS));
+    await new Promise<void>((done) => setTimeout(() => done(), NETWORK_RETRY_MS));
     return readAccount(username, after, use, Date.now());
   });
   if (!after) {
