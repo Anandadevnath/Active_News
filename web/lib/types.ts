@@ -2,6 +2,24 @@
 
 export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "news"] as const;
 export type Platform = (typeof PLATFORMS)[number];
+/** One comment or reply, with its replies nested. */
+export interface Comment {
+  author: string;
+  text: string;
+  publishedAt: string | null;
+  score?: number;
+  replies: Comment[];
+}
+
+/** Everything the story page shows beyond the card: each part null or empty when the platform does not give it. */
+export interface Story {
+  item: NewsItem | null; // null when the story is no longer in the pool (the page keeps the card it came from)
+  text: string | null; // the post's full text; cards carry only its start
+  article: string[] | null; // paragraphs of the linked article ("## " headings, "• " list items)
+  comments: Comment[];
+  commentsError: string | null;
+}
+
 export type Filter = Platform | "all";
 
 /** hot: heat, shuffled per visit; latest: newest first. Keep in sync with server/src/types.ts. */

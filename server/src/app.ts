@@ -2,8 +2,9 @@ import cors from "cors";
 import express, { type Express, type Request, type RequestHandler } from "express";
 
 import type { Searcher } from "./search.js";
+import { loadStory } from "./story.js";
 import type { NewsStore } from "./store.js";
-import { PLATFORMS, type Filter, type Platform, type Sort, type SourceStatus } from "./types.js";
+import { PLATFORMS, type Filter, type NewsItem, type Platform, type Sort, type SourceStatus } from "./types.js";
 
 const HEARTBEAT_MS = 25_000;
 const MAX_OFFSET = 1_000_000;
@@ -13,6 +14,8 @@ const MAX_SEARCH_PAGE = 10_000;
 const MAX_SEED = 2_147_483_647;
 const SEARCH_RATE = { windowMs: 60_000, max: 30 };
 const SUGGEST_RATE = { windowMs: 60_000, max: 120 }; // suggestions never touch the platforms, only the in-memory pool
+const STORY_RATE = { windowMs: 60_000, max: 40 }; // each story page reads the platform and maybe the article
+const MAX_URL = 2_000;
 
 class BadRequest extends Error {}
 
@@ -33,6 +36,12 @@ function parseInt(value: unknown, name: string, fallback: number, max: number, m
   const n = Number(value);
   if (!Number.isInteger(n) || n < min || n > max) throw new BadRequest(`${name} must be an integer from ${min} to ${max}`);
   return n;
+}
+
+function parseUrl(value: unknown, name: string): string {
+  const raw = typeof value === "string" ? value : "";
+  if (!raw || raw.length > MAX_URL || !/^https?:\/\//.test(raw) || !URL.canParse(raw)) throw new BadRequest(`${name} must be an http(s) link`);
+  return raw;
 }
 
 function parseQuery(value: unknown): string {
@@ -126,6 +135,35 @@ export function createApp(store: NewsStore, searcher: Searcher, webOrigin: strin
         req.query.fast === "1", // answer within ~1.5s with what has arrived; the client asks again for the full page
       ),
     ),
+  );
+
+  app.get(
+    "/api/story",
+    rateLimit(STORY_RATE),
+    wrap(async (req) => {
+      const filter = parseFilter(req.query.platform);
+      if (filter === "all") throw new BadRequest("platform must name one platform");
+      const url = parseUrl(req.query.url, "url");
+      const pooled = store.find(filter, url);
+      // a search result is not in the pool: the page sends the links it has, and every fetch checks its own host
+      const item: NewsItem = pooled ?? {
+        platform: filter,
+        url,
+        discussionUrl: req.query.discussion === undefined ? null : parseUrl(req.query.discussion, "discussion"),
+        id: `${filter}:${url}`,
+        title: "",
+        author: "",
+        description: "",
+        publishedAt: null,
+        video: null,
+        thumbnail: null,
+        metrics: {},
+        rank: 0,
+        heat: 0,
+        rising: false,
+      };
+      return { ...(await loadStory(item)), item: pooled ?? null };
+    }),
   );
 
   app.get(

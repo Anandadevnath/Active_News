@@ -132,6 +132,7 @@ Set these as environment variables, or put them in `server/.env` (copy [`server/
 | `WEB_ORIGIN` | `http://localhost:3000` | Allowed CORS origin |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | API address used by the site |
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | unset | A Reddit "script" app for the official API (live `hot` list) |
+| `MONID_API_KEY` | unset | A [monid.ai](https://monid.ai/free-reddit-api) key: Reddit search's last backup when both archives are down (free: 50 calls/hour) |
 | `INSTAGRAM_SESSION_ID`, `INSTAGRAM_CSRF_TOKEN`, `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session (read-only); without them the Instagram source stays off |
 | `INSTAGRAM_USER_AGENT` | `Chrome` on Linux | The exact `navigator.userAgent` of the browser that session was created in; Instagram may reject requests from another one |
 | `INSTAGRAM_ACCOUNTS` | unset | Comma-separated accounts whose posts fill the Instagram feed, e.g. `nasa,natgeo` (up to 6) |

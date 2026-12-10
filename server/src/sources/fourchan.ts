@@ -80,7 +80,7 @@ const WAROSU_CONCURRENCY = 3; // warosu sits behind Cloudflare; a few at a time 
 
 // every 4chan API request goes through one queue, spaced API_GAP_MS apart (feed and search share it)
 const chanQueue = spaced(API_GAP_MS);
-const chanGet = <T>(url: string): Promise<T> => chanQueue(() => fetchJson<T>(url));
+export const chanGet = <T>(url: string): Promise<T> => chanQueue(() => fetchJson<T>(url));
 
 let boardList: { at: number; boards: string[] } | null = null;
 async function workSafeBoards(now = Date.now()): Promise<string[]> {

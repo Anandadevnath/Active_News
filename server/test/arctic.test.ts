@@ -181,8 +181,30 @@ describe("Reddit archive search failures", () => {
     fetchJson.mockImplementation(async (url: string) => {
       if (url.includes("subreddits/search")) return { data: [{ display_name: "spacex", subscribers: 2_000_000 }] };
       if (url.includes("pullpush")) return { data: [post("p1", 90, { title: "spacex launch", subreddit: "space" })] };
-      throw new Error("Timeout"); // r/spacex itself, twice with the retry
+      throw new Error("Timeout"); // r/spacex itself, three times with the retries
     });
     await expect(arcticSearchPage("spacex", undefined)).rejects.toThrow(/r\/spacex/);
+  });
+
+  it("reports an error, not \"no posts\", when it found nothing while PullPush was down", async () => {
+    fetchJson.mockImplementation(async (url: string) => {
+      if (url.includes("pullpush")) throw new Error("timed out");
+      return { data: [] }; // no subreddit named after the query
+    });
+    await expect(arcticSearchPage("james webb telescope", undefined)).rejects.toThrow(/PullPush: timed out/);
+  });
+
+  it("shows the subreddits that answered when one of several is busy, and asks the busy one again next page", async () => {
+    fetchJson.mockImplementation(async (url: string) => {
+      if (url.includes("subreddits/search")) {
+        return { data: [{ display_name: "formula1", subscribers: 6_000_000 }, { display_name: "Formula1posters", subscribers: 300_000 }] };
+      }
+      if (url.includes("pullpush")) return { data: [] };
+      if (new URL(url).searchParams.get("subreddit") === "Formula1posters") throw new Error("HTTP 422"); // busy, three times with the retries
+      return { data: [post("f1", 90, { title: "Verstappen wins" })] };
+    });
+    const page = await arcticSearchPage("formula 1", undefined);
+    expect(page.items.map((i) => i.title)).toEqual(["Verstappen wins"]);
+    expect(page.next?.subs).toEqual({ formula1: null, Formula1posters: 0 });
   });
 });

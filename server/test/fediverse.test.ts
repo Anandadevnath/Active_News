@@ -58,21 +58,32 @@ describe("Mastodon", () => {
     expect(parseMastoStatus(status("4", "<p>x</p>", { spoiler_text: "spoilers" }))).toBeNull();
   });
 
-  it("searches the query's hashtags, keeps posts with its words, and pages back by id", async () => {
-    fetchJson.mockResolvedValueOnce([status("10", "<p>One Piece chapter out</p>"), status("9", "<p>a piece of cake</p>")]);
-    fetchJson.mockResolvedValueOnce([]);
-    expect((await searchMastodon("one piece", 0)).map((i) => i.title)).toEqual(["One Piece chapter out"]);
+  it("searches the query's own hashtag alone first and keeps every post tagged with it, paging back by id", async () => {
+    fetchJson.mockResolvedValueOnce([status("10", "<p>One Piece chapter out</p>"), status("9", "<p>new episode tonight</p>")]);
+    expect((await searchMastodon("one piece", 0)).map((i) => i.title)).toEqual(["One Piece chapter out", "new episode tonight"]);
     const url = new URL(fetchJson.mock.calls[0]![0] as string);
     expect(url.pathname).toBe("/api/v1/timelines/tag/onepiece");
-    expect(url.searchParams.getAll("any[]")).toEqual(["one", "piece"]);
+    expect(url.searchParams.getAll("any[]")).toEqual([]); // #one and #piece would crowd out #onepiece
+    fetchJson.mockResolvedValueOnce([]);
     await searchMastodon("one piece", 1);
     expect(new URL(fetchJson.mock.calls[1]![0] as string).searchParams.get("max_id")).toBe("9");
   });
 
-  it("reads a title's own hashtag, small words kept (#wherewindsmeet, not #windsmeet)", async () => {
-    fetchJson.mockResolvedValueOnce([status("20", "<p>Where Winds Meet cosplay</p>")]);
+  it("needs the query's words in a post with many hashtags (news bots tag every platform)", async () => {
+    const tags = (n: number) => Array.from({ length: n }, (_, k) => ({ name: k === 0 ? "nintendoswitch2" : `tag${k}` }));
+    fetchJson.mockResolvedValueOnce([
+      status("40", "<p>Mario Kart update</p>", { tags: tags(2) }),
+      status("39", "<p>PS5 sale this week</p>", { tags: tags(12) }),
+      status("38", "<p>Nintendo Switch 2 stock is back</p>", { tags: tags(12) }),
+    ]);
+    expect((await searchMastodon("nintendo switch 2", 0)).map((i) => i.title)).toEqual(["Mario Kart update", "Nintendo Switch 2 stock is back"]);
+  });
+
+  it("falls back to the words' hashtags, keeping posts with its words, when its own hashtag is unused", async () => {
+    fetchJson.mockResolvedValueOnce([]); // #wherewindsmeet: nothing
+    fetchJson.mockResolvedValueOnce([status("20", "<p>Where Winds Meet cosplay</p>"), status("19", "<p>the winds tonight</p>")]);
     expect((await searchMastodon("where winds meet", 0)).map((i) => i.title)).toEqual(["Where Winds Meet cosplay"]);
-    const url = new URL(fetchJson.mock.calls[0]![0] as string);
+    const url = new URL(fetchJson.mock.calls[1]![0] as string);
     expect(url.pathname).toBe("/api/v1/timelines/tag/wherewindsmeet");
     expect(url.searchParams.getAll("any[]")).toEqual(["windsmeet", "winds", "meet"]);
   });

@@ -18,6 +18,8 @@ const TAG_TTL_MS = 60 * 60_000;
 const SEARCH_PAGES = 10; // the pager replays earlier pages when its cache expires, so deep pages get costly
 const ADULT_TAGS = new Set(["nsfw", "porn", "lewd", "nude", "nudes", "nudity", "hentai", "erotica", "onlyfans", "xxx", "nsfwart", "r18"]);
 const FALLBACK = "~"; // cursor prefix: paging the first-keyword timeline because the joined tag is unused
+const EXACT = "="; // cursor prefix: paging the query's own hashtag alone
+const FEW_TAGS = 5; // news bots tag every story with a dozen platforms (#NintendoSwitch2 on a PS5 game); a few tags mean it
 
 interface MastoMedia {
   type: string; // image | video | gifv | audio
@@ -72,6 +74,8 @@ export function parseMastoStatus(status: MastoStatus): RawItem | null {
   };
 }
 
+const onTopic = new WeakSet<RawItem>(); // tagged with the searched hashtag itself, whatever their words say
+
 const toItems = (statuses: MastoStatus[]) => statuses.map(parseMastoStatus).filter((i): i is RawItem => i !== null);
 
 const tagSlug = (w: string) => w.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
@@ -89,6 +93,21 @@ async function tagTimeline(tag: string, any: readonly string[], maxId?: string):
  * path tag (cursor then carries the FALLBACK prefix).
  */
 async function tagPage(words: readonly string[], maxId?: string, whole?: string): Promise<CursorPage<string>> {
+  // the query's own hashtag first, alone: adding any[] tags (#james, #webb) floods the page with posts that lack it
+  if (whole && (!maxId || maxId.startsWith(EXACT))) {
+    const statuses = await tagTimeline(whole, [], maxId?.slice(EXACT.length));
+    if (statuses.length > 0 || maxId) {
+      const items: RawItem[] = [];
+      for (const s of statuses) {
+        const item = parseMastoStatus(s);
+        if (!item) continue;
+        items.push(item);
+        if ((s.tags?.length ?? 0) <= FEW_TAGS) onTopic.add(item);
+      }
+      const last = statuses.at(-1)?.id;
+      return { items, next: last ? EXACT + last : null };
+    }
+  }
   const joined = tagSlug(words.join(""));
   const tag = whole || joined;
   if (!tag) return { items: [], next: null };
@@ -126,7 +145,8 @@ const titleTag = (query: string) => (query.trim().split(/\s+/).length <= TITLE_M
 export async function searchMastodon(query: string, page: number, _sort: Sort = "hot"): Promise<RawItem[]> {
   if (page >= SEARCH_PAGES) return [];
   const items = await searchPager.page(query, page, (maxId) => tagPage(keywords(query), maxId, titleTag(query)));
-  return filterByQuery(items, (i) => `${i.title} ${i.description}`, query);
+  const worded = new Set(filterByQuery(items, (i) => `${i.title} ${i.description}`, query));
+  return items.filter((i) => onTopic.has(i) || worded.has(i));
 }
 
 const tagPager = new QueryPager<string>(undefined, TAG_TTL_MS);

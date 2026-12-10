@@ -1,4 +1,4 @@
-import type { FeedPage, Filter, SearchPage, Sort, SuggestPage } from "./types";
+import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -37,4 +37,9 @@ export function searchNews(query: string, filter: Filter, page: number, sort: So
 /** Titles from the already-collected stories that continue the typed words; instant, so it can follow every pause in typing. */
 export function suggestNews(query: string, filter: Filter, signal?: AbortSignal): Promise<SuggestPage> {
   return request<SuggestPage>("/api/suggest", { q: query, platform: filter }, signal);
+}
+
+/** A story's full text, linked article and discussion; `discussion` lets the server find a search result that is not in its pool. */
+export function getStory(platform: Platform, url: string, discussion: string | null, signal?: AbortSignal): Promise<Story> {
+  return request<Story>("/api/story", { platform, url, ...(discussion ? { discussion } : {}) }, signal);
 }

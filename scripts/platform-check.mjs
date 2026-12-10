@@ -3,7 +3,7 @@
 // --target stories with a title and link each (2), and search results are about the query (3); media= is the share
 // with a picture or video. Exits 1 if any check fails.
 //
-//   node scripts/platform-check.mjs [--api URL] [--platforms a,b] [--only search|feed] [--target 1000] [--json FILE]
+//   node scripts/platform-check.mjs [--api URL] [--platforms a,b] [--only search|feed] [--target 1000] [--json FILE] [--queries JSON]
 //
 // It talks only to the API (default http://127.0.0.1:4000), so start the server first. Searches are spaced
 // 2.2 s apart because /api/search allows 30 per minute per IP.
@@ -17,17 +17,19 @@ const { values: args } = parseArgs({
     only: { type: "string" },
     target: { type: "string", default: "1000" },
     json: { type: "string" },
+    queries: { type: "string" }, // '{"query": ["term", ...]}' in place of the built-in topics
   },
 });
 
 // query -> a result counts as relevant if its title, description, author or url contains one of these
-const QUERIES = {
+const DEFAULT_QUERIES = {
   "where winds meet": ["where winds meet", "wherewindsmeet", "wwm"],
   "gta 6": ["gta", "grand theft auto"],
   "elden ring": ["elden ring", "eldenring", "nightreign"],
   spacex: ["spacex", "starship", "falcon 9"],
   "taylor swift": ["taylor swift", "taylorswift", "swifties"],
 };
+const QUERIES = args.queries ? JSON.parse(args.queries) : DEFAULT_QUERIES;
 const MIN_RELEVANT = 0.8;
 const SEARCH_GAP_MS = 2200;
 const FEED_PAGE = 60;

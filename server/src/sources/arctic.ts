@@ -45,18 +45,19 @@ interface SubredditInfo {
 
 const limited = limiter(MAX_CONCURRENT); // the archives are shared, volunteer-run services
 
-const RETRY_DELAY_MS = 1_500;
+const RETRY_DELAY_MS = 1_000;
+const RETRIES = 2; // it answers 422 "Timeout. Maybe slow down a bit" in bursts; a third try usually gets through
 
-async function arcticGet<T>(path: string, params: Record<string, string>, retry = true): Promise<T[]> {
+export async function arcticGet<T>(path: string, params: Record<string, string>, retries = RETRIES): Promise<T[]> {
   const url = `${ARCTIC}/${path}?${new URLSearchParams(params)}`;
   try {
     const data = await limited(() => fetchJson<ArcticResponse<T>>(url));
     if (data.error) throw new Error(`Arctic Shift: ${data.error}`);
     return data.data ?? [];
   } catch (err) {
-    if (!retry) throw err;
-    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS)); // it answers 422 / "Timeout" when busy; one retry
-    return arcticGet<T>(path, params, false);
+    if (retries === 0) throw err;
+    await new Promise((r) => setTimeout(r, RETRY_DELAY_MS * (RETRIES + 1 - retries))); // 1s, then 2s
+    return arcticGet<T>(path, params, retries - 1);
   }
 }
 
@@ -188,17 +189,20 @@ async function pullpushTitle(query: string, before?: number): Promise<RedditPost
 async function readSubs(cursors: Record<string, number | null>, limit: number) {
   const names = Object.keys(cursors).filter((s) => cursors[s] !== null);
   const failed: string[] = [];
+  const failedSubs = new Set<string>();
   const perSub = await Promise.all(
     names.map((s) =>
       subredditPosts(s, limit, cursors[s] || undefined).catch((err: unknown) => {
         failed.push(`r/${s}: ${err instanceof Error ? err.message : String(err)}`);
+        failedSubs.add(s);
         return [] as RedditPostData[];
       }),
     ),
   );
   const next = { ...cursors };
   names.forEach((s, i) => {
-    next[s] = perSub[i]!.length === limit ? oldest(perSub[i]!) : null;
+    // a busy subreddit keeps its cursor, so the next page asks it again
+    next[s] = failedSubs.has(s) ? cursors[s]! : perSub[i]!.length === limit ? oldest(perSub[i]!) : null;
   });
   return { bySub: new Map(names.map((s, i) => [s, perSub[i]!])), next, fullOldest: perSub.filter((p) => p.length === limit).map(oldest), failed };
 }
@@ -225,8 +229,8 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const latest = sort === "latest";
   let state = cursor;
   let pp: RedditPostData[];
+  const failures: string[] = [];
   if (!state) {
-    const failures: string[] = [];
     const why = (name: string) => (err: unknown) => void failures.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
     const [named, first] = await Promise.all([
       topicSubreddits(query).catch((err): NamedSubreddits => (why("Arctic Shift")(err), { full: [], partial: [] })),
@@ -244,8 +248,9 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const ppUsed = !(latest && subsActive(state));
   if (!ppUsed) pp = [];
   const [wholeRead, partialRead] = await Promise.all([readSubs(state.subs, SEARCH_PER_SUB), readSubs(state.filtered, FILTERED_PER_SUB)]);
-  // the query's own subreddit did not answer: an error, so the thin page is not cached as if it had no posts
-  if (wholeRead.failed.length > 0) throw new Error(`Reddit search: Arctic Shift did not answer (${wholeRead.failed.join("; ")})`);
+  // none of the query's own subreddits answered: an error, so the thin page is not cached as if it had no posts;
+  // one busy subreddit among several only waits for the next page
+  if (wholeRead.failed.length > 0 && wholeRead.failed.length === wholeRead.bySub.size) throw new Error(`Reddit search: Arctic Shift did not answer (${wholeRead.failed.join("; ")})`);
   const floor = latest ? Math.max(-Infinity, ...wholeRead.fullOldest, ...partialRead.fullOldest) : -Infinity;
   const whole = cutAt(wholeRead, floor);
   const partial = cutAt(partialRead, floor);
@@ -254,6 +259,8 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const nextPullpush = !ppUsed ? state.pullpush : pp.length === PULLPUSH_PAGE ? oldest(pp) : null;
   // PullPush title search matches loose words ("one piece of advice"): keep real matches only
   const items = toItems([...whole.posts, ...filterByQuery(partial.posts, postText, query), ...filterByQuery(pp, (p) => p.title, query)]);
+  // nothing found while an archive was down: an error, not "no posts", so it is not cached and the backup runs
+  if (items.length === 0 && failures.length > 0) throw new Error(`Reddit search: nothing found, ${failures.join("; ")}`);
   const done = nextPullpush === null && [...Object.values(whole.next), ...Object.values(nextFiltered)].every((v) => v === null);
   return { items, next: done ? null : { subs: whole.next, filtered: nextFiltered, page: state.page + 1, pullpush: nextPullpush } };
 }

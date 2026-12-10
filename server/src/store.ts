@@ -66,6 +66,11 @@ export class NewsStore extends EventEmitter {
     return [...this.status.values()];
   }
 
+  /** One collected story by its link, scored; undefined when it is not (or no longer) in the pool. */
+  find(platform: Platform, url: string): NewsItem | undefined {
+    return this.scored.get(platform)?.find((i) => i.url === url);
+  }
+
   /**
    * Every collected story, scored. "all" takes one story from each platform per round (hottest
    * first within the round), so deep scrolling stays mixed instead of draining into the biggest pool.

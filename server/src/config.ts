@@ -32,6 +32,8 @@ export const config = {
   /** Optional: a Reddit "script" app (reddit.com/prefs/apps) for the official API. */
   redditClientId: process.env.REDDIT_CLIENT_ID ?? "",
   redditClientSecret: process.env.REDDIT_CLIENT_SECRET ?? "",
+  /** Optional: a monid.ai key, the last backup for Reddit search when both archives are down (free: 50 calls/hour). */
+  monidApiKey: process.env.MONID_API_KEY ?? "",
   /** Optional: cookies from a logged-in instagram.com browser session (read-only). */
   instagramSessionId: process.env.INSTAGRAM_SESSION_ID ?? "",
   instagramCsrfToken: process.env.INSTAGRAM_CSRF_TOKEN ?? "",
