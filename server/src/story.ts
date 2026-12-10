@@ -160,7 +160,7 @@ interface BskyThread {
 }
 
 async function bluesky(item: NewsItem): Promise<Discussion> {
-  const m = /\/profile\/([^/]+)\/post\/([\w]+)$/.exec(new URL(item.url).pathname);
+  const m = /\/profile\/([^/]+)\/post\/([\w]+)$/.exec(new URL(item.discussionUrl ?? item.url).pathname);
   if (!m) return { comments: [] };
   const uri = `at://${m[1]}/app.bsky.feed.post/${m[2]}`;
   const { thread } = await fetchJson<{ thread: BskyThread }>(`https://public.api.bsky.app/xrpc/app.bsky.feed.getPostThread?${new URLSearchParams({ uri, depth: "6" })}`);
@@ -184,7 +184,7 @@ interface MastoStatus {
 }
 
 async function mastodon(item: NewsItem): Promise<Discussion> {
-  const url = new URL(item.url);
+  const url = new URL(item.discussionUrl ?? item.url); // a post that shares a link has the link as its url
   const id = /\/(\d+)$/.exec(url.pathname)?.[1];
   if (!id) return { comments: [] };
   // the post lives on its own server: any of thousands, so it goes through the public-address check
