@@ -53,6 +53,34 @@ describe("monid Reddit search", () => {
     expect(JSON.parse(String((fetchMock.mock.calls[0] as unknown as [string, RequestInit])[1].body))).toMatchObject({ endpoint: "/free/reddit/search", input: { body: { query: "formula 1" } } });
   });
 
+  it("asks a question that finds few posts once more without its weakest word, over all time", async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) =>
+      JSON.parse(String(init.body)).input.body.query.includes("make")
+        ? new Response("", { status: 404 }) // monid needs every word: "make" matches nothing
+        : new Response(JSON.stringify({ output: { posts: [monidPost] } })),
+    );
+    vi.stubGlobal("fetch", fetchMock);
+    expect(await searchReddit("how to make anime website", 0)).toHaveLength(1);
+    expect(fetchMock.mock.calls.map((c) => JSON.parse(String(c[1].body)).input.body)).toEqual([
+      { query: "anime website make", limit: 10, postedWithin: "all-time" },
+      { query: "anime website", limit: 10, postedWithin: "all-time" },
+    ]);
+  });
+
+  it("asks monid when the archives keep the reader waiting, without waiting for them", async () => {
+    const { arcticSearchPage } = await import("../src/sources/arctic.js");
+    vi.mocked(arcticSearchPage).mockImplementationOnce(() => new Promise(() => {})); // PullPush hanging
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(JSON.stringify({ output: { posts: [monidPost] } }))));
+    vi.useFakeTimers({ toFake: ["setTimeout"] });
+    try {
+      const items = searchReddit("slow question here", 0);
+      await vi.advanceTimersByTimeAsync(5_000);
+      expect((await items).map((i) => i.title)).toEqual([monidPost.title]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("keeps the archives' error when monid finds nothing", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 404 })));
     await expect(searchReddit("zzzz", 0)).rejects.toThrow(/did not answer/);

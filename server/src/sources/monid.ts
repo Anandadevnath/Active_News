@@ -1,6 +1,7 @@
 import { config } from "../config.js";
 import type { RawItem } from "../types.js";
 import { clip } from "../media.js";
+import { dropOrder, keywords } from "../feed.js";
 import type { RedditPostData } from "./reddit.js";
 
 const RUN_URL = "https://api.monid.ai/v1/run";
@@ -103,9 +104,22 @@ interface MonidPost {
 }
 
 /** Up to 10 Reddit posts with every word of the query, from monid's free tier. */
+const FEW_POSTS = 5;
+
+/**
+ * monid matches posts with every word: a question ("how to make anime website") that finds few posts also asks
+ * without its weakest word, and the closer matches come first.
+ */
 export async function monidRedditSearch(query: string, latest: boolean): Promise<RedditPostData[]> {
-  const out = await run<{ posts?: MonidPost[] }>("/free/reddit/search", { query, limit: 10, postedWithin: latest ? "this-week" : "this-month" }, "search");
-  return (out?.posts ?? []).map(toRedditPost);
+  const words = dropOrder(keywords(query));
+  const tries = words.length > 2 ? [words, words.slice(0, -1)] : [words.length > 0 ? words : [query]];
+  const posts = new Map<string, MonidPost>();
+  for (const w of tries) {
+    if (posts.size >= FEW_POSTS) break;
+    const out = await run<{ posts?: MonidPost[] }>("/free/reddit/search", { query: w.join(" "), limit: 10, postedWithin: latest ? "this-week" : "all-time" }, "search");
+    for (const p of out?.posts ?? []) if (!posts.has(p.url)) posts.set(p.url, p);
+  }
+  return [...posts.values()].map(toRedditPost);
 }
 
 export function toRedditPost(p: MonidPost): RedditPostData {

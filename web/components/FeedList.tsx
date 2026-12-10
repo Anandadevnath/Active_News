@@ -80,11 +80,14 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
 
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
   const firstSearchPage = useCallback(async () => {
-    const quick = await searchNews(query, filter, 0, sort, true);
-    if (!quick.partial) return quick;
-    setItems(quick.items);
-    setPending(quick.pending ?? []);
-    const full = await searchNews(query, filter, 0, sort);
+    let full = await searchNews(query, filter, 0, sort, true);
+    if (full.partial) {
+      setItems(full.items);
+      setPending(full.pending ?? []);
+      full = await searchNews(query, filter, 0, sort);
+    }
+    // a slow platform keeps searching on the server past its 25 s limit (Reddit's archive can take a minute): ask again
+    for (let n = 0; n < 2 && full.errors.some((e) => e.error.startsWith("timed out")); n += 1) full = await searchNews(query, filter, 0, sort);
     setPending([]);
     setItems([]); // batched with the full page's items below, so the quick ones never blink out
     return full;

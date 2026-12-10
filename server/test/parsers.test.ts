@@ -171,6 +171,12 @@ describe("search matching", () => {
     expect(filterByQuery(["Rice prices rising fast", ...titles], (t) => t, "rice price rising")).toEqual(["Rice prices rising fast"]);
   });
 
+  it("keeps looser matches after the closer ones for an archive's title search", async () => {
+    const { rankByQuery } = await import("../src/feed.js");
+    const titles = ["Best anime website?", "How can I make my own anime website?", "Make dinner fast", "Website builders compared"];
+    expect(rankByQuery(titles, (t) => t, "how to make anime website")).toEqual(["How can I make my own anime website?", "Best anime website?"]);
+  });
+
   it("gives up generic words like 'make' before topic words, and ranks titles by keywords matched", async () => {
     const { dropOrder, filterByQuery, keywords, relevance } = await import("../src/feed.js");
     const query = "how to make anime website";

@@ -1,4 +1,4 @@
-import { filterByQuery, keywords } from "../feed.js";
+import { filterByQuery, keywords, rankByQuery } from "../feed.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { withArticleMeta } from "./article.js";
 import { fetchJson } from "./http.js";
@@ -17,6 +17,9 @@ import { parseListing, type RedditPostData } from "./reddit.js";
 const ARCTIC = "https://arctic-shift.photon-reddit.com/api";
 const PULLPUSH = "https://api.pullpush.io/reddit/search/submission/";
 const PULLPUSH_TIMEOUT_MS = 8_000; // PullPush is often down; waiting the full 20 s pushes the whole search past its 25 s limit
+// with no subreddit named after the query ("how to make anime website") PullPush is the only archive: it takes 25-40 s
+// when it is up; past this the search moves on to monid
+const PULLPUSH_ALONE_TIMEOUT_MS = 30_000;
 const FEED_PER_SUB = 10;
 const SEARCH_PER_SUB = 25;
 const PULLPUSH_PAGE = 50;
@@ -178,10 +181,10 @@ export interface RedditSearchCursor {
   pullpush: number | null | undefined; // undefined = not started (first page, or waiting for the subreddits in latest)
 }
 
-async function pullpushTitle(query: string, before?: number): Promise<RedditPostData[]> {
+async function pullpushTitle(query: string, before?: number, timeoutMs = PULLPUSH_TIMEOUT_MS): Promise<RedditPostData[]> {
   const params = new URLSearchParams({ title: keywords(query).join(" "), size: String(PULLPUSH_PAGE), sort: "desc", sort_type: "created_utc" });
   if (before) params.set("before", String(Math.floor(before)));
-  const data = await limited(() => fetchJson<ArcticResponse<RedditPostData>>(`${PULLPUSH}?${params}`, PULLPUSH_TIMEOUT_MS));
+  const data = await limited(() => fetchJson<ArcticResponse<RedditPostData>>(`${PULLPUSH}?${params}`, timeoutMs));
   return data.data ?? [];
 }
 
@@ -232,10 +235,13 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const failures: string[] = [];
   if (!state) {
     const why = (name: string) => (err: unknown) => void failures.push(`${name}: ${err instanceof Error ? err.message : String(err)}`);
-    const [named, first] = await Promise.all([
-      topicSubreddits(query).catch((err): NamedSubreddits => (why("Arctic Shift")(err), { full: [], partial: [] })),
-      pullpushTitle(query).catch((err) => (why("PullPush")(err), [] as RedditPostData[])),
-    ]);
+    const ppAll = pullpushTitle(query, undefined, PULLPUSH_ALONE_TIMEOUT_MS);
+    ppAll.catch(() => {}); // its error is read below; this keeps an early one from counting as unhandled
+    const named = await topicSubreddits(query).catch((err): NamedSubreddits => (why("Arctic Shift")(err), { full: [], partial: [] }));
+    // subreddits found: PullPush only adds to them, so it gets its usual short wait; alone, it gets the long one
+    const alone = named.full.length + named.partial.length === 0;
+    const shortWait = () => new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), PULLPUSH_TIMEOUT_MS).unref());
+    const first = await (alone ? ppAll : Promise.race([ppAll, shortWait()])).catch((err) => (why("PullPush")(err), [] as RedditPostData[]));
     // both archives down: an error, so it is not cached as "no results"
     if (failures.length === 2) throw new Error(`Reddit search: Arctic Shift and PullPush did not answer (${failures.join("; ")})`);
     pp = first;
@@ -258,7 +264,7 @@ export async function arcticSearchPage(query: string, cursor: RedditSearchCursor
   const nextFiltered = lastFiltered ? Object.fromEntries(Object.keys(partial.next).map((s) => [s, null])) : partial.next;
   const nextPullpush = !ppUsed ? state.pullpush : pp.length === PULLPUSH_PAGE ? oldest(pp) : null;
   // PullPush title search matches loose words ("one piece of advice"): keep real matches only
-  const items = toItems([...whole.posts, ...filterByQuery(partial.posts, postText, query), ...filterByQuery(pp, (p) => p.title, query)]);
+  const items = toItems([...whole.posts, ...filterByQuery(partial.posts, postText, query), ...rankByQuery(pp, (p) => p.title, query)]);
   // nothing found while an archive was down: an error, not "no posts", so it is not cached and the backup runs
   if (items.length === 0 && failures.length > 0) throw new Error(`Reddit search: nothing found, ${failures.join("; ")}`);
   const done = nextPullpush === null && [...Object.values(whole.next), ...Object.values(nextFiltered)].every((v) => v === null);

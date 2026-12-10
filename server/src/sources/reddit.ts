@@ -11,6 +11,8 @@ import { QueryPager } from "./pager.js";
 export const SUBREDDITS = INTERESTS.flatMap((i) => i.subreddits);
 const PAGE_SIZE = 50;
 const SEARCH_PAGE_SIZE = 50;
+// a question no subreddit is named after leaves only PullPush, which often takes 30 s or is down: monid answers in ~10 s
+const ARCHIVE_PATIENCE_MS = 5_000;
 
 export interface RedditPostData {
   title: string;
@@ -97,13 +99,22 @@ export async function searchReddit(query: string, page: number, sort: Sort = "ho
       // blocked network: the archives below cover it
     }
   }
-  try {
-    return await searchPager.page(key, page, (c) => arcticSearchPage(query, c, sort));
-  } catch (archives) {
-    // both archives down: monid's free search, the last backup (first page only, it has no paging)
-    if (page !== 0 || !hasMonid()) throw archives;
-    const posts = await monidRedditSearch(query, sort === "latest").catch(() => []);
-    if (posts.length === 0) throw archives;
-    return parseListing({ data: { children: posts.map((data) => ({ data })) } });
+  const archive = searchPager.page(key, page, (c) => arcticSearchPage(query, c, sort));
+  archive.catch(() => {}); // read below; this keeps an early failure from counting as unhandled
+  if (page !== 0 || !hasMonid()) return archive;
+  // monid, the backup (first page only, it has no paging): asked once the archives fail or keep the reader waiting
+  const slow = await Promise.race([
+    archive.then(() => false, () => false),
+    new Promise<boolean>((r) => setTimeout(() => r(true), ARCHIVE_PATIENCE_MS).unref()),
+  ]);
+  if (!slow) {
+    try {
+      return await archive;
+    } catch {
+      // fall through to monid
+    }
   }
+  const posts = await monidRedditSearch(query, sort === "latest").catch(() => []);
+  if (posts.length > 0) return parseListing({ data: { children: posts.map((data) => ({ data })) } });
+  return archive; // monid found nothing: the archives' answer, or their error
 }
