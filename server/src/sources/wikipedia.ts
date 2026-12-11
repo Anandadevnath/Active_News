@@ -8,7 +8,8 @@ import { spaced } from "./spaced.js";
 /** Wikipedia: today's "In the news" stories, then the most-read articles, from the public feed API. */
 const DAY_MS = 86_400_000;
 const MAX_DAYS = 365;
-const queue = spaced(1_500); // the API answers 429 to quick bursts
+const queue = spaced(3_000); // the API answers 429 to quick bursts
+const USER_AGENT = "ActiveNews/1.0 (open-source news reader)"; // Wikimedia throttles anonymous browser-like clients and asks API users to identify themselves
 
 interface Page_ {
   title: string;
@@ -49,11 +50,11 @@ export async function fetchWikipedia(cursor: string | null): Promise<Page> {
   const [y, m, d] = new Date(day).toISOString().slice(0, 10).split("-");
   let items: RawItem[] = [];
   try {
-    items = parseWikipedia(await queue(() => fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`)), day);
+    items = parseWikipedia(await queue(() => fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`, undefined, USER_AGENT)), day);
   } catch (err) {
     if (back > 0) throw err;
     const [y2, m2, d2] = new Date(day - DAY_MS).toISOString().slice(0, 10).split("-");
-    items = parseWikipedia(await queue(() => fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y2}/${m2}/${d2}`)), day - DAY_MS);
+    items = parseWikipedia(await queue(() => fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y2}/${m2}/${d2}`, undefined, USER_AGENT)), day - DAY_MS);
   }
   return { items, next: back + 1 < MAX_DAYS ? String(back + 1) : null };
 }
