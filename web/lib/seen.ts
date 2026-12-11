@@ -20,7 +20,7 @@ export function loadSeen(now = Date.now()): SeenMap {
   }
 }
 
-export function saveSeen(seen: SeenMap): void {
+function saveSeen(seen: SeenMap): void {
   try {
     const newest = [...seen].sort((a, b) => b[1] - a[1]).slice(0, MAX_IDS);
     localStorage.setItem(STORAGE_KEY, JSON.stringify(newest));

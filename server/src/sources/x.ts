@@ -161,7 +161,7 @@ interface XEntry {
   };
 }
 
-export interface XInstruction {
+interface XInstruction {
   type?: string;
   entries?: XEntry[];
   entry?: XEntry; // TimelineReplaceEntry: later search pages replace the bottom cursor this way

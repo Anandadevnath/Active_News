@@ -8,7 +8,7 @@ import { hasMonid, monidRedditSearch } from "./monid.js";
 import { QueryPager } from "./pager.js";
 
 /** Every interest's subreddits (news, gaming, music, sports, ...). */
-export const SUBREDDITS = INTERESTS.flatMap((i) => i.subreddits);
+const SUBREDDITS = INTERESTS.flatMap((i) => i.subreddits);
 const PAGE_SIZE = 50;
 const SEARCH_PAGE_SIZE = 50;
 // a question no subreddit is named after leaves only PullPush, which often takes 30 s or is down: monid answers in ~10 s

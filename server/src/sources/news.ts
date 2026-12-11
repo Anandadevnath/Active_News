@@ -64,7 +64,7 @@ const searchUrl = (q: string) => `${BASE}/search?q=${encodeURIComponent(q)}&${LO
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Week 1 = the last 7 days, week 2 the 7 before, and so on (`before:` is exclusive, so it ends a day later). */
-export function weekQuery(query: string, week: number, now = Date.now()): string {
+function weekQuery(query: string, week: number, now = Date.now()): string {
   const end = now - (week - 1) * WEEK_MS;
   return `${query} after:${day(end - WEEK_MS)} before:${day(end + DAY_MS)}`;
 }

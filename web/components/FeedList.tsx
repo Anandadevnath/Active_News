@@ -103,7 +103,15 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
         if (ok.length === 0) throw new Error("Could not load your custom feed.");
         const items: NewsItem[] = [];
         const seen = new Set<string>(); // two topics can match the same story: it must appear (and be keyed) once
-        for (let i = 0; ok.some((r) => i < r.items.length); i += 1) for (const r of ok) if (i < r.items.length && !seen.has(r.items[i].id)) (seen.add(r.items[i].id), items.push(r.items[i]));
+        for (let i = 0; ok.some((r) => i < r.items.length); i += 1) {
+          for (const r of ok) {
+            const item = r.items[i];
+            if (item && !seen.has(item.id)) {
+              seen.add(item.id);
+              items.push(item);
+            }
+          }
+        }
         const pending = [...new Set(ok.flatMap((r) => r.pending ?? []))];
         return { items, ok, pending, partial: ok.some((r) => r.partial) };
       };

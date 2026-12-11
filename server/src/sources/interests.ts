@@ -3,7 +3,7 @@
  * X searches it as a topic, Reddit reads the `subreddits` (all work-safe, 300k+ members, checked
  * against the Arctic Shift subreddit list).
  */
-export interface Interest {
+interface Interest {
   label: string;
   query: string;
   subreddits: readonly string[];

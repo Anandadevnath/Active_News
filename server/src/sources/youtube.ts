@@ -29,7 +29,7 @@ const UNIT_MS: Record<string, number> = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 
 
 Log.setLevel(Log.Level.ERROR); // the library warns about every unknown renderer
 
-export interface YtEntry {
+interface YtEntry {
   id?: string;
   url?: string;
   title?: string;
@@ -176,7 +176,7 @@ export async function fetchYouTube(cursor: string | null): Promise<Page> {
 }
 
 /** Newest-first cursor: the upload window being read, YouTube's continuation inside it, and when the search began. */
-export interface LatestCursor {
+interface LatestCursor {
   window: number;
   search?: YtSearch;
   start: number;

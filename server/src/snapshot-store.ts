@@ -8,7 +8,7 @@ import postgres from "postgres";
 import type { Snapshot } from "./store.js";
 
 /** Where the story pool survives restarts: a file in development, Postgres in production (Render's disk is wiped). */
-export interface SnapshotStore {
+interface SnapshotStore {
   /** The last saved snapshot, or null before the first save. */
   load(): Promise<Partial<Snapshot> | null>;
   save(snapshot: Snapshot): Promise<void>;

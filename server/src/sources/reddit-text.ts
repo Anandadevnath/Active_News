@@ -14,7 +14,7 @@ const URL_LINE_RE = /^https?:\/\/\S+$/;
 const COMMENTS_START_RE = /\n(## Top comments|\.\.\.|\*\*u\/)/;
 const IMAGE_RE = /\.(jpe?g|png|gif|webp)(\?|$)/i;
 
-export interface RedditPost {
+interface RedditPost {
   user: string;
   subreddit: string;
   score: number;

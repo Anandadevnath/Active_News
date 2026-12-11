@@ -140,7 +140,7 @@ export function toRedditPost(p: MonidPost): RedditPostData {
 
 // ---- Instagram ----
 
-export interface MonidReel {
+interface MonidReel {
   url: string;
   author?: { handle?: string | null; displayName?: string | null } | null;
   text?: string | null;
