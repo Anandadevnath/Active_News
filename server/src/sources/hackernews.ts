@@ -16,7 +16,7 @@ const ALGOLIA_TAGS = "(story,job,poll)"; // Algolia's OR syntax: jobs and polls 
 const PAGE_SIZE = 30;
 const SEARCH_PAGE_SIZE = 50;
 
-export interface HnItem {
+interface HnItem {
   id: number;
   type?: string;
   title?: string;
@@ -136,7 +136,7 @@ interface AlgoliaPage {
 }
 
 /** Window cursor: page within the current date window, and the window's upper bound (epoch seconds). */
-export interface HnCursor {
+interface HnCursor {
   page: number;
   before: number | null;
 }

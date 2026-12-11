@@ -29,7 +29,7 @@ export interface SourceDef {
   retryMs?: number;
 }
 
-export const SOURCES: Record<Platform, SourceDef> = {
+const SOURCES: Record<Platform, SourceDef> = {
   hackernews: { fetch: fetchHackerNews, search: searchHackerNews, live: watchHackerNews, intervalMs: 1 * MINUTE }, // new stories arrive live
   "4chan": { fetch: fetchFourchan, search: searchFourchan, intervalMs: 3 * MINUTE, replaceOnRefresh: true }, // one pass reads ~50 boards, 1 per second
   reddit: { fetch: fetchReddit, search: searchReddit, intervalMs: 2 * MINUTE },

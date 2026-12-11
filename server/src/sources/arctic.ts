@@ -69,7 +69,7 @@ export const toItems = (posts: readonly RedditPostData[]): RawItem[] => parseLis
 const oldest = (posts: readonly RedditPostData[]) => Math.min(...posts.map((p) => p.created_utc ?? Infinity));
 
 /** Newest posts of one subreddit, older than `before` (epoch seconds) when given. */
-export function subredditPosts(subreddit: string, limit: number, before?: number): Promise<RedditPostData[]> {
+function subredditPosts(subreddit: string, limit: number, before?: number): Promise<RedditPostData[]> {
   return arcticGet<RedditPostData>("posts/search", {
     subreddit,
     limit: String(limit),
@@ -114,7 +114,7 @@ async function subredditsByPrefix(prefix: string): Promise<SubredditInfo[]> {
 }
 
 /** Subreddits named after the query. `full`: the whole query names them; `partial`: only its first words do. */
-export interface NamedSubreddits {
+interface NamedSubreddits {
   full: string[];
   partial: string[];
 }

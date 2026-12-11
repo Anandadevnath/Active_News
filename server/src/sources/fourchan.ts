@@ -15,7 +15,7 @@ function extOf(url: string): string {
   return dot >= 0 ? path.slice(dot).toLowerCase() : "";
 }
 
-export interface FourchanThread {
+interface FourchanThread {
   no: number;
   sticky?: number;
   sub?: string;
@@ -42,7 +42,7 @@ function media(board: string, t: FourchanThread): { video: Video | null; thumbna
 }
 
 /** One catalog thread as a story; null when it has neither a subject nor any text. */
-export function parseThread(t: FourchanThread, board: string): RawItem | null {
+function parseThread(t: FourchanThread, board: string): RawItem | null {
   const body = stripHtml(t.com);
   const title = threadTitle(stripHtml(t.sub), body);
   if (!title) return null;
@@ -141,7 +141,7 @@ export async function fetchFourchan(): Promise<Page> {
 // ---- archives: Fuuka sites keep every post, including threads 4chan has deleted ----
 
 /** JSON (FoolFuuka) archive hosts and the work-safe boards each one keeps, checked against their search API. */
-export const ARCHIVES: { host: string; boards: string[] }[] = [
+const ARCHIVES: { host: string; boards: string[] }[] = [
   { host: "desuarchive.org", boards: "a an c cgl co fit g his int k m mlp mu tg vr wsg".split(" ") },
   { host: "arch.b4k.dev", boards: "v vg vm vmg vp vrpg vst".split(" ") },
   { host: "archive.palanq.win", boards: "n news p out pw qst toy vip vt w wsr".split(" ") },
@@ -152,8 +152,8 @@ export const ARCHIVES: { host: string; boards: string[] }[] = [
  * warosu.org runs Fuuka too, but only renders search as HTML. It keeps the work-safe boards the JSON
  * archives above do not (plus jp's many subject-titled threads); the 4chan search reads it per board.
  */
-export const WAROSU_HOST = "warosu.org";
-export const WAROSU_BOARDS = "3 biz ck diy fa jp lit sci".split(" ");
+const WAROSU_HOST = "warosu.org";
+const WAROSU_BOARDS = "3 biz ck diy fa jp lit sci".split(" ");
 
 const ARCHIVE_PAGE_SIZE = 25; // FoolFuuka returns 25 posts (or threads) per page
 const ARCHIVE_MAX_PAGES = 200; // the JSON archives go back to 2006; warosu stops when a page comes back short
@@ -184,7 +184,7 @@ function rememberKeywords(key: string, kws: string[]): void {
   if (keywordSets.size > 500) keywordSets.delete(keywordSets.keys().next().value!);
 }
 
-export interface FoolFuukaPost {
+interface FoolFuukaPost {
   num?: string;
   thread_num?: string;
   title?: string | null;
@@ -405,7 +405,7 @@ async function archivePage(query: string, page: number): Promise<{ items: RawIte
  * A live thread for the query: as it is when its subject or opening post matches; when only a preview reply does,
  * with that reply as its text, so the card shows why it was found. No match: nothing.
  */
-export function liveMatch(item: RawItem, replies: readonly string[], query: string): RawItem[] {
+function liveMatch(item: RawItem, replies: readonly string[], query: string): RawItem[] {
   if (filterByQuery([item], (i) => `${i.title} ${i.description}`, query).length > 0) return [item];
   const reply = filterByQuery(replies, (r) => r, query)[0];
   return reply ? [{ ...item, description: clip(reply) }] : [];
