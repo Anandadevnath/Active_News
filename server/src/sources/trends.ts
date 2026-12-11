@@ -16,29 +16,46 @@ const searches = (raw: string): number | undefined => {
   return Math.round(Number(m[1]!.replace(/,/g, "")) * ({ "": 1, K: 1e3, M: 1e6 }[m[2]!.toUpperCase() as "" | "K" | "M"] ?? 1));
 };
 
+/**
+ * Each trending search becomes a story, followed by the news articles Google lists behind it (about three per trend), so
+ * a page shows the whole trending list rather than ten bare search terms. A trend with no article opens its Trends page.
+ */
 export function parseTrends(xml: string): RawItem[] {
   const $ = cheerio.load(xml, { xml: true });
+  const seen = new Set<string>();
   return $("item")
     .toArray()
     .flatMap((el) => {
       const item = $(el);
       const term = item.children("title").first().text().trim();
-      const news = item.find("ht\\:news_item").first();
-      const url = news.find("ht\\:news_item_url").text().trim();
-      if (!term || !url.startsWith("https://")) return [];
-      const headline = news.find("ht\\:news_item_title").text().trim();
+      if (!term) return [];
+      const views = searches(item.children("ht\\:approx_traffic").text());
+      const publishedAt = isoOrNull(item.children("pubDate").text());
       const picture = item.children("ht\\:picture").text().trim();
-      return [
-        rawItem("trends", {
-          title: term,
-          url,
-          author: news.find("ht\\:news_item_source").text().trim(),
-          description: clip(headline),
-          publishedAt: isoOrNull(item.children("pubDate").text()),
-          thumbnail: picture.startsWith("https://") ? picture : null,
-          metrics: { views: searches(item.children("ht\\:approx_traffic").text()) },
-        }),
-      ];
+      const articles = item
+        .find("ht\\:news_item")
+        .toArray()
+        .map((n) => ({
+          title: $(n).find("ht\\:news_item_title").text().trim(),
+          url: $(n).find("ht\\:news_item_url").text().trim(),
+          source: $(n).find("ht\\:news_item_source").text().trim(),
+          image: $(n).find("ht\\:news_item_picture").text().trim(),
+        }))
+        .filter((a) => a.title && a.url.startsWith("https://") && !seen.has(a.url));
+      const trend = rawItem("trends", {
+        title: term,
+        url: articles[0]?.url ?? "https://trends.google.com/trending",
+        author: articles[0]?.source ?? "Google Trends",
+        description: clip(articles[0]?.title),
+        publishedAt,
+        thumbnail: picture.startsWith("https://") ? picture : null,
+        metrics: { views },
+      });
+      const related = articles.slice(1).map((a) =>
+        rawItem("trends", { title: a.title, url: a.url, author: a.source, description: `Trending: ${term}`, publishedAt, thumbnail: a.image.startsWith("https://") ? a.image : null, metrics: { views } }),
+      );
+      for (const a of articles) seen.add(a.url);
+      return [trend, ...related];
     });
 }
 

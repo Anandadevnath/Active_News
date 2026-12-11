@@ -11,12 +11,14 @@ describe("Google Trends", () => {
   const xml = `<rss xmlns:ht="https://trends.google.com/trending/rss"><channel>
     <item><title>jason statham</title><ht:approx_traffic>2K+</ht:approx_traffic><pubDate>Fri, 11 Dec 2026 12:50:00 -0800</pubDate>
       <ht:picture>https://img.example/p.jpg</ht:picture>
-      <ht:news_item><ht:news_item_title>New thriller</ht:news_item_title><ht:news_item_url>https://news.example/a</ht:news_item_url><ht:news_item_source>IMDb</ht:news_item_source></ht:news_item></item>
+      <ht:news_item><ht:news_item_title>New thriller</ht:news_item_title><ht:news_item_url>https://news.example/a</ht:news_item_url><ht:news_item_source>IMDb</ht:news_item_source></ht:news_item>
+      <ht:news_item><ht:news_item_title>Second take</ht:news_item_title><ht:news_item_url>https://news.example/b</ht:news_item_url><ht:news_item_source>Yahoo</ht:news_item_source></ht:news_item></item>
     <item><title>no news</title></item></channel></rss>`;
-  it("turns a trend into a story with its news link and search volume", () => {
-    const [item, ...rest] = parseTrends(xml);
-    expect(rest).toHaveLength(0);
+  it("turns a trend into a story plus one per news article behind it", () => {
+    const [item, article, bare] = parseTrends(xml);
     expect(item).toMatchObject({ platform: "trends", title: "jason statham", url: "https://news.example/a", author: "IMDb", thumbnail: "https://img.example/p.jpg", metrics: { views: 2000 } });
+    expect(article).toMatchObject({ title: "Second take", url: "https://news.example/b", author: "Yahoo", description: "Trending: jason statham" });
+    expect(bare).toMatchObject({ title: "no news", author: "Google Trends" }); // a trend with no article still shows
   });
 });
 
