@@ -97,12 +97,26 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
   /** Custom feed page: one search per picked topic, results interleaved so no topic floods the rest. */
   const searchTopics = useCallback(
     async (page: number): Promise<SearchPage> => {
-      const results = await Promise.allSettled((topics ?? []).map((t) => searchNews(t, filter, page, sort)));
-      const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
-      if (ok.length === 0) throw new Error("Could not load your custom feed.");
-      const items: NewsItem[] = [];
-      for (let i = 0; ok.some((r) => i < r.items.length); i += 1) for (const r of ok) if (i < r.items.length) items.push(r.items[i]);
-      return { items, hasMore: ok.some((r) => r.hasMore), errors: [...new Map(ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] }; // one error per platform
+      const merge = async (fast: boolean) => {
+        const results = await Promise.allSettled((topics ?? []).map((t) => searchNews(t, filter, page, sort, fast)));
+        const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+        if (ok.length === 0) throw new Error("Could not load your custom feed.");
+        const items: NewsItem[] = [];
+        const seen = new Set<string>(); // two topics can match the same story: it must appear (and be keyed) once
+        for (let i = 0; ok.some((r) => i < r.items.length); i += 1) for (const r of ok) if (i < r.items.length && !seen.has(r.items[i].id)) (seen.add(r.items[i].id), items.push(r.items[i]));
+        const pending = [...new Set(ok.flatMap((r) => r.pending ?? []))];
+        return { items, ok, pending, partial: ok.some((r) => r.partial) };
+      };
+      // first page: show what the quick platforms found within ~1.5s, then swap in the full page
+      let m = await merge(page === 0);
+      if (page === 0 && m.partial) {
+        setItems(m.items);
+        setPending(m.pending);
+        m = await merge(false);
+        setPending([]);
+        setItems([]); // batched with the full page's items below
+      }
+      return { items: m.items, hasMore: m.ok.some((r) => r.hasMore), errors: [...new Map(m.ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] }; // one error per platform
     },
     [topics, filter, sort],
   );
@@ -134,7 +148,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
         if (visible.length > 0) shownAny.current = true;
-        if (!shelfDecided.current && visible.length > 0) {
+        if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
           const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail));
           if (rising.length >= SHELF_MIN) setShelf(rising.slice(0, SHELF_MAX));
@@ -239,7 +253,8 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
 
       {initialLoading && (
         <div className={GRID} aria-busy="true" aria-label="Loading stories">
-          {Array.from({ length: 6 }, (_, i) => (
+          {/* few enough to stay within the load trigger's 1200px reach on a phone, where each is ~350px tall */}
+          {Array.from({ length: 3 }, (_, i) => (
             <SkeletonCard key={i} />
           ))}
         </div>
