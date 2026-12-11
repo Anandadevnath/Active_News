@@ -2,9 +2,13 @@ import { clip, stripHtml } from "../media.js";
 import type { Page, RawItem } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchJson } from "./http.js";
+import { stepOf } from "./interests.js";
+import { spaced } from "./spaced.js";
 
 /** Wikipedia: today's "In the news" stories, then the most-read articles, from the public feed API. */
 const DAY_MS = 86_400_000;
+const MAX_DAYS = 365;
+const queue = spaced(1_500); // the API answers 429 to quick bursts
 
 interface Page_ {
   title: string;
@@ -38,16 +42,18 @@ export function parseWikipedia(feed: Feed, now = Date.now()): RawItem[] {
   return [...news, ...read];
 }
 
-/** The newest day Wikipedia has a feed for: today's can still be empty early in the UTC day, so fall back to yesterday's. */
-export async function fetchWikipedia(): Promise<Page> {
-  for (const back of [0, 1]) {
-    const [y, m, d] = new Date(Date.now() - back * DAY_MS).toISOString().slice(0, 10).split("-");
-    try {
-      const items = parseWikipedia(await fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`));
-      if (items.length > 0) return { items, next: null };
-    } catch (err) {
-      if (back === 1) throw err;
-    }
+/** cursor null (live refresh) = today; cursor n = n days back. A day not published yet (early in the UTC day) is read as the one before it. */
+export async function fetchWikipedia(cursor: string | null): Promise<Page> {
+  const back = stepOf(cursor);
+  const day = Date.now() - back * DAY_MS;
+  const [y, m, d] = new Date(day).toISOString().slice(0, 10).split("-");
+  let items: RawItem[] = [];
+  try {
+    items = parseWikipedia(await queue(() => fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`)), day);
+  } catch (err) {
+    if (back > 0) throw err;
+    const [y2, m2, d2] = new Date(day - DAY_MS).toISOString().slice(0, 10).split("-");
+    items = parseWikipedia(await queue(() => fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y2}/${m2}/${d2}`)), day - DAY_MS);
   }
-  return { items: [], next: null };
+  return { items, next: back + 1 < MAX_DAYS ? String(back + 1) : null };
 }

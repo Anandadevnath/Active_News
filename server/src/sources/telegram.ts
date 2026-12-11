@@ -39,10 +39,24 @@ export function parseChannel(html: string, channel: string): RawItem[] {
     });
 }
 
-/** The newest posts of every channel, newest first; a failing channel is skipped. */
-export async function fetchTelegram(): Promise<Page> {
-  const pages = await Promise.allSettled(CHANNELS.map(async (c) => parseChannel(await fetchText(`https://t.me/s/${c}`, 10_000, MAX_BYTES), c)));
-  const items = pages.flatMap((p) => (p.status === "fulfilled" ? p.value : []));
-  if (items.length === 0) throw new Error("Telegram channels returned no posts");
-  return { items: items.sort((a, b) => Date.parse(b.publishedAt ?? "") - Date.parse(a.publishedAt ?? "")), next: null };
+/** The post number at the end of a t.me link. */
+const idOf = (item: RawItem) => Number(item.url.split("/").pop());
+
+/**
+ * cursor null (live refresh) = every channel's newest posts. A cursor "channel:id,channel:id" asks each channel for the
+ * posts before its oldest one seen, so the feed pages back through the channels' history. Ends when no channel has older posts.
+ */
+export async function fetchTelegram(cursor: string | null): Promise<Page> {
+  const before = new Map(cursor ? cursor.split(",").map((p) => p.split(":") as [string, string]) : []);
+  const pages = await Promise.allSettled(
+    CHANNELS.filter((c) => !cursor || before.has(c)).map(async (c) => {
+      const id = before.get(c);
+      return { channel: c, items: parseChannel(await fetchText(`https://t.me/s/${c}${id ? `?before=${id}` : ""}`, 10_000, MAX_BYTES), c) };
+    }),
+  );
+  const done = pages.flatMap((p) => (p.status === "fulfilled" ? [p.value] : []));
+  const items = done.flatMap((p) => p.items);
+  if (items.length === 0 && !cursor) throw new Error("Telegram channels returned no posts");
+  const next = done.filter((p) => p.items.length > 0).map((p) => `${p.channel}:${Math.min(...p.items.map(idOf))}`);
+  return { items: items.sort((a, b) => Date.parse(b.publishedAt ?? "") - Date.parse(a.publishedAt ?? "")), next: next.length > 0 ? next.join(",") : null };
 }

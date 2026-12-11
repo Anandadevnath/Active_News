@@ -46,13 +46,13 @@ const SOURCES: Record<Platform, SourceDef> = {
   instagram: { fetch: fetchInstagram, search: searchInstagram, intervalMs: 10 * MINUTE, retryMs: 10 * MINUTE, readAhead: 12 }, // logged-in private API: a 429 means back off, not retry in 30 s
   x: { fetch: fetchX, search: searchX, intervalMs: 3 * MINUTE, retryMs: 5 * MINUTE }, // logged-in private API, requests spaced 1.5 s
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
-  trends: { fetch: fetchTrends, intervalMs: 10 * MINUTE, replaceOnRefresh: true }, // today's trending searches: the whole live set
-  wikipedia: { fetch: fetchWikipedia, intervalMs: 30 * MINUTE, replaceOnRefresh: true }, // daily "in the news" + most-read feed
+  trends: { fetch: fetchTrends, intervalMs: 10 * MINUTE }, // one country per page
+  wikipedia: { fetch: fetchWikipedia, intervalMs: 30 * MINUTE }, // one day per page, back a year
   telegram: { fetch: fetchTelegram, intervalMs: 3 * MINUTE }, // public channels' web previews, no login
-  github: { fetch: fetchGitHub, intervalMs: 30 * MINUTE, replaceOnRefresh: true }, // trending repos page
+  github: { fetch: fetchGitHub, intervalMs: 30 * MINUTE }, // today / week / month, then per language
   producthunt: { fetch: fetchProductHunt, intervalMs: 15 * MINUTE },
   substack: { fetch: fetchSubstack, intervalMs: 15 * MINUTE },
-  arxiv: { fetch: fetchArxiv, intervalMs: 30 * MINUTE }, // arXiv asks for no more than one request per 3 s; a pass is 6 requests every 30 min
+  arxiv: { fetch: fetchArxiv, intervalMs: 30 * MINUTE }, // 10 categories per page, requests 3 s apart (arXiv's rule)
   devto: { fetch: fetchDevTo, intervalMs: 5 * MINUTE },
 };
 

@@ -3,9 +3,9 @@ import type { Page, RawItem } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchJson } from "./http.js";
 
-/** DEV Community's top articles of the last day, page after page, through its public API. */
+/** DEV Community's top articles of the last 30 days, page after page, through its public API. */
 const PER_PAGE = 30;
-const MAX_PAGE = 20;
+const MAX_PAGE = 50;
 
 interface DevArticle {
   title: string;
@@ -36,6 +36,6 @@ export function parseDevArticle(a: DevArticle): RawItem | null {
 /** cursor null (live refresh) = page 1; cursor n = page n. */
 export async function fetchDevTo(cursor: string | null): Promise<Page> {
   const page = cursor === null ? 1 : Math.max(1, Number(cursor) || 1);
-  const articles = await fetchJson<DevArticle[]>(`https://dev.to/api/articles?top=1&per_page=${PER_PAGE}&page=${page}`);
+  const articles = await fetchJson<DevArticle[]>(`https://dev.to/api/articles?top=30&per_page=${PER_PAGE}&page=${page}`);
   return { items: articles.map(parseDevArticle).filter((i): i is RawItem => i !== null), next: articles.length === PER_PAGE && page < MAX_PAGE ? String(page + 1) : null };
 }

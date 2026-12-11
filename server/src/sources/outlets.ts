@@ -60,11 +60,11 @@ function imageOf($: CheerioAPI, item: Cheerio<Element>, link: string): string | 
 }
 
 /** One outlet feed (RSS 2.0 or Atom) -> stories; the site's domain is the author (feed titles read "RSS: News"). */
-export function parseOutletFeed(xml: string, platform: Platform = "news"): RawItem[] {
+export function parseOutletFeed(xml: string, platform: Platform = "news", limit = PER_FEED): RawItem[] {
   const $ = cheerio.load(xml, { xml: true });
   return $("item, entry")
     .toArray()
-    .slice(0, PER_FEED) // feeds list newest first; parsing the rest would be wasted work
+    .slice(0, limit) // feeds list newest first; parsing the rest would be wasted work
     .flatMap((el) => {
       const item = $(el);
       const title = clip(item.children("title").first().text(), 300);

@@ -4,9 +4,10 @@ import { clip } from "../media.js";
 import type { Page, RawItem } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchText } from "./http.js";
+import { stepOf } from "./interests.js";
 
-/** Google Trends "trending now" (US) from its public RSS: each story is a trending search with the news behind it. */
-const URL_ = "https://trends.google.com/trending/rss?geo=US";
+/** Google Trends "trending now" from its public RSS: each story is a trending search with the news behind it. One country per page. */
+const GEOS = ["US", "GB", "IN", "CA", "AU", "DE", "FR", "BR", "JP", "MX", "ES", "IT", "ID", "NG", "ZA", "KR", "TR", "PH", "SG", "NL"] as const;
 
 /** "200+", "2K+", "1M+" -> a number. */
 const searches = (raw: string): number | undefined => {
@@ -41,7 +42,9 @@ export function parseTrends(xml: string): RawItem[] {
     });
 }
 
-/** One page: today's trending searches, in Google's order. */
-export async function fetchTrends(): Promise<Page> {
-  return { items: parseTrends(await fetchText(URL_)), next: null };
+/** cursor null (live refresh) = the US; cursor n = the n-th country. */
+export async function fetchTrends(cursor: string | null): Promise<Page> {
+  const step = stepOf(cursor);
+  const items = parseTrends(await fetchText(`https://trends.google.com/trending/rss?geo=${GEOS[step]}`));
+  return { items, next: step + 1 < GEOS.length ? String(step + 1) : null };
 }
