@@ -83,6 +83,9 @@ export interface SuggestPage {
   suggestions: Suggestion[];
 }
 
+/** Platforms the server cannot search live (only its collected stories match a query), so a topic search on them finds almost nothing. */
+export const NO_LIVE_SEARCH: ReadonlySet<string> = new Set(["trends", "wikipedia", "telegram", "github", "producthunt", "substack", "arxiv", "devto"]);
+
 export const PLATFORM_LABEL: Record<Platform, string> = {
   youtube: "YouTube",
   reddit: "Reddit",

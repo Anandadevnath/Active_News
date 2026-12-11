@@ -419,17 +419,17 @@ describe("HTTP API", () => {
     const sources = { hackernews: pagedSource(1, 1) };
     const base = await start(new NewsStore(sources), sources);
     const statuses = [];
-    for (let i = 0; i < 31; i += 1) statuses.push((await fetch(`${base}/api/search?q=a${i}`)).status);
+    for (let i = 0; i < 121; i += 1) statuses.push((await fetch(`${base}/api/search?q=a${i}`)).status);
     expect(statuses.at(-1)).toBe(429);
-    expect(statuses.slice(0, 30).every((s) => s === 200)).toBe(true);
+    expect(statuses.slice(0, 120).every((s) => s === 200)).toBe(true);
   });
 
   it("behind a proxy, limits each visitor separately by X-Forwarded-For", async () => {
     const sources = { hackernews: pagedSource(1, 1) };
     const base = await start(new NewsStore(sources), sources, true);
     const as = (ip: string, i: number) => fetch(`${base}/api/search?q=a${i}`, { headers: { "X-Forwarded-For": ip } });
-    for (let i = 0; i < 30; i += 1) await as("203.0.113.1", i);
-    expect((await as("203.0.113.1", 30)).status).toBe(429);
+    for (let i = 0; i < 120; i += 1) await as("203.0.113.1", i);
+    expect((await as("203.0.113.1", 120)).status).toBe(429);
     expect((await as("203.0.113.2", 31)).status).toBe(200);
   });
 
