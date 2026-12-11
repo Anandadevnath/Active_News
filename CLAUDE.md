@@ -51,4 +51,4 @@ npm workspaces monorepo: `server/` (Express 5, TS ESM run directly by `tsx`, no 
 - Tailwind sees only literal class names: platform classes are full strings in `web/components/platformStyle.ts`; never concatenate class names.
 - Adding a platform: id in both types files, source module + `SOURCES` entry, web tokens (`globals.css`, `ACCENT`/`MARK`, `PLATFORM_LABEL`), CSP hosts in `web/next.config.ts` if needed, tests in `server/test/`.
 - Instagram and X use private web APIs with session cookies and are off unless the env vars are set. Rate spacing (`spaced()`) is deliberate: do not tighten it.
-- Not project code, exclude from searches: `graphify-out/`, `.claude-flow/`, `.serena/`, `.claude/`, `.playwright-mcp/`, `.agents/skills/`.
+- Not project code, exclude from searches: `graphify-out/`, `.serena/`, `.claude/`, `.playwright-mcp/`, `.agents/skills/`.

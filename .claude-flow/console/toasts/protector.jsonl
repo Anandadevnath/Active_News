@@ -1,0 +1,14 @@
+{"v":1,"t":1796906710500,"s":"protector","l":"info","x":"Project Anatole: the baseline is mature, so mode moved from learn to notify (never enforce). /protector mode learn to…","w":"shown"}
+{"v":1,"t":1796907173958,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"shown"}
+{"v":1,"t":1796907215950,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"deduped","n":2}
+{"v":1,"t":1796997924580,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"shown"}
+{"v":1,"t":1796997958726,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"deduped"}
+{"v":1,"t":1796998051965,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"shown"}
+{"v":1,"t":1796998069983,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"deduped","n":2}
+{"v":1,"t":1796998076294,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-003 (high). /protector alerts","w":"shown"}
+{"v":1,"t":1796998112471,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"shown"}
+{"v":1,"t":1796998133521,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-003 (high). /protector alerts","w":"deduped","n":2}
+{"v":1,"t":1796998151130,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"deduped","n":2}
+{"v":1,"t":1796998179788,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"shown"}
+{"v":1,"t":1796998210037,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"deduped","n":4}
+{"v":1,"t":1796998248248,"s":"protector","l":"warn","x":"Project Anatole noticed: PR-005 (high). /protector alerts","w":"shown"}

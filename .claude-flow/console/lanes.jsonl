@@ -1,0 +1,3 @@
+{"v":1,"t":"tick","l":"claude:main","g":"claude","n":"claude (main)","m":29949968,"c":7,"tools":{"Bash":4,"mcp__ccd_turn__update_plan":1,"Read":1,"Write":1}}
+{"v":1,"t":"tick","l":"claude:main","g":"claude","n":"claude (main)","m":29949969,"c":13,"tools":{"Bash":9,"mcp__ccd_turn__update_plan":3,"‹masked›":1}}
+{"v":1,"t":"tick","l":"claude:main","g":"claude","n":"claude (main)","m":29949970,"c":3,"tools":{"Bash":2,"mcp__ccd_turn__update_plan":1}}

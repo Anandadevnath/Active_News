@@ -14,6 +14,3 @@ next-env.d.ts
 .env.local
 .env.*.local
 
-# leftovers of the removed ruflo / Claude Flow tooling
-.claude-flow/
-.swarm/
