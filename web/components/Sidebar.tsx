@@ -3,7 +3,7 @@ import type { ReactNode } from "react";
 import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus, type Sort } from "@/lib/types";
 
-import { ClockIcon, FlameIcon, HomeIcon } from "./icons";
+import { ClockIcon, FlameIcon, HomeIcon, SlidersIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
 import { PlatformLogo } from "./PlatformLogo";
 
@@ -24,11 +24,13 @@ const MINI_ROW = `flex w-full flex-col items-center gap-1.5 rounded-md px-1 py-3
 interface SidebarProps {
   mini: boolean;
   isHome: boolean;
+  customActive: boolean;
   filter: Filter;
   sort: Sort;
   statuses: Partial<Record<Platform, SourceStatus>>;
   now: number | null;
   onHome: () => void;
+  onCustom: () => void;
   onSort: (sort: Sort) => void;
   onFilter: (platform: Platform) => void;
 }
@@ -52,7 +54,7 @@ function Group({ title, mini, children }: { title?: string; mini: boolean; child
 }
 
 /** YouTube-style guide: Home, sort, then platforms in place of subscriptions. `mini` is the narrow icon rail. */
-export function Sidebar({ mini, isHome, filter, sort, statuses, now, onHome, onSort, onFilter }: SidebarProps) {
+export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, now, onHome, onCustom, onSort, onFilter }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
   const icon = "size-6 shrink-0";
   return (
@@ -62,6 +64,14 @@ export function Sidebar({ mini, isHome, filter, sort, statuses, now, onHome, onS
           <button type="button" className={row} aria-pressed={isHome} onClick={onHome} title="Every platform, every topic">
             <HomeIcon className={icon} />
             Home
+          </button>
+        </li>
+      </Group>
+      <Group title="Custom feed" mini={mini}>
+        <li>
+          <button type="button" className={row} aria-pressed={customActive} onClick={onCustom} title="Pick the topics you want to see">
+            <SlidersIcon className={icon} />
+            {mini ? "Custom" : "My topics"}
           </button>
         </li>
       </Group>

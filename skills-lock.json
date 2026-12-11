@@ -42,6 +42,13 @@
       "source": "iart-ai/web-animation-skills",
       "sourceType": "github"
     },
+    "hallmark": {
+      "commit": "04977e15f3dfd6ee4b74c887dac3eb52665d6c92",
+      "computedHash": "e5d4ee5cf0af2dcc81a23ef49b587fbfd71236ff9f9df9da12d3bf347e26e572",
+      "skillPath": "skills/hallmark/SKILL.md",
+      "source": "nutlope/hallmark",
+      "sourceType": "github"
+    },
     "handoff": {
       "commit": "1fffdf0c54d934d4cde43044cdf7477ec5284dfd",
       "computedHash": "1b0bcb3a4fc86b2fd3ced50146d519ae7a244097b56c9ae5c806e81654fddafb",

@@ -1,4 +1,8 @@
-# Ruflo — Claude Code Configuration
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+`AGENTS.md` is the detailed reference (env vars, per-platform read methods, test patterns, known quirks). Read it before touching a source. `web/AGENTS.md` says to read `node_modules/next/dist/docs/` before writing Next.js code: this is Next 16 with breaking changes.
 
 ## Rules
 
@@ -12,228 +16,39 @@
 - Keep files under 500 lines
 - Validate input at system boundaries
 
-## Ruflo Capability Brain & Implementation Loop
-
-Ruflo is the coordination ledger and policy decision point. Claude Code is the
-executor: after a Ruflo coordination call, continue implementing the task.
-
-When it is registered, call
-`guidance_brain({ mode: "recommend", task: "..." })` before complex Ruflo
-work. Use its live registry instead of guessing tool names. Treat
-`registered`, `configured`, `reachable`, `healthy`, and `authorized`
-as separate facts. If the brain is unavailable, continue with the compatible
-`guidance_recommend` tool, CLI discovery, and repository instructions.
-
-Follow the returned loop:
-
-1. Recall memory and ADR constraints.
-2. Inspect source, runtime, dependencies, policy, and health.
-3. Route to the smallest capable topology, agents, skills, and tools.
-4. Plan acceptance criteria, safety envelope, ownership, and validation.
-5. Execute in isolated scopes; the coding agent performs the work.
-6. Test focused, regression, and failure paths.
-7. Validate types, security, policy, compatibility, and artifacts.
-8. Benchmark a source-bound candidate against a source-bound baseline.
-9. Optimize measured bottlenecks without weakening safety.
-10. Bind claims and evidence to exact source/build receipts.
-11. Reconcile concurrent handoffs and disclose limitations.
-12. Publish only through a separately authorized release gate.
-
-### Concurrency and authority
-
-- Never allow two writers in one worktree; give each writing agent an isolated
-  worktree and explicit file ownership.
-- Read-only research may run concurrently and report findings to the owner.
-- Only the integration owner edits shared manifests and lockfiles or reconciles
-  overlapping changes.
-- A child may drop capabilities but cannot add tools, network, secrets, spend,
-  concurrency, namespaces, or delegation depth.
-- A lease or claim coordinates ownership; it does not authorize a side effect.
-- Darwin, Flywheel, MetaHarness, memory, and neural systems may propose or
-  evaluate candidates but cannot self-promote or expand their SafetyEnvelope.
-- Bind tests, benchmarks, policy decisions, and release evidence to an exact
-  commit or immutable dirty-worktree snapshot.
-
-## Agent Comms (SendMessage-First Coordination)
-
-Named agents coordinate via `SendMessage`, not polling or shared state.
-
-```
-Lead (you) ←→ architect ←→ developer ←→ tester ←→ reviewer
-              (named agents message each other directly)
-```
-
-### Spawning a Coordinated Team
-
-```javascript
-// ALL agents in ONE message, each knows WHO to message next
-Agent({ prompt: "Research the codebase. SendMessage findings to 'architect'.",
-  subagent_type: "researcher", name: "researcher", run_in_background: true })
-Agent({ prompt: "Wait for 'researcher'. Design solution. SendMessage to 'coder'.",
-  subagent_type: "system-architect", name: "architect", run_in_background: true })
-Agent({ prompt: "Wait for 'architect'. Implement it. SendMessage to 'tester'.",
-  subagent_type: "coder", name: "coder", run_in_background: true })
-Agent({ prompt: "Wait for 'coder'. Write tests. SendMessage results to 'reviewer'.",
-  subagent_type: "tester", name: "tester", run_in_background: true })
-Agent({ prompt: "Wait for 'tester'. Review code quality and security.",
-  subagent_type: "reviewer", name: "reviewer", run_in_background: true })
-
-// Kick off the pipeline
-SendMessage({ to: "researcher", summary: "Start", message: "[task context]" })
-```
-
-### Patterns
-
-| Pattern | Flow | Use When |
-|---------|------|----------|
-| **Pipeline** | A → B → C → D | Sequential dependencies (feature dev) |
-| **Fan-out** | Lead → A, B, C → Lead | Independent parallel work (research) |
-| **Supervisor** | Lead ↔ workers | Ongoing coordination (complex refactor) |
-
-### Rules
-
-- ALWAYS name agents — `name: "role"` makes them addressable
-- ALWAYS include comms instructions in prompts — who to message, what to send
-- Spawn ALL agents in ONE message with `run_in_background: true`
-- After spawning, continue independent local work; wait only when a dependency
-  genuinely blocks progress
-- Do not poll repeatedly — agents message back or complete automatically
-- Give every writing agent an isolated worktree and a non-overlapping file scope
-
-## Swarm & Routing
-
-### Config
-- **Topology**: hierarchical-mesh (anti-drift)
-- **Max Agents**: 15
-- **Memory**: hybrid
-- **HNSW**: Enabled
-- **Neural**: Enabled
-
-```bash
-npx @claude-flow/cli@3.85.1 swarm init --topology hierarchical --max-agents 8 --strategy specialized
-```
-
-### Agent Routing
-
-| Task | Agents | Topology |
-|------|--------|----------|
-| Bug Fix | researcher, coder, tester | hierarchical |
-| Feature | architect, coder, tester, reviewer | hierarchical |
-| Refactor | architect, coder, reviewer | hierarchical |
-| Performance | perf-engineer, coder | hierarchical |
-| Security | security-architect, auditor | hierarchical |
-
-### When to Swarm
-- **YES**: 3+ files, new features, cross-module refactoring, API changes, security, performance
-- **NO**: single file edits, 1-2 line fixes, docs updates, config changes, questions
-
-### 3-Tier Model Routing
-
-| Tier | Handler | Use Cases |
-|------|---------|-----------|
-| 1 | Agent Booster (WASM) | Simple transforms — skip LLM, use Edit directly |
-| 2 | Haiku | Simple tasks, low complexity |
-| 3 | Sonnet/Opus | Architecture, security, complex reasoning |
-
-## Memory & Learning
-
-### Before Any Task
-```bash
-npx @claude-flow/cli@3.85.1 memory search --query "[task keywords]" --namespace patterns
-npx @claude-flow/cli@3.85.1 hooks route --task "[task description]"
-```
-
-### After Success
-```bash
-npx @claude-flow/cli@3.85.1 memory store --namespace patterns --key "[name]" --value "[what worked]"
-npx @claude-flow/cli@3.85.1 hooks post-task --task-id "[id]" --success true --store-results true
-```
-
-### MCP Tools (use `ToolSearch("keyword")` to discover)
-
-| Category | Key Tools |
-|----------|-----------|
-| **Memory** | `memory_store`, `memory_search`, `memory_search_unified` |
-| **Bridge** | `memory_import_claude`, `memory_bridge_status` |
-| **Swarm** | `swarm_init`, `swarm_status`, `swarm_health` |
-| **Agents** | `agent_spawn`, `agent_list`, `agent_status` |
-| **Hooks** | `hooks_route`, `hooks_post-task`, `hooks_worker-dispatch` |
-| **Security** | `aidefence_scan`, `aidefence_is_safe`, `aidefence_has_pii` |
-| **Hive-Mind** | `hive-mind_init`, `hive-mind_consensus`, `hive-mind_spawn` |
-
-### Background Workers
-
-| Worker | When |
-|--------|------|
-| `audit` | After security changes |
-| `optimize` | After performance work |
-| `testgaps` | After adding features |
-| `map` | Every 5+ file changes |
-| `document` | After API changes |
-
-```bash
-npx @claude-flow/cli@3.85.1 hooks worker dispatch --trigger audit
-```
-
-## Agents
-
-**Core**: `coder`, `reviewer`, `tester`, `planner`, `researcher`
-**Architecture**: `system-architect`, `backend-dev`, `mobile-dev`
-**Security**: `security-architect`, `security-auditor`
-**Performance**: `performance-engineer`, `perf-analyzer`
-**Coordination**: `hierarchical-coordinator`, `mesh-coordinator`, `adaptive-coordinator`
-**GitHub**: `pr-manager`, `code-review-swarm`, `issue-tracker`, `release-manager`
-
-Any string works as a custom agent type.
-
 ## Build & Test
 
-- ALWAYS run tests after code changes
-- ALWAYS verify build succeeds before committing
+Run from the repo root. ALWAYS run tests after code changes and verify the build before committing.
 
 ```bash
-npm run build && npm test
+npm run build && npm test     # build = web only; test = server Vitest + extension node:test
+npm run typecheck             # server tsc + web tsc --noEmit
+npm run dev                   # API :4000 + site :3000, hot reload
+npx vitest run server/test/<file>.test.ts -w server   # single server test
+npm run lint -w web           # web has no typecheck script of its own; use the root one
 ```
 
-## CLI Quick Reference
+- Needs Node 22.12+ (Vitest 5), despite the README's "Node 20+". Python venv (`uv venv --python 3.13 .venv && uv pip install --python .venv -e .`) supplies yt-dlp.
+- `npm test` takes ~15 s, mostly `search-sources.test.ts` (real 2 s spacing). Tests never hit the network or read `server/.env`.
+- `npm run check:platforms` and `npm run load-test` hit a running API over the real network; do not run them casually.
+- No `server/.env.example` is committed despite the README; create `server/.env` by hand (git-ignored).
 
-```bash
-npx @claude-flow/cli@3.85.1 init --wizard           # Setup
-npx @claude-flow/cli@3.85.1 swarm init --v3-mode     # Start swarm
-npx @claude-flow/cli@3.85.1 memory search --query "" # Vector search
-npx @claude-flow/cli@3.85.1 hooks route --task ""    # Route to agent
-npx @claude-flow/cli@3.85.1 doctor --fix             # Diagnostics
-npx @claude-flow/cli@3.85.1 security scan            # Security scan
-npx @claude-flow/cli@3.85.1 performance benchmark    # Benchmarks
-```
+## Architecture
 
-26 commands, 140+ subcommands. Use `--help` on any command for details.
+npm workspaces monorepo: `server/` (Express 5, TS ESM run directly by `tsx`, no build step) and `web/` (Next.js 16, React 19, Tailwind 4). They meet only over the HTTP API: no shared package.
 
-## Phone (RuFlo / Orca app)
+- **Server**: one module per platform in `server/src/sources/` (`fetch<Platform>(cursor)`, optional `search<Platform>`), registered in `sources/index.ts` (`SOURCES`). `NewsStore` (`store.ts`) holds the pool (up to 20k stories/platform), scores heat (`heat.ts`), merges latest-sort (`latest.ts`) and emits SSE `status`/`new` events. `Searcher` (`search.ts`) runs live cross-platform search over `search-cache.ts`. `app.ts` is the GET-only API (`/api/feed`, `/api/search`, `/api/suggest`, `/api/status`, `/api/stream`, `/api/health`). The pool snapshot persists to `server/.cache/pool.json` or Postgres (`DATABASE_URL`).
+- **Web**: `app/page.tsx` renders `components/Feed.tsx` (stateful client root); all API calls are client-side via `lib/api.ts`. No server-side fetching.
+- **Extension** (`extension/`): MV3 Chrome extension that runs Reddit search in the reader's browser session; tests via `node --test extension/*.test.js`.
 
-The RuFlo phone app and the Orca phone app can pair with this computer over LAN or Tailscale, end-to-end encrypted. It is opt-in: nothing is installed until you run setup.
+## Gotchas that span files
 
-```bash
-npx @claude-flow/cli@3.85.1 phone setup                  # install the phone host (opt-in)
-npx @claude-flow/cli@3.85.1 phone daemon start [--full]  # run the host in the background
-npx @claude-flow/cli@3.85.1 phone pair [--full]          # pair a phone
-npx @claude-flow/cli@3.85.1 phone devices                # list phones; phone revoke <deviceId> removes one
-```
-
-- The MCP tools `phone_status`, `phone_setup`, `phone_daemon`, `phone_pair`, `phone_devices` and `phone_revoke` do the same and can pair phones, including with full access when the daemon runs with `--full`.
-- Pairing codes, QR codes and pairing links are credentials: never echo, log or paste them. `phone_pair` shows the QR in a window or a file, never in its output.
-- Full access means the phone can run any command on this computer as you. Revoke phones you no longer use.
-
-## Setup
-
-```bash
-claude mcp add claude-flow -- npx -y ruflo@3.85.1 mcp start
-npx ruflo@3.85.1 doctor --fix
-```
-
-> The background `daemon` is optional. It runs interval workers that each spawn
-> a headless `claude` session, so it consumes tokens continuously. Start it only
-> if you want those sweeps: `npx ruflo@3.85.1 daemon start` (self-stops after 12h
-> by default; `--ttl 0` to disable, `daemon status --all` to audit running daemons).
-
-**Agent tool** handles execution (agents, files, code, git). **MCP tools** handle coordination (swarm, memory, hooks). **CLI** is the same via Bash.
+- Server relative imports MUST end in `.js` (NodeNext ESM). Web uses the `@/` alias.
+- Hand-synced copies: `server/src/types.ts` ↔ `web/lib/types.ts` (platform list, item types); `sources/interests.ts` ↔ `TOPICS` in `web/lib/types.ts`. Change one, mirror the other.
+- All network access goes through `sources/http.ts`. `fetchPublicText` is the SSRF guard for URLs taken from posts: never bypass it. Direct `fetch` is allowed only in the HN stream, Reddit OAuth, and X GraphQL code.
+- Bump `SNAPSHOT_VERSION` in `store.ts` when `RawItem` shape or item normalisation changes, or stale snapshots are restored as-is.
+- `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Arctic Shift`, `Google News`, `X rate limit`): keep them when rewording errors.
+- Tailwind sees only literal class names: platform classes are full strings in `web/components/platformStyle.ts`; never concatenate class names.
+- Adding a platform: id in both types files, source module + `SOURCES` entry, web tokens (`globals.css`, `ACCENT`/`MARK`, `PLATFORM_LABEL`), CSP hosts in `web/next.config.ts` if needed, tests in `server/test/`.
+- Instagram and X use private web APIs with session cookies and are off unless the env vars are set. Rate spacing (`spaced()`) is deliberate: do not tighten it.
+- Not project code, exclude from searches: `graphify-out/`, `.serena/`, `.claude/`, `.playwright-mcp/`, `.agents/skills/`.

@@ -43,6 +43,7 @@ interface FeedListProps {
   filter: Filter;
   sort: Sort;
   query: string; // empty = live feed, otherwise search
+  topics?: string[]; // custom feed: search each of these and interleave, instead of `query`
   heading: string;
   includeSeen: boolean;
   now: number | null;
@@ -55,7 +56,7 @@ interface FeedListProps {
  * seen (snapshot taken on mount, so a reload starts with fresh stories). Search mode pages /api/search.
  * Remount (change `key`) to start over.
  */
-export function FeedList({ filter, sort, query, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
+export function FeedList({ filter, sort, query, topics, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
   const [items, setItems] = useState<NewsItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -93,6 +94,19 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
     return full;
   }, [query, filter, sort]);
 
+  /** Custom feed page: one search per picked topic, results interleaved so no topic floods the rest. */
+  const searchTopics = useCallback(
+    async (page: number): Promise<SearchPage> => {
+      const results = await Promise.allSettled((topics ?? []).map((t) => searchNews(t, filter, page, sort)));
+      const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
+      if (ok.length === 0) throw new Error("Could not load your custom feed.");
+      const items: NewsItem[] = [];
+      for (let i = 0; ok.some((r) => i < r.items.length); i += 1) for (const r of ok) if (i < r.items.length) items.push(r.items[i]);
+      return { items, hasMore: ok.some((r) => r.hasMore), errors: [...new Map(ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] }; // one error per platform
+    },
+    [topics, filter, sort],
+  );
+
   const loadMore = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
@@ -107,7 +121,9 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
         }
         const page = !isSearch
           ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort)
-          : cursor.current === 0
+          : topics
+            ? await searchTopics(cursor.current)
+            : cursor.current === 0
             ? await firstSearchPage()
             : await searchNews(query, filter, cursor.current, sort);
         cursor.current += isSearch ? 1 : page.items.length;
@@ -133,7 +149,7 @@ export function FeedList({ filter, sort, query, heading, includeSeen, now, onPla
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, query, includeSeen, isSearch, firstSearchPage]);
+  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics]);
 
   // Load the next page whenever the bottom sentinel comes near the viewport.
   useEffect(() => {

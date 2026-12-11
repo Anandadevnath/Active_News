@@ -10,26 +10,7 @@ next-env.d.ts
 .env*
 !.env.example
 
-# Ruflo local secrets and runtime data
 .env
 .env.local
 .env.*.local
-.claude-flow/data/
-.claude-flow/logs/
-.claude-flow/sessions/
 
-# ruflo / Claude Flow runtime state: changes every session and can hold chat transcripts
-.claude-flow/data/
-.claude-flow/sessions/
-.claude-flow/neural/
-.claude-flow/cost/
-.claude-flow/metrics/
-.claude-flow/policy/
-.claude-flow/protector-mod/baseline.json
-.claude-flow/protector-mod/status.json
-**/.claude-flow/
-!/.claude-flow/
-.claude-flow/logs/
-.swarm/*.db
-.swarm/*.ruvector
-.swarm/ewc-fisher.json

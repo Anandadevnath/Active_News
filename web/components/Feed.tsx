@@ -12,17 +12,14 @@ import { useNow } from "@/lib/useNow";
 import { FeedList } from "./FeedList";
 import { ArrowUpIcon, CloseIcon, LogoMark, MenuIcon, SearchIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
-import { ScrollRow } from "./ScrollRow";
 import { Sidebar } from "./Sidebar";
 import { StoryView } from "./StoryView";
 
-const AUTO_REFRESH_SCROLL_PX = 300; // new stories slide in by themselves only when you are near the top
 const WIDE_GUIDE = "(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
 const SUGGEST_DEBOUNCE_MS = 150; // one pool scan per typing pause, not per keystroke
 const SUGGEST_MIN_CHARS = 2;
 
-const GLASS = "border border-white/10 bg-white/[0.06] backdrop-blur-xl";
-const CHIP = `inline-flex h-8 shrink-0 items-center rounded-full px-3 text-sm font-medium whitespace-nowrap text-zinc-300 transition-colors hover:bg-white/10 hover:text-white aria-pressed:border-white/30 aria-pressed:bg-white/15 aria-pressed:text-white ${GLASS} ${FOCUS}`;
+const CUSTOM_KEY = "active-news:custom-feed"; // picked topic labels, kept in this browser
 const ICON_BUTTON = `grid size-10 shrink-0 place-items-center rounded-full text-zinc-200 transition-colors hover:bg-white/10 hover:text-white ${FOCUS}`;
 
 const LIVE_DOT: Record<ConnectionStatus, string> = {
@@ -51,7 +48,9 @@ export function Feed() {
   const [sort, setSort] = useState<Sort>("hot");
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
-  const [topic, setTopic] = useState<string | null>(null); // label of the topic chip behind `query`, if any
+  const [picked, setPicked] = useState<string[]>([]); // topics saved for the custom feed
+  const [draftPicks, setDraftPicks] = useState<string[]>([]); // checkboxes in the open dialog
+  const [customActive, setCustomActive] = useState(false);
   const [sugs, setSugs] = useState<Suggestion[]>([]);
   const [active, setActive] = useState(-1); // highlighted suggestion while the list is open
   const [includeSeen, setIncludeSeen] = useState(false);
@@ -59,9 +58,9 @@ export function Feed() {
   const [newCount, setNewCount] = useState(0);
   const [guideCollapsed, setGuideCollapsed] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
+  const customDialog = useRef<HTMLDialogElement>(null);
   const story = useOpenStory();
   const playingIds = useRef(new Set<string>());
-  const queryRef = useRef(query);
   const sugTimer = useRef<number | null>(null);
   const sugAbort = useRef<AbortController | null>(null);
   const now = useNow();
@@ -75,18 +74,32 @@ export function Feed() {
     [],
   );
 
+  // restore the saved custom feed once, after mount (localStorage is not there during server render)
+  useEffect(() => {
+    try {
+      const saved: unknown = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]");
+      const labels = Array.isArray(saved) ? TOPICS.map((t) => t.label).filter((l) => saved.includes(l)) : [];
+      if (labels.length > 0) {
+        /* eslint-disable react-hooks/set-state-in-effect -- localStorage only exists after mount */
+        setPicked(labels);
+        setCustomActive(true);
+        setQuery(labels.join(", "));
+        /* eslint-enable react-hooks/set-state-in-effect */
+      }
+    } catch {
+      // unreadable saved value: start with the normal feed
+    }
+  }, []);
+
   const reload = useCallback(() => {
     setNewCount(0);
     setVersion((v) => v + 1);
   }, []);
 
   const onNew = useCallback(
-    (_platform: Platform, added: number) => {
-      const atTop = window.scrollY < AUTO_REFRESH_SCROLL_PX;
-      if (atTop && playingIds.current.size === 0 && !queryRef.current) reload();
-      else setNewCount((n) => n + added);
-    },
-    [reload],
+    // never refresh by itself: the header "N new" button does it on click
+    (_platform: Platform, added: number) => setNewCount((n) => n + added),
+    [],
   );
   const { statuses, connection } = useLiveStatus(onNew);
 
@@ -95,14 +108,13 @@ export function Feed() {
     else playingIds.current.delete(id);
   }, []);
 
-  const runQuery = (next: string, label: string | null) => {
+  const runQuery = (next: string) => {
     if (sugTimer.current !== null) clearTimeout(sugTimer.current);
     sugAbort.current?.abort();
     setSugs([]);
     setActive(-1);
-    queryRef.current = next;
     setQuery(next);
-    setTopic(label);
+    setCustomActive(false);
     window.scrollTo({ top: 0 });
   };
 
@@ -148,25 +160,39 @@ export function Feed() {
 
   const pickSuggestion = (s: Suggestion) => {
     setDraft(s.title);
-    runQuery(s.title, null);
+    runQuery(s.title);
     setSort("hot");
   };
 
   const submitSearch = (e: FormEvent) => {
     e.preventDefault();
-    runQuery(draft.trim(), null);
+    runQuery(draft.trim());
     setSort("hot"); // searches open best match first, like YouTube; newest junk uploads otherwise lead
   };
 
   const clearSearch = () => {
     setDraft("");
-    runQuery("", null);
+    runQuery("");
     setSort("hot");
   };
 
-  const pickTopic = (t: (typeof TOPICS)[number]) => {
+  const openCustom = () => {
+    setDraftPicks(picked);
+    closeDrawer();
+    customDialog.current?.showModal();
+  };
+
+  /** Save the checked topics and show only them; nothing checked turns the custom feed off. */
+  const applyCustom = () => {
+    const labels = TOPICS.map((t) => t.label).filter((l) => draftPicks.includes(l));
+    localStorage.setItem(CUSTOM_KEY, JSON.stringify(labels));
+    setPicked(labels);
     setDraft("");
-    runQuery(t.query, t.label);
+    runQuery(labels.join(", "));
+    setCustomActive(labels.length > 0);
+    setSort("hot");
+    customDialog.current?.close();
+    reload();
   };
 
   const closeDrawer = () => drawer.current?.close();
@@ -187,8 +213,9 @@ export function Feed() {
 
   const selected = filter === "all" ? undefined : statuses[filter];
   const latestUpdate = Object.values(statuses).map((s) => s?.updatedAt).filter(Boolean).sort().at(-1) ?? null;
-  const heading = topic
-    ? `${topic}${sort === "latest" ? ", newest first" : ""}`
+  const customTopics = customActive ? TOPICS.filter((t) => picked.includes(t.label)).map((t) => t.query) : undefined;
+  const heading = customActive
+    ? `Your custom feed: ${picked.join(", ")}`
     : query
       ? `${sort === "latest" ? "Newest results" : "Results"} for “${query}”`
       : sort === "latest"
@@ -200,11 +227,13 @@ export function Feed() {
     <Sidebar
       mini={mini}
       isHome={filter === "all" && !query}
+      customActive={customActive}
       filter={filter}
       sort={sort}
       statuses={statuses}
       now={now}
       onHome={goHome}
+      onCustom={openCustom}
       onSort={(s) => {
         setSort(s);
         closeDrawer();
@@ -223,7 +252,7 @@ export function Feed() {
       </a>
 
       {/* one black layer behind the header and the topics, solid like the sidebar, fading into the stories at its bottom edge */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[15] h-36 bg-ink backdrop-blur-xl mask-b-from-75%" />
+      <div aria-hidden="true" className="pointer-events-none fixed inset-x-0 top-0 z-[15] h-24 bg-ink backdrop-blur-xl mask-b-from-75%" />
       <header className="fixed inset-x-0 top-0 z-30 flex h-14 items-center gap-2 px-2 sm:gap-4 sm:px-4">
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button type="button" className={ICON_BUTTON} aria-label="Menu" onClick={toggleGuide}>
@@ -334,20 +363,7 @@ export function Feed() {
       </dialog>
 
       <div className={`pt-14 ${guideCollapsed ? "lg:pl-18" : "lg:pl-60"}`}>
-        <div className="sticky top-14 z-20 px-4 py-3 sm:px-6">
-          <ScrollRow label="topics" className="flex gap-3">
-            <button type="button" className={CHIP} aria-pressed={!query} onClick={clearSearch}>
-              All
-            </button>
-            {TOPICS.map((t) => (
-              <button key={t.label} type="button" className={CHIP} aria-pressed={topic === t.label} onClick={() => pickTopic(t)}>
-                {t.label}
-              </button>
-            ))}
-          </ScrollRow>
-        </div>
-
-        <main id="stories" className="px-4 pt-3 pb-16 sm:px-6">
+        <main id="stories" className="px-4 pt-6 pb-16 sm:px-6">
           {selected?.error && (
             <div role="alert" className="mb-6 rounded-xl border border-live/30 bg-live/10 px-5 py-4 text-sm text-zinc-200">
               <strong className="text-white">{PLATFORM_LABEL[selected.platform]} could not be reached.</strong> {fixHint(selected.error) ?? ""}
@@ -364,6 +380,7 @@ export function Feed() {
             filter={filter}
             sort={sort}
             query={query}
+            topics={customTopics}
             heading={heading}
             includeSeen={includeSeen}
             now={now}
@@ -372,6 +389,45 @@ export function Feed() {
           />
         </main>
       </div>
+
+      <dialog
+        ref={customDialog}
+        aria-label="Custom feed"
+        onClick={(e) => e.target === e.currentTarget && customDialog.current?.close()}
+        className="m-auto w-[min(28rem,92vw)] rounded-2xl border border-white/10 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/60"
+      >
+        <h2 className="text-lg font-semibold text-white">Custom feed</h2>
+        <p className="mt-1 text-sm text-zinc-400">Pick the topics you want. Your choice is remembered in this browser.</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          {TOPICS.map((t) => {
+            const on = draftPicks.includes(t.label);
+            return (
+              <button
+                key={t.label}
+                type="button"
+                aria-pressed={on}
+                onClick={() => setDraftPicks((d) => (on ? d.filter((l) => l !== t.label) : [...d, t.label]))}
+                className={`h-8 rounded-full border border-white/10 bg-white/[0.06] px-3 text-sm text-zinc-300 hover:bg-white/10 aria-pressed:border-white/30 aria-pressed:bg-white/20 aria-pressed:text-white ${FOCUS}`}
+              >
+                {t.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="mt-5 flex items-center justify-between gap-2">
+          <button type="button" onClick={() => setDraftPicks([])} className={`rounded-full px-3 py-1.5 text-sm text-zinc-400 hover:text-white ${FOCUS}`}>
+            Clear all
+          </button>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => customDialog.current?.close()} className={`rounded-full px-4 py-1.5 text-sm text-zinc-300 hover:bg-white/10 ${FOCUS}`}>
+              Cancel
+            </button>
+            <button type="button" onClick={applyCustom} className={`rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
+              Refresh feed
+            </button>
+          </div>
+        </div>
+      </dialog>
 
       {story && <StoryView key={story.url} open={story} />}
     </>
