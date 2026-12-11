@@ -1,6 +1,9 @@
 import type { Page, Platform, RawItem, Sort } from "../types.js";
+import { fetchArxiv, fetchProductHunt, fetchSubstack } from "./feeds.js";
 import { fetchBluesky, searchBluesky } from "./bluesky.js";
 import { fetchFourchan, searchFourchan } from "./fourchan.js";
+import { fetchDevTo } from "./devto.js";
+import { fetchGitHub } from "./github.js";
 import { fetchHackerNews, searchHackerNews, watchHackerNews } from "./hackernews.js";
 import { fetchInstagram, hasInstagram, searchInstagram } from "./instagram.js";
 import { fetchLemmy, searchLemmy } from "./lemmy.js";
@@ -8,6 +11,9 @@ import { fetchMastodon, searchMastodon } from "./mastodon.js";
 import { hasMonid } from "./monid.js";
 import { fetchNews, searchNews } from "./news.js";
 import { fetchReddit, searchReddit } from "./reddit.js";
+import { fetchTelegram } from "./telegram.js";
+import { fetchTrends } from "./trends.js";
+import { fetchWikipedia } from "./wikipedia.js";
 import { fetchX, hasX, searchX } from "./x.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
 
@@ -40,6 +46,14 @@ const SOURCES: Record<Platform, SourceDef> = {
   instagram: { fetch: fetchInstagram, search: searchInstagram, intervalMs: 10 * MINUTE, retryMs: 10 * MINUTE, readAhead: 12 }, // logged-in private API: a 429 means back off, not retry in 30 s
   x: { fetch: fetchX, search: searchX, intervalMs: 3 * MINUTE, retryMs: 5 * MINUTE }, // logged-in private API, requests spaced 1.5 s
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
+  trends: { fetch: fetchTrends, intervalMs: 10 * MINUTE, replaceOnRefresh: true }, // today's trending searches: the whole live set
+  wikipedia: { fetch: fetchWikipedia, intervalMs: 30 * MINUTE, replaceOnRefresh: true }, // daily "in the news" + most-read feed
+  telegram: { fetch: fetchTelegram, intervalMs: 3 * MINUTE }, // public channels' web previews, no login
+  github: { fetch: fetchGitHub, intervalMs: 30 * MINUTE, replaceOnRefresh: true }, // trending repos page
+  producthunt: { fetch: fetchProductHunt, intervalMs: 15 * MINUTE },
+  substack: { fetch: fetchSubstack, intervalMs: 15 * MINUTE },
+  arxiv: { fetch: fetchArxiv, intervalMs: 30 * MINUTE }, // arXiv asks for no more than one request per 3 s; a pass is 6 requests every 30 min
+  devto: { fetch: fetchDevTo, intervalMs: 5 * MINUTE },
 };
 
 /** The sources this server can actually read: Instagram and X need session cookies, so each is left out until set. */

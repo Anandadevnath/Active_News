@@ -1,0 +1,53 @@
+import { clip, stripHtml } from "../media.js";
+import type { Page, RawItem } from "../types.js";
+import { isoOrNull, rawItem } from "./feedItem.js";
+import { fetchJson } from "./http.js";
+
+/** Wikipedia: today's "In the news" stories, then the most-read articles, from the public feed API. */
+const DAY_MS = 86_400_000;
+
+interface Page_ {
+  title: string;
+  extract?: string;
+  description?: string;
+  thumbnail?: { source: string };
+  views?: number;
+  content_urls?: { desktop?: { page?: string } };
+}
+interface Feed {
+  news?: { story?: string; links?: Page_[] }[];
+  mostread?: { articles?: Page_[] };
+}
+
+const https = (u: string | undefined) => (u?.startsWith("https://") ? u : null);
+
+export function parseWikipedia(feed: Feed, now = Date.now()): RawItem[] {
+  const published = isoOrNull(now);
+  const news = (feed.news ?? []).flatMap((n) => {
+    const lead = n.links?.find((l) => https(l.content_urls?.desktop?.page));
+    const url = https(lead?.content_urls?.desktop?.page);
+    const title = clip(stripHtml(n.story), 300);
+    return url && title ? [rawItem("wikipedia", { title, url, author: "In the news", description: clip(lead?.extract), publishedAt: published, thumbnail: https(lead?.thumbnail?.source) })] : [];
+  });
+  const read = (feed.mostread?.articles ?? []).flatMap((a) => {
+    const url = https(a.content_urls?.desktop?.page);
+    const title = a.title.replace(/_/g, " ");
+    if (!url || title === "Main Page" || title.includes(":")) return []; // special pages are not stories
+    return [rawItem("wikipedia", { title, url, author: "Most read", description: clip(a.description ? `${a.description}. ${a.extract ?? ""}` : a.extract), publishedAt: published, thumbnail: https(a.thumbnail?.source), metrics: { views: a.views } })];
+  });
+  return [...news, ...read];
+}
+
+/** The newest day Wikipedia has a feed for: today's can still be empty early in the UTC day, so fall back to yesterday's. */
+export async function fetchWikipedia(): Promise<Page> {
+  for (const back of [0, 1]) {
+    const [y, m, d] = new Date(Date.now() - back * DAY_MS).toISOString().slice(0, 10).split("-");
+    try {
+      const items = parseWikipedia(await fetchJson<Feed>(`https://en.wikipedia.org/api/rest_v1/feed/featured/${y}/${m}/${d}`));
+      if (items.length > 0) return { items, next: null };
+    } catch (err) {
+      if (back === 1) throw err;
+    }
+  }
+  return { items: [], next: null };
+}

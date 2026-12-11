@@ -119,6 +119,9 @@ export async function searchNews(query: string, page: number, sort: Sort = "hot"
   return filterByQuery(fresh, (i) => i.title, query);
 }
 
+/** Reuters, AP and Bloomberg publish no public RSS, so their latest stories come through Google News searches. */
+const WIRES = "(site:reuters.com OR site:apnews.com OR site:bloomberg.com) when:1d";
+
 const nextTopic = rotation(INTERESTS.length, 1);
 
 /**
@@ -130,7 +133,9 @@ const nextTopic = rotation(INTERESTS.length, 1);
 export async function fetchNews(cursor: string | null): Promise<Page> {
   if (cursor === null) {
     const interest = INTERESTS[nextTopic()[0]!]!;
-    return { items: await readOutlets([...new Set([...INTERESTS[0]!.feeds, ...interest.feeds])]), next: "0" };
+    const [outlets, wires] = await Promise.allSettled([readOutlets([...new Set([...INTERESTS[0]!.feeds, ...interest.feeds])]), getFeed(searchUrl(WIRES))]);
+    if (outlets.status === "rejected" && wires.status === "rejected") throw outlets.reason;
+    return { items: [...(outlets.status === "fulfilled" ? outlets.value : []), ...(wires.status === "fulfilled" ? wires.value : [])], next: "0" };
   }
   const step = stepOf(cursor);
   if (step < INTERESTS.length) return { items: await readOutlets(INTERESTS[step]!.feeds), next: String(step + 1) };
