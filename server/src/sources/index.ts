@@ -3,7 +3,7 @@ import { fetchArxiv, fetchProductHunt, fetchSubstack } from "./feeds.js";
 import { fetchBluesky, searchBluesky } from "./bluesky.js";
 import { fetchFourchan, searchFourchan } from "./fourchan.js";
 import { fetchDevTo } from "./devto.js";
-import { fetchGitHub } from "./github.js";
+import { fetchGitHub, searchGitHub } from "./github.js";
 import { fetchHackerNews, searchHackerNews, watchHackerNews } from "./hackernews.js";
 import { fetchInstagram, hasInstagram, searchInstagram } from "./instagram.js";
 import { fetchLemmy, searchLemmy } from "./lemmy.js";
@@ -47,7 +47,7 @@ const SOURCES: Record<Platform, SourceDef> = {
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
   trends: { fetch: fetchTrends, intervalMs: 10 * MINUTE }, // one country per page
   telegram: { fetch: fetchTelegram, intervalMs: 3 * MINUTE }, // public channels' web previews, no login
-  github: { fetch: fetchGitHub, intervalMs: 30 * MINUTE }, // today / week / month, then per language
+  github: { fetch: fetchGitHub, search: searchGitHub, intervalMs: 30 * MINUTE }, // today / week / month, then per language
   producthunt: { fetch: fetchProductHunt, intervalMs: 15 * MINUTE },
   substack: { fetch: fetchSubstack, intervalMs: 15 * MINUTE },
   arxiv: { fetch: fetchArxiv, intervalMs: 30 * MINUTE }, // 10 categories per page, requests 3 s apart (arXiv's rule)

@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 
 import { clip } from "../media.js";
-import type { Page, RawItem } from "../types.js";
+import type { Page, RawItem, Sort } from "../types.js";
 import { rawItem } from "./feedItem.js";
 import { fetchJson, fetchText } from "./http.js";
 import { stepOf } from "./interests.js";
@@ -50,12 +50,12 @@ export function parseTrending(html: string): RawItem[] {
     });
 }
 
-export function parseGem(r: Repo): RawItem | null {
+export function parseGem(r: Repo, label = "Hidden gem"): RawItem | null {
   if (!r.full_name || !r.html_url?.startsWith("https://github.com/")) return null;
   return rawItem("github", {
     title: r.full_name,
     url: r.html_url,
-    author: `Hidden gem${r.language ? ` · ${r.language}` : ""}`,
+    author: [label, r.language].filter(Boolean).join(" · "),
     description: clip(r.description ?? ""),
     publishedAt: r.created_at ?? null,
     metrics: { score: r.stargazers_count },
@@ -77,4 +77,12 @@ export async function fetchGitHub(cursor: string | null): Promise<Page> {
   const items = gems ? await fetchGems(lang) : parseTrending(await fetchText(`https://github.com/trending${lang ? `/${lang}` : ""}?since=${since}`, 15_000, PAGE_MAX_BYTES));
   if (items.length === 0 && step === 0) throw new Error("GitHub Trending returned no repositories");
   return { items, next: step + 1 < PAGES.length ? String(step + 1) : null };
+}
+
+/** Live search over all of GitHub's repos: hot = most starred, latest = most recently updated. */
+export async function searchGitHub(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
+  if (page >= 10) return []; // the search API serves at most 1000 results
+  const params = new URLSearchParams({ q: query, per_page: "30", page: String(page + 1), ...(sort === "latest" ? { sort: "updated" } : { sort: "stars" }), order: "desc" });
+  const res = await fetchJson<{ items?: Repo[] }>(`https://api.github.com/search/repositories?${params}`);
+  return (res.items ?? []).flatMap((r) => parseGem(r, "") ?? []);
 }
