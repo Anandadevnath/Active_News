@@ -2,10 +2,9 @@ import { describe, expect, it } from "vitest";
 
 import { parseDevArticle } from "../src/sources/devto.js";
 import { parseOutletFeed } from "../src/sources/outlets.js";
-import { parseTrending } from "../src/sources/github.js";
+import { parseGem, parseTrending } from "../src/sources/github.js";
 import { parseChannel } from "../src/sources/telegram.js";
 import { parseTrends } from "../src/sources/trends.js";
-import { parseWikipedia } from "../src/sources/wikipedia.js";
 
 describe("Google Trends", () => {
   const xml = `<rss xmlns:ht="https://trends.google.com/trending/rss"><channel>
@@ -22,12 +21,10 @@ describe("Google Trends", () => {
   });
 });
 
-describe("Wikipedia", () => {
-  it("lists news stories then most-read articles, skipping special pages", () => {
-    const page = (title: string) => ({ title, content_urls: { desktop: { page: `https://en.wikipedia.org/wiki/${title}` } } });
-    const items = parseWikipedia({ news: [{ story: "<b>Chess</b> final begins", links: [page("Chess")] }], mostread: { articles: [{ ...page("Main_Page"), views: 9 }, { ...page("Eamonn_Holmes"), views: 490657 }] } });
-    expect(items.map((i) => i.title)).toEqual(["Chess final begins", "Eamonn Holmes"]);
-    expect(items[1]!.metrics.views).toBe(490657);
+describe("GitHub hidden gems", () => {
+  it("labels low-star repos as hidden gems with star count and language", () => {
+    expect(parseGem({ full_name: "a/b", html_url: "https://github.com/a/b", description: "Tiny tool", language: "Go", stargazers_count: 42, created_at: "2026-11-01T00:00:00Z" })).toMatchObject({ title: "a/b", author: "Hidden gem · Go", metrics: { score: 42 } });
+    expect(parseGem({ full_name: "a/b", html_url: "http://evil", stargazers_count: 1 })).toBeNull();
   });
 });
 

@@ -13,7 +13,6 @@ import { fetchNews, searchNews } from "./news.js";
 import { fetchReddit, searchReddit } from "./reddit.js";
 import { fetchTelegram } from "./telegram.js";
 import { fetchTrends } from "./trends.js";
-import { fetchWikipedia } from "./wikipedia.js";
 import { fetchX, hasX, searchX } from "./x.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
 
@@ -47,7 +46,6 @@ const SOURCES: Record<Platform, SourceDef> = {
   x: { fetch: fetchX, search: searchX, intervalMs: 3 * MINUTE, retryMs: 5 * MINUTE }, // logged-in private API, requests spaced 1.5 s
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
   trends: { fetch: fetchTrends, intervalMs: 10 * MINUTE }, // one country per page
-  wikipedia: { fetch: fetchWikipedia, intervalMs: 30 * MINUTE }, // one day per page, back a year
   telegram: { fetch: fetchTelegram, intervalMs: 3 * MINUTE }, // public channels' web previews, no login
   github: { fetch: fetchGitHub, intervalMs: 30 * MINUTE }, // today / week / month, then per language
   producthunt: { fetch: fetchProductHunt, intervalMs: 15 * MINUTE },
