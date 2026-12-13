@@ -3,7 +3,7 @@ import type { Cheerio, CheerioAPI } from "cheerio";
 import type { Element } from "domhandler"; // cheerio's own node types
 
 import { clip } from "../media.js";
-import type { RawItem } from "../types.js";
+import type { Platform, RawItem } from "../types.js";
 import { withArticleMeta } from "./article.js";
 import { fetchText } from "./http.js";
 
@@ -60,11 +60,11 @@ function imageOf($: CheerioAPI, item: Cheerio<Element>, link: string): string | 
 }
 
 /** One outlet feed (RSS 2.0 or Atom) -> stories; the site's domain is the author (feed titles read "RSS: News"). */
-export function parseOutletFeed(xml: string): RawItem[] {
+export function parseOutletFeed(xml: string, platform: Platform = "news", limit = PER_FEED): RawItem[] {
   const $ = cheerio.load(xml, { xml: true });
   return $("item, entry")
     .toArray()
-    .slice(0, PER_FEED) // feeds list newest first; parsing the rest would be wasted work
+    .slice(0, limit) // feeds list newest first; parsing the rest would be wasted work
     .flatMap((el) => {
       const item = $(el);
       const title = clip(item.children("title").first().text(), 300);
@@ -73,7 +73,7 @@ export function parseOutletFeed(xml: string): RawItem[] {
       const date = Date.parse(firstText(item, DATE_SELECTORS));
       return [
         {
-          platform: "news" as const,
+          platform,
           title,
           url,
           author: new URL(url).hostname.replace(/^www\./, ""),

@@ -82,12 +82,14 @@ describe("News sites (publisher feeds)", () => {
     expect(fetchText.mock.calls[0]![0]).toMatch(/^https:\/\/news\.google\.com\/rss\/search\?q=news(%20|\+)after%3A/);
   });
 
-  it("refreshes from the world-news outlets plus the next interest's, never Google News", async () => {
+  it("refreshes from the world-news outlets plus the next interest's and the wire-service search", async () => {
     fetchText.mockResolvedValue(RSS);
     const page = await fetchNews(null);
     const urls = fetchText.mock.calls.map((c) => c[0] as string);
     expect(urls).toEqual(expect.arrayContaining([...INTERESTS[0]!.feeds]));
-    expect(urls.some((u) => u.includes("news.google.com"))).toBe(false);
+    const google = urls.filter((u) => u.includes("news.google.com"));
+    expect(google).toHaveLength(1); // only the Reuters / AP / Bloomberg search, never week paging
+    expect(decodeURIComponent(google[0]!)).toContain("site:reuters.com");
     expect(page.next).toBe("0");
   });
 
