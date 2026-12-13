@@ -17,7 +17,6 @@ const LOGO: Record<Platform, string> = {
   github: "M8.5 6 2 12l6.5 6 1.5-1.5L5 12l5-4.5zm7 0L14 7.5l5 4.5-5 4.5 1.5 1.5L22 12z",
   producthunt: "M12 3 22 20H2z",
   substack: "M3 4h18v3H3zm0 5h18v3H3zm0 5h18v7l-9-4-9 4z",
-  arxiv: "M6 2h9l5 5v15H6z",
   devto: "M3 4h18v13H10l-5 4v-4H3z",
 };
 

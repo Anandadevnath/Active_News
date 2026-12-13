@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "news", "trends", "telegram", "github", "producthunt", "substack", "arxiv", "devto"] as const;
+export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "news", "trends", "telegram", "github", "producthunt", "substack", "devto"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 /** One comment or reply, with its replies nested. */
 export interface Comment {
@@ -83,8 +83,6 @@ export interface SuggestPage {
   suggestions: Suggestion[];
 }
 
-/** Platforms the server cannot search live (only its collected stories match a query), so a topic search on them finds almost nothing. */
-export const NO_LIVE_SEARCH: ReadonlySet<string> = new Set(["trends", "telegram", "producthunt", "substack", "arxiv", "devto"]);
 
 export const PLATFORM_LABEL: Record<Platform, string> = {
   youtube: "YouTube",
@@ -102,7 +100,6 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   github: "GitHub",
   producthunt: "Product Hunt",
   substack: "Substack",
-  arxiv: "arXiv",
   devto: "DEV",
 };
 

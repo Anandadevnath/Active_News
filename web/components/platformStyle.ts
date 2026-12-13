@@ -17,7 +17,6 @@ export const ACCENT: Record<Platform, { text: string; border: string; tint: stri
   github: { text: "text-github", border: "border-github", tint: "bg-github/10" },
   producthunt: { text: "text-producthunt", border: "border-producthunt", tint: "bg-producthunt/10" },
   substack: { text: "text-substack", border: "border-substack", tint: "bg-substack/10" },
-  arxiv: { text: "text-arxiv", border: "border-arxiv", tint: "bg-arxiv/10" },
   devto: { text: "text-devto", border: "border-devto", tint: "bg-devto/10" },
 };
 

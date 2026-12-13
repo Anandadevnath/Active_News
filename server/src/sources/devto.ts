@@ -39,3 +39,10 @@ export async function fetchDevTo(cursor: string | null): Promise<Page> {
   const articles = await fetchJson<DevArticle[]>(`https://dev.to/api/articles?top=30&per_page=${PER_PAGE}&page=${page}`);
   return { items: articles.map(parseDevArticle).filter((i): i is RawItem => i !== null), next: articles.length === PER_PAGE && page < MAX_PAGE ? String(page + 1) : null };
 }
+
+/** DEV's own article search, newest and most-liked mixed by its relevance. */
+export async function searchDevTo(query: string, page: number): Promise<RawItem[]> {
+  if (page + 1 > MAX_PAGE) return [];
+  const articles = await fetchJson<DevArticle[]>(`https://dev.to/api/articles/search?q=${encodeURIComponent(query)}&per_page=${PER_PAGE}&page=${page + 1}`);
+  return articles.map(parseDevArticle).filter((i): i is RawItem => i !== null);
+}

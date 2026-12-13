@@ -60,3 +60,10 @@ export async function fetchTelegram(cursor: string | null): Promise<Page> {
   const next = done.filter((p) => p.items.length > 0).map((p) => `${p.channel}:${Math.min(...p.items.map(idOf))}`);
   return { items: items.sort((a, b) => Date.parse(b.publishedAt ?? "") - Date.parse(a.publishedAt ?? "")), next: next.length > 0 ? next.join(",") : null };
 }
+
+/** Telegram's own per-channel search (t.me/s/<channel>?q=); one page, each channel's best matches. */
+export async function searchTelegram(query: string, page: number): Promise<RawItem[]> {
+  if (page > 0) return [];
+  const pages = await Promise.allSettled(CHANNELS.map(async (c) => parseChannel(await fetchText(`https://t.me/s/${c}?q=${encodeURIComponent(query)}`, 10_000, MAX_BYTES), c)));
+  return pages.flatMap((p) => (p.status === "fulfilled" ? p.value : [])).sort((a, b) => Date.parse(b.publishedAt ?? "") - Date.parse(a.publishedAt ?? ""));
+}

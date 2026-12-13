@@ -5,7 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { getFeed, newSeed, searchNews } from "@/lib/api";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
-import { NO_LIVE_SEARCH, PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
+import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
 
 import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
@@ -77,9 +77,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
   const gridObserver = useRef<ResizeObserver | null>(null);
   const shelfDecided = useRef(false);
   const shownAny = useRef(false); // a story is on screen: later loads give up on seen pages sooner
-  // the custom feed on a platform with no live search shows that platform's own feed: topic searches there find almost nothing
-  const ownFeed = Boolean(topics) && NO_LIVE_SEARCH.has(filter);
-  const isSearch = query.length > 0 && !ownFeed;
+  const isSearch = query.length > 0;
 
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
   const firstSearchPage = useCallback(async () => {

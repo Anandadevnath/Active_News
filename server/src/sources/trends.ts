@@ -4,6 +4,7 @@ import { clip } from "../media.js";
 import type { Page, RawItem } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchText } from "./http.js";
+import { filterByQuery } from "../feed.js";
 import { stepOf } from "./interests.js";
 
 /** Google Trends "trending now" from its public RSS: each story is a trending search with the news behind it. One country per page. */
@@ -64,4 +65,12 @@ export async function fetchTrends(cursor: string | null): Promise<Page> {
   const step = stepOf(cursor);
   const items = parseTrends(await fetchText(`https://trends.google.com/trending/rss?geo=${GEOS[step]}`));
   return { items, next: step + 1 < GEOS.length ? String(step + 1) : null };
+}
+
+/** Google Trends has no search: read every country's trending list and keep the stories that match. One page. */
+export async function searchTrends(query: string, page: number): Promise<RawItem[]> {
+  if (page > 0) return [];
+  const lists = await Promise.allSettled(GEOS.map(async (g) => parseTrends(await fetchText(`https://trends.google.com/trending/rss?geo=${g}`))));
+  const all = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
+  return filterByQuery([...new Map(all.map((i) => [i.url, i])).values()], (i) => `${i.title} ${i.description}`, query);
 }

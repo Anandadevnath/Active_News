@@ -4,6 +4,7 @@ import { parseDevArticle } from "../src/sources/devto.js";
 import { parseOutletFeed } from "../src/sources/outlets.js";
 import { parseGem, parseTrending } from "../src/sources/github.js";
 import { parseChannel } from "../src/sources/telegram.js";
+import { parseSubstackPost } from "../src/sources/feeds.js";
 import { parseTrends } from "../src/sources/trends.js";
 
 describe("Google Trends", () => {
@@ -25,6 +26,13 @@ describe("GitHub hidden gems", () => {
   it("labels low-star repos as hidden gems with star count and language", () => {
     expect(parseGem({ full_name: "a/b", html_url: "https://github.com/a/b", description: "Tiny tool", language: "Go", stargazers_count: 42, created_at: "2026-11-01T00:00:00Z" })).toMatchObject({ title: "a/b", author: "Hidden gem · Go", metrics: { score: 42 } });
     expect(parseGem({ full_name: "a/b", html_url: "http://evil", stargazers_count: 1 })).toBeNull();
+  });
+});
+
+describe("Substack search", () => {
+  it("maps a post with author, subtitle and reaction counts; drops posts without an https link", () => {
+    expect(parseSubstackPost({ title: "Anime picks", canonical_url: "https://x.substack.com/p/a", subtitle: "Six shows", reaction_count: 229, comment_count: 27, publishedBylines: [{ name: "Ann" }] })).toMatchObject({ title: "Anime picks", author: "Ann", description: "Six shows", metrics: { score: 229, comments: 27 } });
+    expect(parseSubstackPost({ title: "x", canonical_url: "http://x" })).toBeNull();
   });
 });
 
@@ -57,7 +65,7 @@ describe("DEV", () => {
 
 describe("feed platforms", () => {
   it("tags outlet feed items with the platform asked for", () => {
-    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title><link rel="alternate" href="https://arxiv.org/abs/1"/></entry></feed>`;
-    expect(parseOutletFeed(xml, "arxiv")[0]).toMatchObject({ platform: "arxiv", title: "Paper" });
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title><link rel="alternate" href="https://www.producthunt.com/posts/ps/1"/></entry></feed>`;
+    expect(parseOutletFeed(xml, "producthunt")[0]).toMatchObject({ platform: "producthunt", title: "Paper" });
   });
 });

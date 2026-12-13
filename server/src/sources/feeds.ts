@@ -1,10 +1,12 @@
-import type { Page, Platform } from "../types.js";
-import { fetchText } from "./http.js";
+import { filterByQuery } from "../feed.js";
+import { clip } from "../media.js";
+import type { Page, Platform, RawItem } from "../types.js";
+import { isoOrNull, rawItem } from "./feedItem.js";
+import { fetchJson, fetchText } from "./http.js";
 import { stepOf } from "./interests.js";
 import { parseOutletFeed } from "./outlets.js";
-import { spaced } from "./spaced.js";
 
-/** Platforms that are plain RSS / Atom feeds: Product Hunt, Substack publications, arXiv. */
+/** Platforms that are plain RSS / Atom feeds: Product Hunt and Substack publications. */
 const FEED_MAX_BYTES = 5 * 1024 * 1024;
 
 async function readFeeds(platform: Platform, urls: readonly string[]): Promise<Page["items"]> {
@@ -30,15 +32,42 @@ export async function fetchSubstack(): Promise<Page> {
   return { items: await readFeeds("substack", SUBSTACKS.map((h) => `https://${h}/feed`)), next: null };
 }
 
-const ARXIV_CATEGORIES = ["cs.AI", "cs.LG", "cs.CL", "cs.CV", "physics", "math", "q-bio", "stat", "econ", "astro-ph"];
-const ARXIV_PER_PAGE = 10;
-const ARXIV_MAX_START = 300;
-const arxivQueue = spaced(3_000); // arXiv asks for one request every 3 s
+/** Product Hunt has no feed search: read today's launches and every category, keep the matches. One page. */
+export async function searchProductHunt(query: string, page: number): Promise<RawItem[]> {
+  if (page > 0) return [];
+  const urls = ["https://www.producthunt.com/feed", ...PH_CATEGORIES.map((c) => `https://www.producthunt.com/feed?category=${c}`)];
+  const lists = await Promise.allSettled(urls.map(async (url) => parseOutletFeed(await fetchText(url, 10_000, FEED_MAX_BYTES), "producthunt", 100)));
+  const all = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
+  return filterByQuery([...new Map(all.map((i) => [i.url, i])).values()], (i) => `${i.title} ${i.description}`, query);
+}
 
-/** cursor null (live refresh) = the newest papers of each category; cursor n = the n-th paper onward. */
-export async function fetchArxiv(cursor: string | null): Promise<Page> {
-  const start = stepOf(cursor);
-  const urls = ARXIV_CATEGORIES.map((cat) => `https://export.arxiv.org/api/query?search_query=cat:${cat}&sortBy=submittedDate&sortOrder=descending&start=${start}&max_results=${ARXIV_PER_PAGE}`);
-  const items = (await Promise.all(urls.map((url) => arxivQueue(async () => parseOutletFeed(await fetchText(url, 15_000, FEED_MAX_BYTES), "arxiv"))))).flat();
-  return { items, next: items.length > 0 && start + ARXIV_PER_PAGE < ARXIV_MAX_START ? String(start + ARXIV_PER_PAGE) : null };
+interface SubstackPost {
+  title?: string;
+  canonical_url?: string;
+  subtitle?: string | null;
+  description?: string | null;
+  cover_image?: string | null;
+  post_date?: string;
+  reaction_count?: number;
+  comment_count?: number;
+  publishedBylines?: { name?: string }[];
+}
+
+export function parseSubstackPost(p: SubstackPost): RawItem | null {
+  if (!p.title || !p.canonical_url?.startsWith("https://")) return null;
+  return rawItem("substack", {
+    title: clip(p.title, 300),
+    url: p.canonical_url,
+    author: p.publishedBylines?.[0]?.name ?? "",
+    description: clip(p.subtitle || p.description || ""),
+    publishedAt: isoOrNull(p.post_date),
+    thumbnail: p.cover_image?.startsWith("https://") ? p.cover_image : null,
+    metrics: { score: p.reaction_count, comments: p.comment_count },
+  });
+}
+
+/** Substack's own post search across every publication. */
+export async function searchSubstack(query: string, page: number): Promise<RawItem[]> {
+  const res = await fetchJson<{ results?: SubstackPost[] }>(`https://substack.com/api/v1/post/search?query=${encodeURIComponent(query)}&page=${page}&includePlatformResults=true`);
+  return (res.results ?? []).flatMap((p) => parseSubstackPost(p) ?? []);
 }
