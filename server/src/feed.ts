@@ -1,4 +1,5 @@
-import type { NewsItem } from "./types.js";
+import { engagement } from "./heat.js";
+import type { NewsItem, Sort } from "./types.js";
 
 /** Hottest first. Ties (each platform's #1 is 100) are broken by platform rank, so platforms interleave. */
 export function byHeat(a: NewsItem, b: NewsItem): number {
@@ -69,6 +70,15 @@ export const timeOf = (i: NewsItem): number => (i.publishedAt ? Date.parse(i.pub
 /** Newest first; undated stories last, hottest first among equals. */
 export function byTime(a: NewsItem, b: NewsItem): number {
   return timeOf(b) - timeOf(a) || byHeat(a, b);
+}
+
+/** The order of every sort but hot (which shuffles per visit); fresh windows count back from `now`. */
+export function orderOf(sort: Exclude<Sort, "hot">, now: number): (a: NewsItem, b: NewsItem) => number {
+  const fresh = (i: NewsItem, hours: number) => (timeOf(i) > now - hours * 3_600_000 ? 1 : 0);
+  if (sort === "latest") return byTime;
+  if (sort === "rising") return (a, b) => Number(b.rising) - Number(a.rising) || fresh(b, 6) - fresh(a, 6) || byHeat(a, b);
+  if (sort === "top") return (a, b) => fresh(b, 24) - fresh(a, 24) || engagement(b.metrics) - engagement(a.metrics) || byHeat(a, b);
+  return (a, b) => (b.metrics.comments ?? 0) - (a.metrics.comments ?? 0) || byHeat(a, b);
 }
 
 // question and filler words: "why is rice price rising" searches for "rice price rising"

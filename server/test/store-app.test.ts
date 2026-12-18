@@ -482,3 +482,23 @@ describe("Latest sort across platforms", () => {
     expect(page.items.map((i) => i.url)).toEqual(["https://c1", "https://r1", "https://c2", "https://c3"]);
   });
 });
+
+describe("Top, discussed and rising sorts", () => {
+  it("orders by comments, by today's engagement, and puts fresh stories first for rising", async () => {
+    const now = Date.now();
+    const at = (url: string, score: number, comments: number, hoursAgo: number) => ({
+      ...item(url, score),
+      metrics: { score, comments },
+      publishedAt: new Date(now - hoursAgo * 3_600_000).toISOString(),
+    });
+    const sources = {
+      hackernews: { intervalMs: 1000, fetch: async () => ({ items: [at("https://old-big", 900, 1, 48), at("https://chatty", 5, 300, 20), at("https://fresh", 50, 2, 1)], next: null }) },
+    } satisfies Partial<Record<Platform, SourceDef>>;
+    const store = new NewsStore(sources);
+    await store.refresh("hackernews");
+    const urls = async (sort: "top" | "discussed" | "rising") => (await store.feed("hackernews", 0, 10, 7, sort)).items.map((i) => i.url);
+    expect(await urls("discussed")).toEqual(["https://chatty", "https://fresh", "https://old-big"]);
+    expect(await urls("top")).toEqual(["https://chatty", "https://fresh", "https://old-big"]); // 48 h old drops behind today's
+    expect((await urls("rising"))[0]).toBe("https://fresh");
+  });
+});

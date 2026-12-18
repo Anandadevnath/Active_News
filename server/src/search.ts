@@ -1,4 +1,4 @@
-import { byHeat, dedupe, filterByQuery, namedMatch, relevance } from "./feed.js";
+import { byHeat, dedupe, filterByQuery, namedMatch, orderOf, relevance } from "./feed.js";
 import { scoreItems } from "./heat.js";
 import { LatestMerge, type StreamKey, type StreamRead } from "./latest.js";
 import { SearchCache } from "./search-cache.js";
@@ -92,6 +92,12 @@ export class Searcher {
    * searching in `pending`); the page keeps building, so asking again returns it.
    */
   async search(query: string, filter: Filter, page: number, sort: Sort = "hot", fast = false): Promise<SearchPage> {
+    const result = await this.ranked(query, filter, page, sort, fast);
+    // rising, top and discussed reorder each page of the best-match search
+    return sort === "hot" || sort === "latest" ? result : { ...result, items: [...result.items].sort(orderOf(sort, this.now())) };
+  }
+
+  private async ranked(query: string, filter: Filter, page: number, sort: Sort, fast: boolean): Promise<SearchPage> {
     const run = this.run(query, filter, page, sort);
     if (fast) {
       const quick = await Promise.race([run.full, new Promise<null>((r) => setTimeout(() => r(null), QUICK_MS).unref())]);

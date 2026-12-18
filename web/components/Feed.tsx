@@ -45,6 +45,9 @@ function Wordmark({ onClick }: { onClick: () => void }) {
   );
 }
 
+const FEED_HEADING: Record<Sort, string> = { hot: "Being discussed", latest: "Newest first", rising: "Rising now", top: "Top today", discussed: "Most discussed" };
+const SEARCH_HEADING: Record<Sort, string> = { hot: "Results", latest: "Newest results", rising: "Rising results", top: "Top results", discussed: "Most discussed results" };
+
 export function Feed() {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("hot");
@@ -221,10 +224,8 @@ export function Feed() {
   const heading = customActive
     ? `Your custom feed: ${picked.join(", ")}`
     : query
-      ? `${sort === "latest" ? "Newest results" : "Results"} for “${query}”`
-      : sort === "latest"
-        ? "Newest first"
-        : "Being discussed";
+      ? `${SEARCH_HEADING[sort]} for “${query}”`
+      : FEED_HEADING[sort];
 
   // the docked guide and the drawer share these handlers: closing a drawer that is not open does nothing
   const guide = (mini: boolean) => (

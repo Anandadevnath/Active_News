@@ -4,7 +4,7 @@ import { readInBrowser } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus, type Sort } from "@/lib/types";
 
-import { ClockIcon, FlameIcon, HomeIcon, SlidersIcon } from "./icons";
+import { ArrowUpIcon, ChatIcon, ClockIcon, FlameIcon, HomeIcon, SlidersIcon, TrendingIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
 import { PlatformLogo } from "./PlatformLogo";
 
@@ -18,6 +18,14 @@ const DOT: Record<State, string> = {
 };
 
 const stateOf = (s: SourceStatus | undefined): State => (!s ? "wait" : s.refreshing ? "busy" : s.error && s.count === 0 ? "down" : "ok");
+
+const SORT_OPTIONS: { sort: Sort; label: string; title: string; Icon: typeof FlameIcon }[] = [
+  { sort: "hot", label: "Hot", title: "Most talked about right now", Icon: FlameIcon },
+  { sort: "rising", label: "Rising", title: "Gaining attention fastest", Icon: TrendingIcon },
+  { sort: "top", label: "Top today", title: "Most liked in the last 24 hours", Icon: ArrowUpIcon },
+  { sort: "discussed", label: "Most discussed", title: "Most comments and replies", Icon: ChatIcon },
+  { sort: "latest", label: "Latest", title: "Newest posts first", Icon: ClockIcon },
+];
 
 const ROW = `flex h-10 w-full items-center gap-4 rounded-md px-3 text-left text-sm text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:font-semibold aria-pressed:text-white ${FOCUS}`;
 const MINI_ROW = `flex w-full flex-col items-center gap-1.5 rounded-md px-1 py-3.5 text-[10px] leading-none text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white ${FOCUS}`;
@@ -77,18 +85,14 @@ export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, no
         </li>
       </Group>
       <Group title="Sort by" mini={mini}>
-        <li>
-          <button type="button" className={row} aria-pressed={sort === "hot"} onClick={() => onSort("hot")} title="Most discussed right now">
-            <FlameIcon className={icon} />
-            Hot
-          </button>
-        </li>
-        <li>
-          <button type="button" className={row} aria-pressed={sort === "latest"} onClick={() => onSort("latest")} title="Newest posts first">
-            <ClockIcon className={icon} />
-            Latest
-          </button>
-        </li>
+        {SORT_OPTIONS.map(({ sort: s, label, title, Icon }) => (
+          <li key={s}>
+            <button type="button" className={row} aria-pressed={sort === s} onClick={() => onSort(s)} title={title}>
+              <Icon className={icon} />
+              {label}
+            </button>
+          </li>
+        ))}
       </Group>
       <Group title="Platforms" mini={mini}>
         {PLATFORMS.filter((p) => statuses[p]).map((p) => {

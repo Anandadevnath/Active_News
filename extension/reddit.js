@@ -103,5 +103,8 @@ export const SUBREDDITS = ["worldnews", "news", "politics", "UpliftingNews", "te
 export function feedUrl(sort, after) {
   const params = new URLSearchParams({ limit: "100", raw_json: "1" });
   if (after && AFTER_RE.test(after)) params.set("after", after);
-  return `https://www.reddit.com/r/${SUBREDDITS.join("+")}/${sort === "latest" ? "new" : "hot"}.json?${params}`;
+  if (sort === "top") params.set("t", "day");
+  // discussed: Reddit has no such listing, hot comes closest
+  const listing = sort === "latest" ? "new" : sort === "rising" || sort === "top" ? sort : "hot";
+  return `https://www.reddit.com/r/${SUBREDDITS.join("+")}/${listing}.json?${params}`;
 }

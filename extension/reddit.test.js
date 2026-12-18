@@ -60,6 +60,12 @@ test("feedUrl reads every feed subreddit, hot or new, and ignores a bad after to
   assert.equal(hot.pathname, `/r/${SUBREDDITS.join("+")}/hot.json`);
   assert.equal(hot.searchParams.get("after"), "t3_abc123");
   assert.equal(new URL(feedUrl("latest", null)).pathname.endsWith("/new.json"), true);
+  assert.equal(new URL(feedUrl("rising", null)).pathname.endsWith("/rising.json"), true);
+  const top = new URL(feedUrl("top", null));
+  assert.equal(top.pathname.endsWith("/top.json"), true);
+  assert.equal(top.searchParams.get("t"), "day");
+  assert.equal(new URL(feedUrl("discussed", null)).pathname.endsWith("/hot.json"), true);
+  assert.equal(new URL(feedUrl("constructor", null)).pathname.endsWith("/hot.json"), true);
   assert.equal(new URL(feedUrl("hot", "&evil=1")).searchParams.get("after"), null);
 });
 

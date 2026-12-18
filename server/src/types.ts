@@ -91,5 +91,9 @@ export interface Story {
 
 export type Filter = Platform | "all";
 
-/** hot: heat, shuffled per visit; latest: newest first. */
-export type Sort = "hot" | "latest";
+/**
+ * hot: heat, shuffled per visit; latest: newest first; rising: gaining fastest, then fresh (6 h) and hot;
+ * top: most engagement among the last 24 h's posts; discussed: most comments.
+ */
+export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
+export type Sort = (typeof SORTS)[number];

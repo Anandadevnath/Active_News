@@ -4,7 +4,7 @@ import express, { type Express, type Request, type RequestHandler } from "expres
 import type { Searcher } from "./search.js";
 import { loadStory } from "./story.js";
 import type { NewsStore } from "./store.js";
-import { PLATFORMS, type Filter, type NewsItem, type Platform, type Sort, type SourceStatus } from "./types.js";
+import { PLATFORMS, SORTS, type Filter, type NewsItem, type Platform, type Sort, type SourceStatus } from "./types.js";
 
 const HEARTBEAT_MS = 25_000;
 const MAX_OFFSET = 1_000_000;
@@ -26,9 +26,9 @@ function parseFilter(value: unknown): Filter {
 }
 
 function parseSort(value: unknown): Sort {
-  if (value === undefined || value === "hot") return "hot";
-  if (value === "latest") return "latest";
-  throw new BadRequest('sort must be "hot" or "latest"');
+  if (value === undefined) return "hot";
+  if (SORTS.includes(value as Sort)) return value as Sort;
+  throw new BadRequest(`sort must be one of: ${SORTS.join(", ")}`);
 }
 
 function parseInt(value: unknown, name: string, fallback: number, max: number, min = 0): number {

@@ -1,6 +1,6 @@
 import { EventEmitter } from "node:events";
 
-import { byHeat, byTime, interleave, keywords, roundsFor, shuffleByHeat, topByShuffledHeat } from "./feed.js";
+import { byHeat, interleave, orderOf, keywords, roundsFor, shuffleByHeat, topByShuffledHeat } from "./feed.js";
 import { itemId, rememberEngagement, scoreItems, type Seen } from "./heat.js";
 import type { SourceDef } from "./sources/index.js";
 import type { FeedPage, Filter, NewsItem, Platform, RawItem, Sort, SourceStatus, Suggestion } from "./types.js";
@@ -43,7 +43,7 @@ export class NewsStore extends EventEmitter {
   private engagement = new Map<Platform, Map<string, Seen>>();
   private loading = new Map<Platform, Promise<void>>();
   private combined: readonly NewsItem[] | null = null;
-  private latest = new Map<Filter, readonly NewsItem[]>(); // newest-first lists, rebuilt after each rescore
+  private fixed = new Map<string, readonly NewsItem[]>(); // each non-hot sort's list per filter, rebuilt after each rescore
   private timers: NodeJS.Timeout[] = [];
   private retries = new Map<Platform, NodeJS.Timeout>(); // at most one pending empty-platform retry each, so failing intervals do not stack chains
   private stops: (() => void)[] = []; // live streams
@@ -76,7 +76,7 @@ export class NewsStore extends EventEmitter {
    * first within the round), so deep scrolling stays mixed instead of draining into the biggest pool.
    */
   items(filter: Filter = "all", seed?: number, sort: Sort = "hot"): readonly NewsItem[] {
-    if (sort === "latest") return this.newest(filter);
+    if (sort !== "hot") return this.inOrder(filter, sort);
     const ordered = (p: Platform) => {
       const list = this.scored.get(p) ?? [];
       return seed === undefined ? list : shuffleByHeat(list, seed);
@@ -92,7 +92,7 @@ export class NewsStore extends EventEmitter {
    * shuffles a few hundred stories instead of every story in the pool.
    */
   private ranked(filter: Filter, seed: number | undefined, sort: Sort, n: number): readonly NewsItem[] {
-    if (sort === "latest" || seed === undefined) return this.items(filter, seed, sort).slice(0, n); // cached orders
+    if (sort !== "hot" || seed === undefined) return this.items(filter, seed, sort).slice(0, n); // cached orders
     if (filter !== "all") return topByShuffledHeat(this.scored.get(filter) ?? [], seed, n);
     const lists = this.platforms().map((p) => this.scored.get(p) ?? []);
     const rounds = roundsFor(lists.map((l) => l.length), n);
@@ -106,22 +106,24 @@ export class NewsStore extends EventEmitter {
   }
 
   /**
-   * Every collected story newest first; undated stories go last, hottest first among them. "all" takes the
-   * newest remaining story of each platform per round, so a platform with thousands of posts (4chan) cannot bury the rest.
+   * Every collected story in a fixed order (latest: newest first, undated last). "all" takes the first remaining
+   * story of each platform per round, so a platform with thousands of posts (4chan) cannot bury the rest.
    */
-  private newest(filter: Filter): readonly NewsItem[] {
-    const cached = this.latest.get(filter);
+  private inOrder(filter: Filter, sort: Exclude<Sort, "hot">): readonly NewsItem[] {
+    const key = `${sort}\u0000${filter}`;
+    const cached = this.fixed.get(key);
     if (cached) return cached;
-    const sorted = (p: Platform) => [...(this.scored.get(p) ?? [])].sort(byTime);
+    const order = orderOf(sort, this.now());
+    const sorted = (p: Platform) => [...(this.scored.get(p) ?? [])].sort(order);
     const list =
       filter === "all"
         ? (() => {
             const lists = this.platforms().map(sorted);
             const rounds = Math.max(0, ...lists.map((l) => l.length));
-            return Array.from({ length: rounds }, (_, r) => lists.flatMap((l) => (l[r] ? [l[r]] : [])).sort(byTime)).flat();
+            return Array.from({ length: rounds }, (_, r) => lists.flatMap((l) => (l[r] ? [l[r]] : [])).sort(order)).flat();
           })()
         : sorted(filter);
-    this.latest.set(filter, list);
+    this.fixed.set(key, list);
     return list;
   }
 
@@ -201,7 +203,7 @@ export class NewsStore extends EventEmitter {
     this.engagement.set(platform, rememberEngagement(items, at));
     this.scored.set(platform, items.sort(byHeat));
     this.combined = null;
-    this.latest.clear();
+    this.fixed.clear();
   }
 
   private async run(platform: Platform, task: () => Promise<void>): Promise<void> {

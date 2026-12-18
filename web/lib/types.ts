@@ -22,8 +22,9 @@ export interface Story {
 
 export type Filter = Platform | "all";
 
-/** hot: heat, shuffled per visit; latest: newest first. Keep in sync with server/src/types.ts. */
-export type Sort = "hot" | "latest";
+/** See server/src/types.ts, which this list mirrors. */
+export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
+export type Sort = (typeof SORTS)[number];
 
 export type Video = { kind: "youtube"; id: string } | { kind: "file"; url: string };
 
