@@ -2,7 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getFeed, newSeed, searchNews } from "@/lib/api";
+import { getFeed, liveRedditSwap, newSeed, prefetchLiveReddit, searchNews } from "@/lib/api";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
@@ -129,11 +129,26 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
     [topics, filter, sort],
   );
 
+  /** With the extension: the archive Reddit posts just shown are replaced in place by live ones as they arrive. */
+  const swapInLive = useCallback(
+    async (shown: NewsItem[]) => {
+      const swap = await liveRedditSwap(shown, seed.current!, sort);
+      const fresh = new Map<string, NewsItem>();
+      for (const [oldId, item] of swap) {
+        // check and record in one step, like a page's items: a live post already on screen is not shown twice
+        if (!ids.current.has(item.id) && !hidden.current?.has(item.id) && Boolean(ids.current.add(item.id))) fresh.set(oldId, item);
+      }
+      if (fresh.size > 0) setItems((prev) => prev.map((i) => fresh.get(i.id) ?? i));
+    },
+    [sort],
+  );
+
   const loadMore = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
     hidden.current ??= includeSeen || isSearch ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
+    if (!isSearch) prefetchLiveReddit(seed.current, sort); // live Reddit loads while the server page does
     try {
       const limit = shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
       for (let attempt = 0; ; attempt += 1) {
@@ -155,6 +170,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
         const visible = unique.filter((i) => !hidden.current!.has(i.id));
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
+        if (!isSearch) void swapInLive(visible);
         if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
@@ -171,7 +187,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics]);
+  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive]);
 
   // Load the next page whenever the bottom sentinel comes near the viewport.
   useEffect(() => {
