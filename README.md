@@ -4,7 +4,7 @@
 
 ### Everything the internet is posting, on every interest, in one live feed
 
-YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · X · news sites, merged into one endless, self-updating page.
+YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · X · news sites · Google Trends · GitHub · Product Hunt · Substack · DEV, merged into one endless, self-updating page.
 
 [![TypeScript](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
 [![Next.js](https://img.shields.io/badge/Next.js-16-000000?logo=nextdotjs&logoColor=white)](https://nextjs.org/)
@@ -13,7 +13,7 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Ins
 [![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Vitest](https://img.shields.io/badge/tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 
-[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Deploy](#deploy) · [Known limits](#known-limits)
+[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Browser extension](#browser-extension-live-reddit-x-and-instagram) · [Deploy](#deploy) · [Known limits](#known-limits)
 
 <br />
 
@@ -25,11 +25,12 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Ins
 
 ## Features
 
-- **Ten sources, one feed.** Stories from YouTube, Reddit, Hacker News, every work-safe 4chan board, Bluesky, Mastodon, Lemmy, Instagram, X and thousands of news sites, interleaved so no single platform takes over.
+- **Fifteen sources, one feed.** Stories from YouTube, Reddit, Hacker News, every work-safe 4chan board, Bluesky, Mastodon, Lemmy, Instagram, X, thousands of news sites, Google Trends, GitHub, Product Hunt, Substack and DEV, interleaved so no single platform takes over.
 - **Every interest, not just news.** 18 interests (news, tech, AI, gaming, music, movies & TV, anime, sports, science, money, food, fitness, travel, cars, fun, learning, art, books) drive what each platform is read for. Each refresh reads the next interests in turn, so all of them stay current.
 - **Live.** New Hacker News stories arrive through its official live stream within seconds. The server polls every other platform on its own timer (Bluesky every minute) and pushes changes to the browser over Server-Sent Events. New stories slide in at the top on their own, or behind an "↑ N new stories" button if you have scrolled down.
 - **Endless scroll.** Every platform pages deeper as you scroll, back through its archive, so the feed and search do not run out.
-- **Hot or Latest.** Hot ranks by how fast stories are being discussed; Latest shows the newest posts first, one platform at a time so a busy platform cannot bury the rest.
+- **Five ways to sort.** Hot ranks by how fast stories are being discussed; Rising puts the fastest-growing and newest (6 h) stories first; Top today shows the most liked posts of the last 24 hours; Most discussed shows the most comments and replies; Latest shows the newest posts first. Every sort takes one story per platform per round, so a busy platform cannot bury the rest.
+- **Live Reddit, X and Instagram through the reader's own browser.** On a computer, the [browser extension](#browser-extension-live-reddit-x-and-instagram) reads these three with the reader's own logins, so the server needs no accounts and no one account carries every visitor's reading. Phones skip the extension and get everything else, with Reddit from the archive.
 - **Fresh on every reload.** Each visit shuffles stories of similar heat, and stories you have already seen are hidden for 12 hours (stored in your browser only).
 - **Shows what each platform has:**
   - videos play in the page (YouTube, plus 4chan clips);
@@ -38,11 +39,11 @@ YouTube · Reddit · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Ins
 - **Heat score.** Each story gets a 0–100 heat score from engagement per hour and its growth since the last refresh. The fastest risers get a **Rising** badge.
 - **Search anything, including questions.** Searches every platform live and keeps paging as you scroll: "one piece" returns over 1,500 results across the first six pages, and "why is rice price rising" finds stories on six platforms. Question words are ignored; results must contain the topic's words, best matches come first, and when nothing has every keyword the search gives up generic words like "make" or "best" before topic words.
 - **Fast.** The first search results show in about 1.5 s while slow platforms (X, Reddit) finish; the next page is prepared while you read. A full feed page never waits for a slow platform, and the server saves its stories (to `server/.cache/pool.json` every 2 minutes, or to Postgres every 10 minutes when `DATABASE_URL` is set), so a restart serves the feed at once.
-- **Newest first, everywhere.** Hot and Latest work in the feed and in search. Searches open in Latest: results from every platform are merged newest to oldest across every page, so scrolling never jumps back to newer posts.
+- **Every sort, everywhere.** All five sorts work in the feed and in search. Latest search merges every platform's results newest to oldest across every page, so scrolling never jumps back to newer posts; Rising, Top today and Most discussed reorder each page of the best-match results.
 
 ## Quick start
 
-**Requirements:** Node.js 20+, Python 3.13 with [uv](https://docs.astral.sh/uv/), and git.
+**Requirements:** Node.js 22.12+, Python 3.13 with [uv](https://docs.astral.sh/uv/), and git.
 
 ```bash
 # 1. Node dependencies (server + web workspaces)
@@ -65,8 +66,9 @@ Open **http://localhost:3000**. The API runs on http://127.0.0.1:4000.
 | `npm run dev` | Starts the API and the site with hot reload |
 | `npm start` | Starts both without hot reload |
 | `npm run build` | Builds the site for production |
-| `npm test` | Runs the server tests (Vitest) |
+| `npm test` | Runs the server tests (Vitest) and the extension tests (`node --test`) |
 | `npm run typecheck` | Type-checks the server and the site |
+| `npm run pack:extension` | Rebuilds the X request signer and packs `web/public/active-news-extension.zip`, the file the site's Download button serves |
 
 ## How it works
 
@@ -117,14 +119,16 @@ The interests, their subreddits and news outlets live in [`server/src/sources/in
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/feed?platform=&offset=&limit=&seed=&sort=` | A page of the feed. `platform` is `all` or one platform; `limit` is at most 60; `sort` is `hot` or `latest` |
-| `GET /api/search?q=&platform=&page=&sort=&fast=` | Search results, `hot` or `latest`, limited to 30 requests per minute per client. `fast=1` answers within about 1.5 s with what the quick platforms found (`partial: true`, slow ones in `pending`); ask again without it for the full page. The next page is built in the background |
+| `GET /api/feed?platform=&offset=&limit=&seed=&sort=` | A page of the feed. `platform` is `all` or one platform; `limit` is at most 60; `sort` is `hot`, `rising`, `top`, `discussed` or `latest` |
+| `GET /api/search?q=&platform=&page=&sort=&fast=` | Search results in any of the five sorts, limited to 30 requests per minute per client. `fast=1` answers within about 1.5 s with what the quick platforms found (`partial: true`, slow ones in `pending`); ask again without it for the full page. The next page is built in the background |
 | `GET /api/status` | Each platform's story count, last update and error |
 | `GET /api/stream` | Server-Sent Events: `status` and `new` |
 
 ## Configuration
 
-Set these as environment variables, or put them in `server/.env` (copy [`server/.env.example`](server/.env.example)). `.env` files are git-ignored.
+Set these as environment variables, or put them in `server/.env` (create it by hand; `.env` files are git-ignored).
+
+> **Public server: set only `WEB_ORIGIN`, `NODE_OPTIONS` and optionally `DATABASE_URL`.** The account variables below (`REDDIT_SESSION`, `INSTAGRAM_*`, `X_*`) put every visitor's reading on one of your own accounts, which X and Instagram lock or ban under that load. They are for running the site for yourself on your own computer. Visitors get live Reddit, X and Instagram from the browser extension instead. `MONID_API_KEY*` are paid credits that many visitors use up quickly.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -147,50 +151,70 @@ To get the Instagram values: sign in at instagram.com, open DevTools → Applica
 
 To get the X values: sign in at x.com (a spare account is safer), open DevTools → Application → Cookies → `https://x.com`, and copy `auth_token` into `X_AUTH_TOKEN` and `ct0` into `X_CT0`. Optionally paste `navigator.userAgent` from the Console into `X_USER_AGENT`. The cookies stop working when you log out of that browser session; copy fresh ones then.
 
-## Browser extension (Reddit through your own login)
+## Browser extension (live Reddit, X and Instagram)
 
-Reddit refuses most servers, so the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that runs Reddit's own search in the reader's browser. When it is installed and **Reddit** is the selected platform, the search box gets its results from `reddit.com/search.json` through your browser session instead of the server, 50 posts per page, with paging as you scroll. If the extension fails (Reddit answers 403/429, or it does not answer), the page falls back to the server's results.
+Reddit refuses most servers, and X and Instagram ban accounts that read for many people. So the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that reads all three in each reader's own browser, with that reader's own logins. The server keeps serving every other platform, plus archive Reddit for readers without the extension.
 
-To load it:
+What it adds when installed:
 
-1. Open `chrome://extensions` and turn on **Developer mode** (top right).
-2. Click **Load unpacked** and pick the repository's `extension/` folder.
-3. Sign in at reddit.com in the same browser (optional: logged-out search often works too).
-4. Reload Active News on `http://localhost:3000` or `https://active-news.vercel.app`, pick **Reddit**, and search.
+- **Reddit:** the live feed (`hot`, `new`, `rising` or `top` of the day across the feed's ~80 subreddits) replaces the archive's Reddit posts in place, about a minute old. Reddit search runs on `reddit.com/search.json`.
+- **X:** the reader's "For you" timeline, then the newest posts of the 15 interest Lists. Needs a login at x.com in that browser.
+- **Instagram:** the newest posts of the accounts in `INSTAGRAM_ACCOUNTS` in [`extension/instagram.js`](extension/instagram.js) (natgeo, nasa, bbcnews, espn, reuters, time). Needs a login at instagram.com in that browser.
 
-After editing the extension, click its reload button on `chrome://extensions` and reload the Active News tab.
+The X and Instagram tabs read only from the extension; a few of their posts are also mixed into the All feed. The page shows the server's feed at once and swaps live posts in as they arrive, so the extension never slows the first screen.
 
-What it does and does not do:
+**Forced install on computers.** Desktop visitors without the extension see a popup they cannot close, with a **Download extension** button and the steps to install it. Phones (Android, iPhone, iPad) skip the popup. Set `NEXT_PUBLIC_EXTENSION_URL` on the site to link a store listing instead of the zip.
 
-- It fetches only `https://www.reddit.com/search.json`; the page can send only the query text, the sort and Reddit's `after` token, never a URL.
-- The browser attaches your reddit.com cookies to that request. The extension never reads, stores or sends cookies or passwords, and talks to no server but reddit.com.
-- One request at a time, at least 3 s apart, only when you search or scroll; a page asked twice within 5 minutes is answered from memory.
-- A content script bridges the page and the extension with `window.postMessage`, so the page needs no extension ID. It marks the page with `data-active-news-extension="1"` on `<html>`.
+To install it:
 
-The mapping to the site's card shape ([`extension/reddit.js`](extension/reddit.js)) mirrors the server's `parseListing`; `npm test` runs its tests (`node --test extension/*.test.js`).
+1. Click **Download extension** on the site and unzip `active-news-extension.zip`, or use the repository's `extension/` folder.
+2. Open `chrome://extensions` (Brave: `brave://extensions`, Edge: `edge://extensions`) and turn on **Developer mode**.
+3. Click **Load unpacked** and pick the unzipped folder.
+4. Sign in at reddit.com, x.com and instagram.com in the same browser.
+5. Reload Active News.
 
-Instagram and X would plug in the same way: add the host to `host_permissions`, a mapper module next to `reddit.js`, and a branch on `platform` in `background.js`; then let `searchNews` in [`web/lib/api.ts`](web/lib/api.ts) ask the extension for that platform. Instagram's web search needs only its `x-ig-app-id` header. X's GraphQL needs the `ct0` cookie echoed in a header, which would mean reading a cookie, so it needs a separate decision.
+After changing the extension, run `npm run pack:extension` so the site serves the new zip, and click the extension's reload button on `chrome://extensions`. If a tab shows an error, open the extension's **service worker** link on that page to see why.
+
+How it keeps accounts safe:
+
+- Read-only: it never posts, likes or follows. The page can send only a platform, a sort and the platform's own paging token, never a URL.
+- One request at a time per platform (Reddit 3 s apart, X 2 s, Instagram 3 s), and only while the site is open.
+- Per-browser limits that survive the browser restarting the extension: X at most 10 reads a minute and 30 per 15 minutes (X allows 500); Instagram at most 3 per 5 minutes and 20 an hour.
+- When a platform refuses the login, asks for a security check or answers 429, the extension stops asking it: X for 1 hour (or until its rate limit resets), Instagram for 6 hours.
+- Answers are reused: Reddit's feed for 30 s and search for 5 minutes, X's top page for 1 minute, each Instagram account's newest page for 20 minutes.
+- It reads only the `ct0` (x.com) and `csrftoken` / `sessionid` (instagram.com) cookies, to check the reader is logged in and to send the CSRF token back to that same site, as its own web app does. Nothing is stored or sent anywhere else. A session rule sets the `Origin` and `Referer` of the extension's own requests to x.com and instagram.com.
+
+This lowers the risk of a lock or ban; it cannot rule it out.
+
+A content script bridges the page and the extension with `window.postMessage` (same origin only), so the page needs no extension ID; it marks the page with `data-active-news-extension="1"` on `<html>`. Allowed sites are `http://localhost:3000` and `https://active-news.vercel.app` (`content_scripts.matches` in [`manifest.json`](extension/manifest.json)): add your own domain there. X requests are signed with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id), bundled with linkedom into `extension/vendor/x-signer.js` by `npm run build:extension`. The mappers mirror the server's parsers; `npm test` runs their tests.
 
 ## Deploy
 
-The site runs on Vercel and the API on Render, with the story pool in Supabase Postgres.
+The site runs on Vercel and the API on Render, optionally with the story pool in Supabase Postgres.
 
-1. **API (Render):** New → Blueprint → pick this repository. [`render.yaml`](render.yaml) builds [`server/Dockerfile`](server/Dockerfile) on the free plan (512 MB). Set `WEB_ORIGIN` to the Vercel URL, `DATABASE_URL` to the Supabase Session pooler string, and any platform cookies you use.
-2. **Site (Vercel):** import the repository with `web` as the root directory and set `NEXT_PUBLIC_API_URL` to the Render URL.
-3. The free Render plan sleeps after 15 minutes without requests: ping `/api/health` every 10 minutes to keep it awake.
+1. **API (Render):** New → Blueprint → pick this repository; [`render.yaml`](render.yaml) sets everything. Or New → Web Service with:
+   - Language: **Docker**; Branch: `main`; Root Directory: empty
+   - Dockerfile Path: `server/Dockerfile`; Docker Build Context Directory: `.`
+   - Health Check Path: `/api/health`; Instance type: Free (512 MB)
+   - Environment: `WEB_ORIGIN` = the Vercel URL (no trailing slash), `NODE_OPTIONS` = `--max-old-space-size=384`, and optionally `DATABASE_URL` (Supabase Session pooler). Leave every account variable unset (see [Configuration](#configuration)).
+   - Optional: Ignored Paths `web/**` and `extension/**`, so site-only changes do not rebuild the API.
+2. **Site (Vercel):** import the repository with `web` as the root directory. Add `NEXT_PUBLIC_API_URL` = the Render URL as a **Config** variable (it is public by design), then redeploy: the site reads it at build time.
+3. **Extension:** add your site's domain to `content_scripts.matches` in [`extension/manifest.json`](extension/manifest.json), run `npm run pack:extension` and commit the zip.
+4. The free Render plan sleeps after 15 minutes without requests: ping `/api/health` every 10 minutes (for example with UptimeRobot) to keep it awake. Without `DATABASE_URL`, a restart starts from an empty pool.
 
 ## Known limits
 
-- **Reddit** blocks many networks (VPNs, shared ISP addresses) with HTTP 403. The server then reads the Arctic Shift and PullPush archives. Arctic Shift scores are snapshots taken when a post is archived, so the newest posts show low points; PullPush is about six weeks behind.
+- **Reddit** blocks many networks (VPNs, shared ISP addresses) and most servers with HTTP 403. The server then reads the Arctic Shift and PullPush archives, about a day old; readers with the extension get live Reddit. Arctic Shift scores are snapshots taken when a post is archived, so the newest posts show low points; PullPush is about six weeks behind.
 - **News sites** in the feed come from the outlets' own feeds (listed per interest in [`interests.ts`](server/src/sources/interests.ts)); some outlets (the Guardian, ESPN) refuse automated readers and are left out. News search and the deep archive use Google News RSS: those cards show the headline, publisher and time but no image, and links open through news.google.com. Google limits quick bursts (HTTP 429), so requests are spaced 2 s apart and News pauses for 2 minutes after a 429.
 - **Quora and Threads** are not included. They block automated readers or need a logged-in account, and the only ways around that break their rules or need a paid API.
 - **Mastodon** full-text search needs a login, so search reads hashtags: a post about the topic without a matching hashtag is not found.
-- **Instagram** has no anonymous API at all: every profile, hashtag and post route answers a login wall to a server without cookies. The source therefore reads the same private web API a logged-in browser uses, with the session cookies from your own instagram.com login (`INSTAGRAM_SESSION_ID`, `INSTAGRAM_CSRF_TOKEN`, `INSTAGRAM_USER_ID`, plus that browser's user agent in `INSTAGRAM_USER_AGENT`); without the first two the platform is left out of the feed. It is read-only, one request at a time, 2.5 s apart, on a 10-minute refresh, to stay under Instagram's throttle. The feed reads the accounts in `INSTAGRAM_ACCOUNTS` through the web app's own GraphQL query, 24 posts at a time, and keeps paging each account's older posts as the reader scrolls. Search resolves the query through Instagram's top search and pages the matching accounts' posts; hashtag posts that no matching account carries are not reachable. If the session expires, Instagram answers a redirect or 401 and the card says to refresh the cookie; a 403 means a security checkpoint to clear in the browser.
-- **X** has no free anonymous API, so the source reads the private web API a logged-in browser uses, with your session cookies. This goes against X's terms and can get the account locked: use a spare account. It is read-only, one request every 1.5 s, on a 3-minute refresh. X limits each account per 15 minutes: 500 home-timeline and List reads but only 50 searches, so the feed reads Lists and leaves the searches for the search box. X changes its GraphQL query IDs often; the server reads the current ones from [TwitterInternalAPIDocument](https://github.com/fa0311/TwitterInternalAPIDocument) and signs each request with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id). A 401/403 means the cookies expired; a 429 means X's rate limit, which lifts after about 15 minutes.
+- **Instagram** (server source, local use only) has no anonymous API at all: every profile, hashtag and post route answers a login wall to a server without cookies. The source therefore reads the same private web API a logged-in browser uses, with the session cookies from your own instagram.com login (`INSTAGRAM_SESSION_ID`, `INSTAGRAM_CSRF_TOKEN`, `INSTAGRAM_USER_ID`, plus that browser's user agent in `INSTAGRAM_USER_AGENT`); without the first two the platform is left out of the feed. It is read-only, one request at a time, 2.5 s apart, on a 10-minute refresh, to stay under Instagram's throttle. The feed reads the accounts in `INSTAGRAM_ACCOUNTS` through the web app's own GraphQL query, 24 posts at a time, and keeps paging each account's older posts as the reader scrolls. Search resolves the query through Instagram's top search and pages the matching accounts' posts; hashtag posts that no matching account carries are not reachable. If the session expires, Instagram answers a redirect or 401 and the card says to refresh the cookie; a 403 means a security checkpoint to clear in the browser.
+- **X** (server source, local use only) has no free anonymous API, so the source reads the private web API a logged-in browser uses, with your session cookies. This goes against X's terms and can get the account locked: use a spare account. It is read-only, one request every 1.5 s, on a 3-minute refresh. X limits each account per 15 minutes: 500 home-timeline and List reads but only 50 searches, so the feed reads Lists and leaves the searches for the search box. X changes its GraphQL query IDs often; the server reads the current ones from [TwitterInternalAPIDocument](https://github.com/fa0311/TwitterInternalAPIDocument) and signs each request with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id). A 401/403 means the cookies expired; a 429 means X's rate limit, which lifts after about 15 minutes.
 - **Bluesky** videos are HLS streams, which browsers cannot play without a player library, so their cards show the thumbnail and open the post. Bluesky's search cursor needs a login, so deeper search pages ask for posts older than the last page instead.
 - **4chan archives** cover 42 of the 53 work-safe boards (desuarchive, b4k and palanq through their JSON search API; warosu renders search as HTML, so it is read a board at a time and skipped for a while when it starts timing out). The rest (for example /tv/, /sp/, /x/, /adv/) have no public archive that answers this server, so they are searched in live threads only.
 - **Shared services.** Arctic Shift, PullPush and the 4chan archives are run by volunteers; the server limits how often it calls them, and they sometimes answer slowly.
 - **YouTube** results lean toward your IP's region and language.
+- **Phones** cannot install the extension, so they see no X or Instagram and archive Reddit.
 - **No accounts.** The API is read-only and has no authentication; search is limited to 30 requests a minute per visitor. Locally it binds to 127.0.0.1.
 
 ## Contributing
