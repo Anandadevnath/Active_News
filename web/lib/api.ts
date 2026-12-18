@@ -17,12 +17,13 @@ async function getJson<T extends { items: unknown }>(path: string, params: Recor
 }
 
 /** `seed` picks this visit's order; keep it for every page of one visit so paging stays consistent. */
-export function getFeed(filter: Filter, offset: number, limit: number, seed: number, sort: Sort, signal?: AbortSignal): Promise<FeedPage> {
-  return getJson<FeedPage>(
+export async function getFeed(filter: Filter, offset: number, limit: number, seed: number, sort: Sort, signal?: AbortSignal): Promise<FeedPage> {
+  const page = await getJson<FeedPage>(
     "/api/feed",
     { platform: filter, offset: String(offset), limit: String(limit), seed: String(seed), sort },
     signal,
   );
+  return hasExtension() ? withLiveReddit(page, seed, sort) : page;
 }
 
 export function newSeed(): number {
@@ -41,22 +42,25 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   return getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
 }
 
-// The Active News browser extension (extension/ in the repo) searches Reddit with the reader's own session.
+// The Active News browser extension (extension/ in the repo) reads the Reddit feed and search with the reader's own session.
 const EXTENSION_TIMEOUT_MS = 60_000; // its requests wait their turn a few seconds apart
+const FEED_TIMEOUT_MS = 15_000; // the feed has the server's archive posts to fall back on: wait less
 const redditAfters = new Map<string, (string | null)[]>(); // query+sort -> Reddit's `after` token for each page
+// live feed posts from the extension for one visit (seed) and sort: those not shown yet, and Reddit's next `after`
+const liveReddit = new Map<string, { queue: NewsItem[]; after: string | null; done: boolean }>();
 
-function hasExtension(): boolean {
+export function hasExtension(): boolean {
   return typeof document !== "undefined" && document.documentElement.dataset.activeNewsExtension === "1";
 }
 
-function askExtension(query: string, sort: Sort, after: string | null): Promise<{ items: NewsItem[]; after: string | null }> {
+function askExtension(request: Record<string, unknown>, timeoutMs = EXTENSION_TIMEOUT_MS): Promise<{ items: NewsItem[]; after: string | null }> {
   const id = Math.random().toString(36).slice(2);
   return new Promise((resolve, reject) => {
     const done = () => {
       window.removeEventListener("message", onMessage);
       clearTimeout(timer);
     };
-    const timer = setTimeout(() => (done(), reject(new Error("the extension did not answer"))), EXTENSION_TIMEOUT_MS);
+    const timer = setTimeout(() => (done(), reject(new Error("the extension did not answer"))), timeoutMs);
     function onMessage(event: MessageEvent) {
       const msg = event.data as { type?: string; id?: string; items?: unknown; after?: unknown; error?: unknown } | null;
       if (event.source !== window || msg?.type !== "active-news:result" || msg.id !== id) return;
@@ -66,7 +70,7 @@ function askExtension(query: string, sort: Sort, after: string | null): Promise<
       else resolve({ items: msg.items.filter(isRedditItem), after: typeof msg.after === "string" ? msg.after : null });
     }
     window.addEventListener("message", onMessage);
-    window.postMessage({ type: "active-news:search", id, platform: "reddit", query, sort, after }, window.location.origin);
+    window.postMessage({ ...request, id }, window.location.origin);
   });
 }
 
@@ -79,10 +83,45 @@ async function extensionRedditSearch(query: string, page: number, sort: Sort): P
   const key = `${sort}\u0000${query}`;
   const afters = page === 0 ? [null] : redditAfters.get(key);
   if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
-  const { items, after } = await askExtension(query, sort, afters[page]!);
+  const { items, after } = await askExtension({ type: "active-news:search", platform: "reddit", query, sort, after: afters[page]! });
   afters[page + 1] = after;
   redditAfters.set(key, afters);
   return { items, hasMore: after !== null, errors: [] };
+}
+
+/**
+ * Swaps the server's archive Reddit posts on a feed page for live ones the extension reads with the reader's own
+ * Reddit login, in the same slots, so the page keeps its size and the server's paging offsets stay right.
+ * Archive posts stay where the extension fails or runs out.
+ */
+async function withLiveReddit(page: FeedPage, seed: number, sort: Sort): Promise<FeedPage> {
+  const slots = page.items.flatMap((item, i) => (item.platform === "reddit" ? [i] : []));
+  if (slots.length === 0) return page;
+  const key = `${seed}:${sort}`;
+  let live = liveReddit.get(key);
+  if (!live) {
+    liveReddit.clear(); // a new visit or sort: the old queue is never asked for again
+    live = { queue: [], after: null, done: false };
+    liveReddit.set(key, live);
+  }
+  try {
+    while (live.queue.length < slots.length && !live.done) {
+      const { items, after } = await askExtension({ type: "active-news:feed", sort, after: live.after }, FEED_TIMEOUT_MS);
+      live.queue.push(...items);
+      live.after = after;
+      live.done = after === null;
+    }
+  } catch (err) {
+    live.done = true; // archive posts for the rest of this visit, rather than a wait on every page
+    console.warn(`[extension] live Reddit feed failed, using the server: ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const items = [...page.items];
+  for (const i of slots) {
+    const next = live.queue.shift();
+    if (!next) break;
+    items[i] = next;
+  }
+  return { ...page, items };
 }
 
 /** Titles from the already-collected stories that continue the typed words; instant, so it can follow every pause in typing. */

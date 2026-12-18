@@ -90,3 +90,13 @@ export function searchUrl(query, sort, after) {
   if (after && AFTER_RE.test(after)) params.set("after", after);
   return `https://www.reddit.com/search.json?${params}`;
 }
+
+// The feed's subreddits: keep in sync with `subreddits` in server/src/sources/interests.ts (reddit.test.js checks).
+export const SUBREDDITS = ["worldnews", "news", "politics", "UpliftingNews", "technology", "gadgets", "programming", "Android", "apple", "artificial", "OpenAI", "singularity", "ChatGPT", "Futurology", "gaming", "Games", "pcgaming", "PS5", "NintendoSwitch", "Music", "hiphopheads", "popheads", "indieheads", "kpop", "movies", "television", "netflix", "marvelstudios", "boxoffice", "anime", "manga", "OnePiece", "Naruto", "anime_irl", "sports", "soccer", "nba", "nfl", "formula1", "Cricket", "science", "space", "askscience", "Physics", "EarthPorn", "business", "Economics", "personalfinance", "stocks", "CryptoCurrency", "food", "Cooking", "recipes", "AskCulinary", "FoodPorn", "Fitness", "health", "nutrition", "loseit", "travel", "solotravel", "backpacking", "cars", "Justrolledintotheshop", "funny", "memes", "interestingasfuck", "mildlyinteresting", "aww", "Damnthatsinteresting", "todayilearned", "explainlikeimfive", "LifeProTips", "AskReddit", "NoStupidQuestions", "Art", "DIY", "photography", "crafts", "books", "Fantasy", "suggestmeabook"];
+
+/** The live feed: every feed subreddit at once, "hot" or newest first; only the sort and `after` come from the page. */
+export function feedUrl(sort, after) {
+  const params = new URLSearchParams({ limit: "100", raw_json: "1" });
+  if (after && AFTER_RE.test(after)) params.set("after", after);
+  return `https://www.reddit.com/r/${SUBREDDITS.join("+")}/${sort === "latest" ? "new" : "hot"}.json?${params}`;
+}

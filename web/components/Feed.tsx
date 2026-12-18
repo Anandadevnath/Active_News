@@ -9,6 +9,7 @@ import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Platform, type Sort,
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
 import { useNow } from "@/lib/useNow";
 
+import { ExtensionGate } from "./ExtensionGate";
 import { FeedList } from "./FeedList";
 import { ArrowUpIcon, CloseIcon, LogoMark, MenuIcon, SearchIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
@@ -430,6 +431,7 @@ export function Feed() {
       </dialog>
 
       {story && <StoryView key={story.url} open={story} />}
+      <ExtensionGate />
     </>
   );
 }

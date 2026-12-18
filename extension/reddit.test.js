@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { parseListing, searchUrl, toNewsItems } from "./reddit.js";
+import { SUBREDDITS, feedUrl, parseListing, searchUrl, toNewsItems } from "./reddit.js";
 
 const NOW = Date.parse("2026-12-10T12:00:00Z");
 const post = (over) => ({ title: "Hi", permalink: "/r/webdev/comments/abc/hi/", subreddit: "webdev", author: "kai", score: 10, num_comments: 2, created_utc: NOW / 1000 - 3600, ...over });
@@ -51,4 +52,19 @@ test("searchUrl builds only Reddit search URLs and ignores a bad after token", (
   assert.equal(url.searchParams.get("after"), "t3_abc123");
   assert.equal(new URL(searchUrl("x", "latest", "&evil=1")).searchParams.get("after"), null);
   assert.equal(new URL(searchUrl("x", "latest", null)).searchParams.get("sort"), "new");
+});
+
+test("feedUrl reads every feed subreddit, hot or new, and ignores a bad after token", () => {
+  const hot = new URL(feedUrl("hot", "t3_abc123"));
+  assert.equal(hot.origin, "https://www.reddit.com");
+  assert.equal(hot.pathname, `/r/${SUBREDDITS.join("+")}/hot.json`);
+  assert.equal(hot.searchParams.get("after"), "t3_abc123");
+  assert.equal(new URL(feedUrl("latest", null)).pathname.endsWith("/new.json"), true);
+  assert.equal(new URL(feedUrl("hot", "&evil=1")).searchParams.get("after"), null);
+});
+
+test("SUBREDDITS matches the server's interests", () => {
+  const src = readFileSync(new URL("../server/src/sources/interests.ts", import.meta.url), "utf8");
+  const server = [...src.matchAll(/subreddits: \[([^\]]*)\]/g)].flatMap((m) => [...m[1].matchAll(/"([^"]+)"/g)].map((x) => x[1]));
+  assert.deepEqual(SUBREDDITS, server);
 });

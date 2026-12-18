@@ -1,9 +1,10 @@
-import { searchUrl, toNewsItems } from "./reddit.js";
+import { feedUrl, searchUrl, toNewsItems } from "./reddit.js";
 
 // Polite: one Reddit request at a time, at least GAP_MS apart, only when the reader searches or scrolls.
 const GAP_MS = 3_000;
 const MAX_QUERY = 200;
 const CACHE_MS = 5 * 60_000;
+const FEED_CACHE_MS = 30_000; // the live feed stays under a minute old
 const CACHE_MAX = 50;
 const cache = new Map(); // url -> { at, answer }: the same page asked twice (a re-render) costs no request
 let queue = Promise.resolve();
@@ -26,18 +27,25 @@ function politeFetch(url) {
 async function search({ platform, query, sort, after }) {
   if (platform !== "reddit") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
-  const url = searchUrl(query.trim(), sort, typeof after === "string" ? after : null);
+  return listing(searchUrl(query.trim(), sort, typeof after === "string" ? after : null), CACHE_MS);
+}
+
+function feed({ sort, after }) {
+  return listing(feedUrl(sort, typeof after === "string" ? after : null), FEED_CACHE_MS);
+}
+
+async function listing(url, maxAge) {
   const hit = cache.get(url);
-  if (hit && Date.now() - hit.at < CACHE_MS) return hit.answer;
-  const listing = await politeFetch(url);
-  const answer = { items: toNewsItems(listing), after: listing?.data?.after ?? null };
+  if (hit && Date.now() - hit.at < maxAge) return hit.answer;
+  const json = await politeFetch(url);
+  const answer = { items: toNewsItems(json), after: json?.data?.after ?? null };
   cache.set(url, { at: Date.now(), answer });
   if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value);
   return answer;
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || msg?.type !== "search") return false;
-  search(msg).then(sendResponse, (err) => sendResponse({ error: err instanceof Error ? err.message : String(err) }));
+  if (sender.id !== chrome.runtime.id || (msg?.type !== "search" && msg?.type !== "feed")) return false;
+  (msg.type === "feed" ? feed(msg) : search(msg)).then(sendResponse, (err) => sendResponse({ error: err instanceof Error ? err.message : String(err) }));
   return true; // answers asynchronously
 });

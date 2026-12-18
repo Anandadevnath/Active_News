@@ -12,7 +12,8 @@
     "test": "npm test -w server && node --test extension/*.test.js",
     "typecheck": "npm run typecheck -w server && npx -w web tsc --noEmit",
     "check:platforms": "node scripts/platform-check.mjs",
-    "load-test": "node scripts/load-test.mjs"
+    "load-test": "node scripts/load-test.mjs",
+    "pack:extension": "rm -f web/public/active-news-extension.zip && cd extension && zip -q -X ../web/public/active-news-extension.zip manifest.json background.js content.js reddit.js"
   },
   "devDependencies": {
     "concurrently": "^9.2.1"
