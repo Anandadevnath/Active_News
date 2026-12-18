@@ -1,0 +1,167 @@
+// X (Twitter) timeline JSON -> Active News NewsItem, and the X requests the worker sends. Mirrors parseTweet /
+// parseTimeline and the request shapes in server/src/sources/x.ts, and headline in server/src/media.ts; keep in sync.
+
+import { clip, decodeEntities, scoreRaw } from "./reddit.js";
+
+// X web's public app token, the same one every browser sends
+export const BEARER = "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";
+export const API_DOC = "https://cdn.jsdelivr.net/gh/fa0311/TwitterInternalAPIDocument@master/docs/json/API.json";
+export const APP_SHELL = "https://x.com/i/jf/"; // the page the transaction-id signer reads its keys from
+const TITLE_MAX = 140;
+const HOME_COUNT = 20;
+const LIST_COUNT = 40;
+// The feed reads a few pages of the reader's own "For you" timeline, then the topic lists in turn (lists, not search:
+// X allows 500 list reads per 15 min but only 50 searches)
+export const HOME_PAGES = 3;
+
+// keep in sync with `xList` in server/src/sources/interests.ts (x.test.js checks)
+export const X_LISTS = ["980264908536266752", "1327301764786257921", "1179844739765620744", "1227426", "989664780314071041", "904899966346305536", "1477278377900113922", "1398518972870541312", "1510243728203698181", "1444673932817272833", "725350014176903168", "1413171926311346182", "1406500915511586819", "232860007", "1287046177582542848"];
+
+/** Last known ids (Dec 2026); the live document replaces them. */
+export const FALLBACK_IDS = {
+  HomeTimeline: "KmJCeZ__ef1fNos7tKN_fg",
+  ListLatestTweetsTimeline: "UMc_lPEeKz_WiKSY8ZT7yw",
+};
+export const FALLBACK_FEATURES = Object.fromEntries(
+  [
+    "rweb_cashtags_enabled", "profile_label_improvements_pcf_label_in_post_enabled", "responsive_web_profile_redirect_enabled",
+    "creator_subscriptions_tweet_preview_api_enabled", "responsive_web_graphql_timeline_navigation_enabled",
+    "communities_web_enable_tweet_community_results_fetch", "c9s_tweet_anatomy_moderator_badge_enabled", "articles_preview_enabled",
+    "responsive_web_edit_tweet_api_enabled", "graphql_is_translatable_rweb_tweet_is_translatable_enabled", "view_counts_everywhere_api_enabled",
+    "longform_notetweets_consumption_enabled", "responsive_web_twitter_article_tweet_consumption_enabled", "freedom_of_speech_not_reach_fetch_enabled",
+    "standardized_nudges_misinfo", "tweet_with_visibility_results_prefer_gql_limited_actions_policy_enabled", "longform_notetweets_rich_text_read_enabled",
+  ].map((k) => [k, true]),
+);
+
+/** A post's first sentence when it is a readable headline (20-limit chars), else its clipped text. */
+export function headline(text, limit = TITLE_MAX) {
+  const flat = clip(text, Number.MAX_SAFE_INTEGER);
+  const first = new RegExp(`^(.{20,${limit - 1}}?[.!?])(\\s|$)`).exec(flat)?.[1];
+  return first ?? clip(flat, limit);
+}
+
+const unwrap = (t) => (t?.__typename === "TweetWithVisibilityResults" ? t.tweet : t);
+
+/** Text as the reader sees it: long-post text when there is one, t.co links expanded, the media link dropped. */
+function tweetText(t) {
+  const legacy = t.legacy ?? {};
+  let text = t.note_tweet?.note_tweet_results?.result?.text ?? legacy.full_text ?? "";
+  for (const m of legacy.entities?.media ?? []) if (m.url) text = text.split(m.url).join("");
+  for (const u of legacy.entities?.urls ?? []) if (u.url && u.expanded_url) text = text.split(u.url).join(u.expanded_url);
+  return decodeEntities(text).replace(/\s+/g, " ").trim();
+}
+
+function tweetMedia(legacy) {
+  const media = legacy.extended_entities?.media?.[0];
+  const thumbnail = media?.media_url_https?.startsWith("https://") ? media.media_url_https : null;
+  const best = (media?.video_info?.variants ?? [])
+    .filter((v) => v.content_type === "video/mp4" && v.url?.startsWith("https://"))
+    .sort((a, b) => (b.bitrate ?? 0) - (a.bitrate ?? 0))[0];
+  return { video: best?.url ? { kind: "file", url: best.url } : null, thumbnail };
+}
+
+/** One post as a story; a repost becomes the original post. Null for tombstones and posts marked sensitive. */
+export function parseTweet(raw) {
+  const outer = unwrap(raw);
+  const t = unwrap(outer?.legacy?.retweeted_status_result?.result) ?? outer;
+  const legacy = t?.legacy;
+  const user = t?.core?.user_results?.result;
+  const handle = user?.core?.screen_name ?? user?.legacy?.screen_name;
+  const id = t?.rest_id ?? legacy?.id_str;
+  if (!t || !legacy || !handle || !id || legacy.possibly_sensitive) return null;
+  const text = tweetText(t);
+  const title = headline(text, TITLE_MAX);
+  if (!title) return null;
+  const date = Date.parse(legacy.created_at ?? "");
+  const url = `https://x.com/${handle}/status/${id}`;
+  const views = Number(t.views?.count);
+  return {
+    platform: "x",
+    title,
+    url,
+    author: `@${handle}`,
+    description: title !== clip(text) ? clip(text) : "",
+    publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
+    discussionUrl: url,
+    ...tweetMedia(legacy),
+    metrics: {
+      score: (legacy.favorite_count ?? 0) + (legacy.retweet_count ?? 0),
+      comments: legacy.reply_count ?? 0,
+      ...(Number.isFinite(views) ? { views } : {}),
+    },
+  };
+}
+
+/** A timeline page: its posts (ads skipped, conversations flattened) and the cursor for the next page. */
+export function parseTimeline(instructions) {
+  const entries = (instructions ?? []).flatMap((i) => [...(i.entries ?? []), ...(i.entry ? [i.entry] : [])]);
+  const items = [];
+  let next = null;
+  for (const e of entries) {
+    const id = e.entryId ?? "";
+    if (id.startsWith("cursor-bottom")) next = e.content?.value ?? next;
+    if (id.startsWith("promoted")) continue;
+    const contents = e.content?.itemContent ? [e.content.itemContent] : (e.content?.items ?? []).map((x) => x.item?.itemContent);
+    for (const c of contents) {
+      if (!c || c.promotedMetadata) continue;
+      const item = parseTweet(c.tweet_results?.result);
+      if (item && !items.some((i) => i.url === item.url)) items.push(item);
+    }
+  }
+  // a page with no posts but a cursor is X repeating its end: stop there
+  return { items, next: items.length > 0 ? next : null };
+}
+
+const X_CURSOR_RE = /^\S{1,1000}$/; // X's own opaque token: it only goes into the JSON variables
+
+/**
+ * The feed position the page hands back: null = the top of "For you"; `h:<page>:<X cursor>` = a later page of it;
+ * `l:<n>` = the newest posts of topic list n. Anything else is refused (null).
+ */
+export function parseFeedCursor(after) {
+  if (after === null || after === undefined) return { kind: "home", page: 0, cursor: null };
+  if (typeof after !== "string") return null;
+  const home = /^h:(\d{1,2}):(.+)$/s.exec(after);
+  if (home && Number(home[1]) < HOME_PAGES && X_CURSOR_RE.test(home[2])) return { kind: "home", page: Number(home[1]), cursor: home[2] };
+  const list = /^l:(\d{1,4})$/.exec(after);
+  if (list && Number(list[1]) < X_LISTS.length) return { kind: "list", step: Number(list[1]) };
+  return null;
+}
+
+/** The GraphQL operation and variables for a feed position. */
+export function feedRequest(position) {
+  if (position.kind === "home") {
+    return {
+      op: "HomeTimeline",
+      variables: {
+        count: HOME_COUNT,
+        includePromotedContent: false,
+        latestControlAvailable: true,
+        ...(position.cursor ? { cursor: position.cursor } : { requestContext: "launch" }),
+        withCommunity: true,
+      },
+    };
+  }
+  return { op: "ListLatestTweetsTimeline", variables: { listId: X_LISTS[position.step], count: LIST_COUNT } };
+}
+
+/** The position after this one: the next "For you" page while there is one, then the lists. */
+export function nextFeedCursor(position, xNext) {
+  if (position.kind === "home") {
+    return xNext && position.page + 1 < HOME_PAGES ? `h:${position.page + 1}:${xNext}` : "l:0";
+  }
+  return position.step + 1 < X_LISTS.length ? `l:${position.step + 1}` : null;
+}
+
+/** The timeline instructions inside a HomeTimeline or ListLatestTweetsTimeline answer. */
+export function timelineOf(op, body) {
+  return op === "HomeTimeline"
+    ? body?.data?.home?.home_timeline_urt?.instructions
+    : body?.data?.list?.tweets_timeline?.timeline?.instructions;
+}
+
+/** A parsed timeline page as NewsItems. */
+export function timelineItems(instructions, now = Date.now()) {
+  const page = parseTimeline(instructions);
+  return { items: scoreRaw(page.items, now), next: page.next };
+}

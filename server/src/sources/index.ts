@@ -11,7 +11,6 @@ import { fetchMastodon, searchMastodon } from "./mastodon.js";
 import { hasMonid } from "./monid.js";
 import { fetchNews, searchNews } from "./news.js";
 import { fetchReddit, searchReddit } from "./reddit.js";
-import { fetchTelegram, searchTelegram } from "./telegram.js";
 import { fetchTrends, searchTrends } from "./trends.js";
 import { fetchX, hasX, searchX } from "./x.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
@@ -46,7 +45,6 @@ const SOURCES: Record<Platform, SourceDef> = {
   x: { fetch: fetchX, search: searchX, intervalMs: 3 * MINUTE, retryMs: 5 * MINUTE }, // logged-in private API, requests spaced 1.5 s
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
   trends: { fetch: fetchTrends, search: searchTrends, intervalMs: 10 * MINUTE }, // one country per page
-  telegram: { fetch: fetchTelegram, search: searchTelegram, intervalMs: 3 * MINUTE }, // public channels' web previews, no login
   github: { fetch: fetchGitHub, search: searchGitHub, intervalMs: 30 * MINUTE }, // today / week / month, then per language
   producthunt: { fetch: fetchProductHunt, search: searchProductHunt, intervalMs: 15 * MINUTE },
   substack: { fetch: fetchSubstack, search: searchSubstack, intervalMs: 15 * MINUTE },

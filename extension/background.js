@@ -1,4 +1,6 @@
+import { instagramFeed } from "./instagram-net.js";
 import { feedUrl, searchUrl, toNewsItems } from "./reddit.js";
+import { xFeed } from "./x-net.js";
 
 // Polite: one Reddit request at a time, at least GAP_MS apart, only when the reader searches or scrolls.
 const GAP_MS = 3_000;
@@ -9,6 +11,27 @@ const CACHE_MAX = 50;
 const cache = new Map(); // url -> { at, answer }: the same page asked twice (a re-render) costs no request
 let queue = Promise.resolve();
 let lastAt = 0;
+
+// X and Instagram check where a request comes from: the extension's own requests to them say they come from the
+// site itself, as the web app's do. Only requests this extension starts are changed, never the reader's browsing.
+chrome.declarativeNetRequest.updateSessionRules({
+  removeRuleIds: [1, 2],
+  addRules: [
+    ["x.com", "https://x.com", "https://x.com/home"],
+    ["instagram.com", "https://www.instagram.com", "https://www.instagram.com/"],
+  ].map(([domain, origin, referer], i) => ({
+    id: i + 1,
+    priority: 1,
+    action: {
+      type: "modifyHeaders",
+      requestHeaders: [
+        { header: "origin", operation: "set", value: origin },
+        { header: "referer", operation: "set", value: referer },
+      ],
+    },
+    condition: { requestDomains: [domain], initiatorDomains: [chrome.runtime.id], resourceTypes: ["xmlhttprequest"] },
+  })),
+});
 
 function politeFetch(url) {
   const run = queue.then(async () => {
@@ -30,7 +53,10 @@ async function search({ platform, query, sort, after }) {
   return listing(searchUrl(query.trim(), sort, typeof after === "string" ? after : null), CACHE_MS);
 }
 
-function feed({ sort, after }) {
+function feed({ platform, sort, after }) {
+  if (platform === "x") return xFeed({ after });
+  if (platform === "instagram") return instagramFeed({ after });
+  if (platform !== undefined && platform !== "reddit") return Promise.resolve({ error: `unsupported platform: ${platform}` });
   return listing(feedUrl(sort, typeof after === "string" ? after : null), FEED_CACHE_MS);
 }
 

@@ -13,9 +13,11 @@
     "typecheck": "npm run typecheck -w server && npx -w web tsc --noEmit",
     "check:platforms": "node scripts/platform-check.mjs",
     "load-test": "node scripts/load-test.mjs",
-    "pack:extension": "rm -f web/public/active-news-extension.zip && cd extension && zip -q -X ../web/public/active-news-extension.zip manifest.json background.js content.js reddit.js"
+    "build:extension": "esbuild scripts/x-signer-entry.js --bundle --format=esm --platform=browser --minify --legal-comments=eof --log-level=warning --outfile=extension/vendor/x-signer.js",
+    "pack:extension": "npm run build:extension && rm -f web/public/active-news-extension.zip && cd extension && zip -q -X ../web/public/active-news-extension.zip manifest.json background.js content.js reddit.js x.js x-net.js instagram.js instagram-net.js guard.js vendor/x-signer.js"
   },
   "devDependencies": {
-    "concurrently": "^9.2.1"
+    "concurrently": "^9.2.1",
+    "esbuild": "0.28.2"
   }
 }

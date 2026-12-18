@@ -1,14 +1,32 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.1.0",
-  "description": "Shows live Reddit posts and search results in Active News through your own browser session. Reads no cookies and sends nothing anywhere but reddit.com.",
-  "background": { "service_worker": "background.js", "type": "module" },
-  "host_permissions": ["https://www.reddit.com/*"],
+  "version": "0.2.0",
+  "description": "Shows live Reddit, X and Instagram posts in Active News through your own browser logins. Checks you are logged in to x.com and instagram.com and sends their CSRF cookie back to that same site, as its web app does; sends nothing anywhere else.",
+  "background": {
+    "service_worker": "background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "cookies",
+    "storage",
+    "declarativeNetRequestWithHostAccess"
+  ],
+  "host_permissions": [
+    "https://www.reddit.com/*",
+    "https://x.com/*",
+    "https://abs.twimg.com/*",
+    "https://www.instagram.com/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["http://localhost:3000/*", "https://active-news.vercel.app/*"],
-      "js": ["content.js"],
+      "matches": [
+        "http://localhost:3000/*",
+        "https://active-news.vercel.app/*"
+      ],
+      "js": [
+        "content.js"
+      ],
       "run_at": "document_start"
     }
   ]

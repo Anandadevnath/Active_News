@@ -1,0 +1,173 @@
+"use client";
+
+import { useSyncExternalStore } from "react";
+
+import type { FeedPage, Filter, NewsItem, Platform, SearchPage, Sort, SourceStatus } from "./types";
+
+// The Active News browser extension (extension/ in the repo) reads Reddit, X and Instagram with the reader's own
+// logins, in the reader's browser: live Reddit replaces the server's archive posts, and X and Instagram come only from it.
+export type LivePlatform = "reddit" | "x" | "instagram";
+export const EXTENSION_ONLY: readonly Platform[] = ["x", "instagram"];
+
+const EXTENSION_TIMEOUT_MS = 60_000; // its requests wait their turn a few seconds apart
+const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { reddit: 15_000, x: 30_000, instagram: 30_000 }; // X and Instagram sign in first
+// live posts kept ready beyond what is shown, so the next page swaps in at once; few for Instagram, whose reads are scarce
+const LIVE_AHEAD: Record<LivePlatform, number> = { reddit: 50, x: 10, instagram: 2 };
+const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2 }; // mixed into each page of "All"
+const redditAfters = new Map<string, (string | null)[]>(); // query+sort -> Reddit's `after` token for each page
+
+interface LiveFeed {
+  platform: LivePlatform;
+  sort: Sort;
+  queue: NewsItem[]; // live posts not shown yet
+  after: string | null; // the extension's next page
+  done: boolean; // the platform ran out, or the extension failed
+  error: string | null;
+  errorAt: number;
+  loading: Promise<void> | null;
+  turn: Promise<unknown>; // pages take posts in order
+}
+// live feed posts from the extension for one platform, visit (seed) and sort
+const lives = new Map<string, LiveFeed>();
+
+export function hasExtension(): boolean {
+  return typeof document !== "undefined" && document.documentElement.dataset.activeNewsExtension === "1";
+}
+
+const noSubscribe = () => () => {};
+/** Whether the extension is installed; false while rendering on the server, so the first render matches it. */
+export function useHasExtension(): boolean {
+  return useSyncExternalStore(noSubscribe, hasExtension, () => false);
+}
+
+const BROWSER_STATUS = new Map<Platform, SourceStatus>(
+  EXTENSION_ONLY.map((p) => [p, { platform: p, count: 0, error: null, updatedAt: null, refreshing: false, exhausted: false }]),
+);
+
+/** The server's platform statuses, plus X and Instagram when only the extension reads them. */
+export function withExtensionPlatforms(statuses: Partial<Record<Platform, SourceStatus>>): Partial<Record<Platform, SourceStatus>> {
+  const added = EXTENSION_ONLY.filter((p) => !statuses[p]).map((p) => [p, BROWSER_STATUS.get(p)!]);
+  return added.length ? { ...statuses, ...Object.fromEntries(added) } : statuses;
+}
+
+/** Whether a status stands for a platform only this browser's extension reads (it has no server count or time). */
+export const readInBrowser = (s: SourceStatus | undefined): boolean => s !== undefined && BROWSER_STATUS.get(s.platform) === s;
+
+function askExtension(platform: LivePlatform, request: Record<string, unknown>, timeoutMs = EXTENSION_TIMEOUT_MS): Promise<{ items: NewsItem[]; after: string | null }> {
+  const id = Math.random().toString(36).slice(2);
+  return new Promise((resolve, reject) => {
+    const done = () => {
+      window.removeEventListener("message", onMessage);
+      clearTimeout(timer);
+    };
+    const timer = setTimeout(() => (done(), reject(new Error("the extension did not answer"))), timeoutMs);
+    function onMessage(event: MessageEvent) {
+      const msg = event.data as { type?: string; id?: string; items?: unknown; after?: unknown; error?: unknown } | null;
+      if (event.source !== window || msg?.type !== "active-news:result" || msg.id !== id) return;
+      done();
+      if (typeof msg.error === "string") reject(new Error(msg.error));
+      else if (!Array.isArray(msg.items)) reject(new Error("the extension sent an unexpected answer"));
+      else resolve({ items: msg.items.filter((i) => isItemOf(platform, i)), after: typeof msg.after === "string" ? msg.after : null });
+    }
+    window.addEventListener("message", onMessage);
+    window.postMessage({ ...request, platform, id }, window.location.origin);
+  });
+}
+
+function isItemOf(platform: LivePlatform, i: unknown): i is NewsItem {
+  const item = i as Partial<NewsItem> | null;
+  return item?.platform === platform && typeof item.id === "string" && typeof item.title === "string" && typeof item.url === "string";
+}
+
+export async function extensionRedditSearch(query: string, page: number, sort: Sort): Promise<SearchPage> {
+  const key = `${sort}\u0000${query}`;
+  const afters = page === 0 ? [null] : redditAfters.get(key);
+  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
+  const { items, after } = await askExtension("reddit", { type: "active-news:search", query, sort, after: afters[page]! });
+  afters[page + 1] = after;
+  redditAfters.set(key, afters);
+  return { items, hasMore: after !== null, errors: [] };
+}
+
+function liveFor(platform: LivePlatform, seed: number, sort: Sort): LiveFeed {
+  const key = `${platform}:${seed}:${sort}`;
+  let live = lives.get(key);
+  if (!live) {
+    for (const k of lives.keys()) if (k.startsWith(`${platform}:`)) lives.delete(k); // a new visit or sort: the old queue is never asked for again
+    live = { platform, sort, queue: [], after: null, done: false, error: null, errorAt: 0, loading: null, turn: Promise.resolve() };
+    lives.set(key, live);
+  }
+  return live;
+}
+
+/** Reads the next live page through the extension unless one is on its way; never rejects. */
+function loadLive(live: LiveFeed): Promise<void> {
+  live.loading ??= askExtension(live.platform, { type: "active-news:feed", sort: live.sort, after: live.after }, FEED_TIMEOUT_MS[live.platform])
+    .then(({ items, after }) => {
+      live.queue.push(...items);
+      live.after = after;
+      live.done = after === null;
+    })
+    .catch((err: unknown) => {
+      live.done = true; // no waiting on every page: the server's posts (or an error to retry) from here on
+      live.error = err instanceof Error ? err.message : String(err);
+      live.errorAt = Date.now();
+      console.warn(`[extension] live ${live.platform} feed failed: ${live.error}`);
+    })
+    .finally(() => (live.loading = null));
+  return live.loading;
+}
+
+const livePlatforms = (filter: Filter): LivePlatform[] => (filter === "all" ? ["reddit", "x", "instagram"] : filter === "reddit" || filter === "x" || filter === "instagram" ? [filter] : []);
+
+/** Starts reading the live platforms of this feed while the server page loads, so neither waits for the other. */
+export function prefetchLive(filter: Filter, seed: number, sort: Sort): void {
+  if (!hasExtension()) return;
+  for (const platform of livePlatforms(filter)) {
+    const live = liveFor(platform, seed, sort);
+    if (!live.done && live.queue.length < LIVE_AHEAD[platform]) void loadLive(live);
+  }
+}
+
+const RETRY_AFTER_MS = 5_000; // a Retry click reads again; a page asked for right after the failure does not
+
+/** Takes up to n queued posts in page order, reading more while there are none; `retry` clears an earlier failure. */
+function take(live: LiveFeed, n: number, retry: boolean): Promise<NewsItem[]> {
+  const taken = live.turn.then(async () => {
+    if (retry && live.error && live.queue.length === 0 && Date.now() - live.errorAt > RETRY_AFTER_MS) Object.assign(live, { done: false, error: null });
+    while (live.queue.length === 0 && !live.done) await loadLive(live);
+    const items = live.queue.splice(0, n);
+    if (!live.done && live.queue.length < LIVE_AHEAD[live.platform]) void loadLive(live); // ready for the next page
+    return items;
+  });
+  live.turn = taken;
+  return taken;
+}
+
+/**
+ * Live posts the extension read with the reader's own Reddit login, for the server's archive Reddit posts among
+ * `items` (old id -> live post, in the same slots). The page shows first; this answers when the posts arrive.
+ */
+export async function liveRedditSwap(items: NewsItem[], seed: number, sort: Sort): Promise<Map<string, NewsItem>> {
+  const slots = items.filter((i) => i.platform === "reddit");
+  if (!hasExtension() || slots.length === 0) return new Map();
+  const live = await take(liveFor("reddit", seed, sort), slots.length, false);
+  return new Map(live.map((item, i) => [slots[i]!.id, item]));
+}
+
+/** A page of the X or Instagram tab, read entirely through the extension. */
+export async function extensionFeedPage(platform: "x" | "instagram", seed: number, sort: Sort, limit: number): Promise<FeedPage> {
+  const live = liveFor(platform, seed, sort);
+  const items = await take(live, limit, true);
+  if (items.length === 0 && live.error) throw new Error(live.error);
+  return { items, hasMore: !(live.done && live.queue.length === 0), total: 0 };
+}
+
+/** A few X and Instagram posts to mix into a page of "All"; none when the extension cannot read them. */
+export async function extensionExtras(seed: number, sort: Sort): Promise<NewsItem[]> {
+  if (!hasExtension()) return [];
+  const lists = await Promise.all(EXTENSION_ONLY.map((p) => take(liveFor(p as LivePlatform, seed, sort), EXTRAS[p as LivePlatform] ?? 0, false)));
+  const out: NewsItem[] = [];
+  for (let i = 0; lists.some((l) => i < l.length); i += 1) for (const l of lists) if (l[i]) out.push(l[i]!);
+  return out;
+}

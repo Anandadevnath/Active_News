@@ -13,7 +13,6 @@ export const ACCENT: Record<Platform, { text: string; border: string; tint: stri
   x: { text: "text-x", border: "border-x", tint: "bg-x/10" },
   news: { text: "text-news", border: "border-news", tint: "bg-news/10" },
   trends: { text: "text-trends", border: "border-trends", tint: "bg-trends/10" },
-  telegram: { text: "text-telegram", border: "border-telegram", tint: "bg-telegram/10" },
   github: { text: "text-github", border: "border-github", tint: "bg-github/10" },
   producthunt: { text: "text-producthunt", border: "border-producthunt", tint: "bg-producthunt/10" },
   substack: { text: "text-substack", border: "border-substack", tint: "bg-substack/10" },

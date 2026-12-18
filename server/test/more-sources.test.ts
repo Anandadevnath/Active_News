@@ -3,7 +3,6 @@ import { describe, expect, it } from "vitest";
 import { parseDevArticle } from "../src/sources/devto.js";
 import { parseOutletFeed } from "../src/sources/outlets.js";
 import { parseGem, parseTrending } from "../src/sources/github.js";
-import { parseChannel } from "../src/sources/telegram.js";
 import { parseSubstackPost } from "../src/sources/feeds.js";
 import { parseTrends } from "../src/sources/trends.js";
 
@@ -33,17 +32,6 @@ describe("Substack search", () => {
   it("maps a post with author, subtitle and reaction counts; drops posts without an https link", () => {
     expect(parseSubstackPost({ title: "Anime picks", canonical_url: "https://x.substack.com/p/a", subtitle: "Six shows", reaction_count: 229, comment_count: 27, publishedBylines: [{ name: "Ann" }] })).toMatchObject({ title: "Anime picks", author: "Ann", description: "Six shows", metrics: { score: 229, comments: 27 } });
     expect(parseSubstackPost({ title: "x", canonical_url: "http://x" })).toBeNull();
-  });
-});
-
-describe("Telegram", () => {
-  const html = `<div class="tgme_widget_message" data-post="cnnbrk/42"><div class="tgme_widget_message_text">Breaking: it happened</div>
-    <a class="tgme_widget_message_date"><time datetime="2026-12-11T10:00:00+00:00"></time></a><span class="tgme_widget_message_views">1.2K</span></div>
-    <div class="tgme_widget_message" data-post="cnnbrk/43"><div class="tgme_widget_message_text"></div></div>`;
-  it("reads posts with text, views and link; drops empty ones", () => {
-    const items = parseChannel(html, "cnnbrk");
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ platform: "telegram", url: "https://t.me/cnnbrk/42", author: "@cnnbrk", metrics: { views: 1200 } });
   });
 });
 

@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "news", "trends", "telegram", "github", "producthunt", "substack", "devto"] as const;
+export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 /** One comment or reply, with its replies nested. */
 export interface Comment {
@@ -96,7 +96,6 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   x: "X",
   news: "News sites",
   trends: "Google Trends",
-  telegram: "Telegram",
   github: "GitHub",
   producthunt: "Product Hunt",
   substack: "Substack",

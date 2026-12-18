@@ -2,7 +2,8 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { getFeed, liveRedditSwap, newSeed, prefetchLiveReddit, searchNews } from "@/lib/api";
+import { getFeed, newSeed, searchNews } from "@/lib/api";
+import { extensionExtras, extensionFeedPage, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
@@ -143,12 +144,36 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
     [sort],
   );
 
+  /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
+  const mixInExtras = useCallback(
+    async (shown: NewsItem[]) => {
+      const extras = (await extensionExtras(seed.current!, sort)).filter(
+        (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
+      );
+      const anchors = shown.filter((i) => i.platform !== "reddit"); // Reddit posts may be swapped for live ones meanwhile
+      if (extras.length === 0 || anchors.length === 0) return;
+      setItems((prev) => {
+        const out = [...prev];
+        extras.forEach((item, j) => {
+          const anchor = anchors[Math.floor(((j + 1) * anchors.length) / (extras.length + 1))];
+          const at = out.findIndex((i) => i.id === anchor?.id);
+          out.splice(at < 0 ? out.length : at + 1, 0, item);
+        });
+        return out;
+      });
+    },
+    [sort],
+  );
+
   const loadMore = useCallback(async () => {
     if (busy.current) return;
     busy.current = true;
-    hidden.current ??= includeSeen || isSearch ? new Set() : new Set(loadSeen().keys());
+    // X and Instagram are read only through the extension, with the reader's own logins: seen posts are not skipped
+    // there, since skipping would read page after page of the reader's account in one burst
+    const viaExtension = !isSearch && (filter === "x" || filter === "instagram") && hasExtension();
+    hidden.current ??= includeSeen || isSearch || viaExtension ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
-    if (!isSearch) prefetchLiveReddit(seed.current, sort); // live Reddit loads while the server page does
+    if (!isSearch) prefetchLive(filter, seed.current, sort); // live posts load while the server page does
     try {
       const limit = shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
       for (let attempt = 0; ; attempt += 1) {
@@ -156,7 +181,9 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
           if (!shownAny.current) setHasMore(false); // all seen: show "caught up" with its "Show them" button
           break;
         }
-        const page = !isSearch
+        const page = viaExtension
+          ? await extensionFeedPage(filter, seed.current, sort, PAGE_SIZE)
+          : !isSearch
           ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort)
           : topics
             ? await searchTopics(cursor.current)
@@ -171,6 +198,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
         if (!isSearch) void swapInLive(visible);
+        if (!isSearch && filter === "all") void mixInExtras(visible);
         if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
@@ -187,7 +215,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive]);
+  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive, mixInExtras]);
 
   // Load the next page whenever the bottom sentinel comes near the viewport.
   useEffect(() => {

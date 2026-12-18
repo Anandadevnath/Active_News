@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { readInBrowser } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus, type Sort } from "@/lib/types";
 
@@ -94,7 +95,8 @@ export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, no
           // the server only reports platforms it can read, so an unconfigured one (Instagram without cookies) stays out
           const s = statuses[p];
           const state = stateOf(s);
-          const detail = s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading");
+          const browser = readInBrowser(s);
+          const detail = browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading"));
           return (
             <li key={p}>
               <button type="button" className={row} aria-pressed={filter === p} onClick={() => onFilter(p)} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
@@ -105,7 +107,7 @@ export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, no
                   <>
                     <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
                     <span className={`text-xs font-normal tabular-nums ${state === "down" ? "text-live" : "text-zinc-500"}`}>
-                      {state === "down" ? "retrying" : (s?.count ?? "…")}
+                      {state === "down" ? "retrying" : browser ? "live" : (s?.count ?? "…")}
                     </span>
                   </>
                 )}

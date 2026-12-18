@@ -72,14 +72,19 @@ export function parseListing(listing) {
 
 /** Adds id, rank and heat (0-100 on this page) like the server's scoreItems, with no earlier refresh to compare. */
 export function toNewsItems(listing, now = Date.now()) {
-  const raw = parseListing(listing).map((item, rank) => {
-    const eng = item.metrics.score + 2 * item.metrics.comments;
+  return scoreRaw(parseListing(listing), now);
+}
+
+/** Any platform's parsed posts -> NewsItems: id, rank and heat (0-100 on this page). */
+export function scoreRaw(items, now = Date.now()) {
+  const raw = items.map((item, rank) => {
+    const eng = (item.metrics.score ?? 0) + 2 * (item.metrics.comments ?? 0);
     const t = item.publishedAt ? Date.parse(item.publishedAt) : NaN;
     const age = Number.isNaN(t) ? UNKNOWN_AGE_HOURS : Math.max(0, (now - t) / 3_600_000);
     return { item, rank, heat: eng > 0 ? eng / (age + 2) ** GRAVITY : 1 / (rank + 1) };
   });
   const max = Math.max(...raw.map((r) => r.heat), Number.EPSILON);
-  return raw.map(({ item, rank, heat }) => ({ ...item, id: `reddit:${item.url}`, rank, heat: Math.round((100 * heat) / max), rising: false }));
+  return raw.map(({ item, rank, heat }) => ({ ...item, id: `${item.platform}:${item.url}`, rank, heat: Math.round((100 * heat) / max), rising: false }));
 }
 
 const AFTER_RE = /^t3_[a-z0-9]{1,16}$/i;

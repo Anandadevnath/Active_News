@@ -1,8 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { suggestNews } from "@/lib/api";
+import { useHasExtension, withExtensionPlatforms } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { useOpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Platform, type Sort, type Suggestion } from "@/lib/types";
@@ -102,7 +103,9 @@ export function Feed() {
     (_platform: Platform, added: number) => setNewCount((n) => n + added),
     [],
   );
-  const { statuses, connection } = useLiveStatus(onNew);
+  const { statuses: serverStatuses, connection } = useLiveStatus(onNew);
+  const extension = useHasExtension();
+  const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
 
   const onPlayingChange = useCallback((id: string, playing: boolean) => {
     if (playing) playingIds.current.add(id);
