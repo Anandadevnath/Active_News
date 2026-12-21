@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "description": "Shows live Reddit, X and Instagram posts in Active News through your own browser logins. Checks you are logged in to x.com and instagram.com and sends their CSRF cookie back to that same site, as its web app does; sends nothing anywhere else.",
   "background": {
     "service_worker": "background.js",

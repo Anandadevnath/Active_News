@@ -10,7 +10,7 @@ export type LivePlatform = "reddit" | "x" | "instagram";
 export const EXTENSION_ONLY: readonly Platform[] = ["x", "instagram"];
 
 const EXTENSION_TIMEOUT_MS = 60_000; // its requests wait their turn a few seconds apart
-const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { reddit: 15_000, x: 30_000, instagram: 300_000 }; // X and Instagram sign in first; Instagram may wait out a rate limit (up to ~4 min) before it answers
+const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { reddit: 15_000, x: 300_000, instagram: 300_000 }; // X and Instagram sign in first; they may wait out a rate limit (up to ~4 min) before they answer
 // live posts kept ready beyond what is shown, so the next page swaps in at once; few for Instagram, whose reads are scarce
 const LIVE_AHEAD: Record<LivePlatform, number> = { reddit: 50, x: 10, instagram: 2 };
 const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2 }; // mixed into each page of "All"
@@ -99,6 +99,24 @@ export async function extensionInstagramSearch(query: string, page = 0): Promise
   afters[page + 1] = after;
   instagramAfters.set(query, afters);
   return { items, hasMore: after !== null, errors: [] };
+}
+
+const xAfters = new Map<string, (string | null)[]>(); // query+sort -> the extension's cursor for each page
+
+/** A topic searched on X with the reader's own login (Top, or Latest for newest first), paged by X's cursor. */
+export async function extensionXSearch(query: string, page: number, sort: Sort): Promise<SearchPage> {
+  const key = `${sort}\u0000${query}`;
+  const afters = page === 0 ? [null] : xAfters.get(key);
+  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
+  const { items, after } = await askExtension("x", { type: "active-news:search", query, sort, after: afters[page]! }, FEED_TIMEOUT_MS.x);
+  afters[page + 1] = after;
+  xAfters.set(key, afters);
+  return { items, hasMore: after !== null, errors: [] };
+}
+
+/** The reader's newest X posts, read anew (not from the extension's cache). */
+export async function extensionNewX(): Promise<NewsItem[]> {
+  return (await askExtension("x", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.x)).items;
 }
 
 /** The reader's newest Instagram posts, read anew (not from the extension's cache): what has arrived since the page loaded. */

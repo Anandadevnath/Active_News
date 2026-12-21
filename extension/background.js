@@ -1,6 +1,6 @@
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { feedUrl, searchUrl, toNewsItems } from "./reddit.js";
-import { xFeed } from "./x-net.js";
+import { xFeed, xSearch } from "./x-net.js";
 
 // Polite: one Reddit request at a time, at least GAP_MS apart, only when the reader searches or scrolls.
 const GAP_MS = 3_000;
@@ -48,14 +48,15 @@ function politeFetch(url) {
 }
 
 async function search({ platform, query, sort, after }) {
-  if (platform !== "reddit" && platform !== "instagram") return { error: `unsupported platform: ${platform}` };
+  if (platform !== "reddit" && platform !== "instagram" && platform !== "x") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
+  if (platform === "x") return xSearch({ query: query.trim(), sort, after: typeof after === "string" ? after : null });
   if (platform === "instagram") return instagramSearch({ query: query.trim(), after: typeof after === "string" ? after : null });
   return listing(searchUrl(query.trim(), sort, typeof after === "string" ? after : null), CACHE_MS);
 }
 
 function feed({ platform, sort, after, fresh }) {
-  if (platform === "x") return xFeed({ after });
+  if (platform === "x") return xFeed({ after, fresh: fresh === true });
   if (platform === "instagram") return instagramFeed({ after, fresh: fresh === true });
   if (platform !== undefined && platform !== "reddit") return Promise.resolve({ error: `unsupported platform: ${platform}` });
   return listing(feedUrl(sort, typeof after === "string" ? after : null), FEED_CACHE_MS);

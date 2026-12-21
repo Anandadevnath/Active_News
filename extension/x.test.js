@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { X_LISTS, feedRequest, nextFeedCursor, parseFeedCursor, parseTimeline, parseTweet, timelineItems } from "./x.js";
+import { X_LISTS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, parseTimeline, parseTweet, searchRequest, timelineItems, timelineOf } from "./x.js";
 
 const tweet = (id, text, legacy = {}, extra = {}) => ({
   __typename: "Tweet",
@@ -54,4 +54,16 @@ test("feed cursors: For you pages, then each topic list once; anything else is r
 test("X_LISTS matches the server's interests", () => {
   const src = readFileSync(new URL("../server/src/sources/interests.ts", import.meta.url), "utf8");
   assert.deepEqual(X_LISTS, [...src.matchAll(/xList: "(\d+)"/g)].map((m) => m[1]));
+});
+
+test("search: Top or Latest by sort, a cursor for the next page, and its own timeline path", () => {
+  assert.deepEqual(parseSearchCursor(null), { cursor: null });
+  assert.deepEqual(parseSearchCursor("c:DAAB-c_1="), { cursor: "DAAB-c_1=" });
+  for (const bad of ["c:", "c:a b", "h:1:x", "x", 4]) assert.equal(parseSearchCursor(bad), undefined, String(bad));
+  const top = searchRequest("ai", null, "hot");
+  assert.equal(top.op, "SearchTimeline");
+  assert.deepEqual([top.variables.rawQuery, top.variables.product, "cursor" in top.variables], ["ai", "Top", false]);
+  assert.deepEqual([searchRequest("ai", "CUR", "latest").variables.product, searchRequest("ai", "CUR", "latest").variables.cursor], ["Latest", "CUR"]);
+  const instructions = [{ type: "TimelineAddEntries", entries: [] }];
+  assert.equal(timelineOf("SearchTimeline", { data: { search_by_raw_query: { search_timeline: { timeline: { instructions } } } } }), instructions);
 });

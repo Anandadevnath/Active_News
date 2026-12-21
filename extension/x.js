@@ -21,6 +21,7 @@ export const X_LISTS = ["980264908536266752", "1327301764786257921", "1179844739
 export const FALLBACK_IDS = {
   HomeTimeline: "KmJCeZ__ef1fNos7tKN_fg",
   ListLatestTweetsTimeline: "UMc_lPEeKz_WiKSY8ZT7yw",
+  SearchTimeline: "vLHjqbDv7TPFMBkIIO1nOA",
 };
 export const FALLBACK_FEATURES = Object.fromEntries(
   [
@@ -153,11 +154,28 @@ export function nextFeedCursor(position, xNext) {
   return position.step + 1 < X_LISTS.length ? `l:${position.step + 1}` : null;
 }
 
-/** The timeline instructions inside a HomeTimeline or ListLatestTweetsTimeline answer. */
+/** The timeline instructions inside a HomeTimeline, SearchTimeline or ListLatestTweetsTimeline answer. */
 export function timelineOf(op, body) {
-  return op === "HomeTimeline"
-    ? body?.data?.home?.home_timeline_urt?.instructions
-    : body?.data?.list?.tweets_timeline?.timeline?.instructions;
+  if (op === "HomeTimeline") return body?.data?.home?.home_timeline_urt?.instructions;
+  if (op === "SearchTimeline") return body?.data?.search_by_raw_query?.search_timeline?.timeline?.instructions;
+  return body?.data?.list?.tweets_timeline?.timeline?.instructions;
+}
+
+const SEARCH_COUNT = 20;
+
+/** Search position: null = the first page; `c:<X cursor>` = the page after it. Anything else is refused (undefined). */
+export function parseSearchCursor(after) {
+  if (after === null || after === undefined) return { cursor: null };
+  const m = typeof after === "string" ? /^c:(.+)$/s.exec(after) : null;
+  return m && X_CURSOR_RE.test(m[1]) ? { cursor: m[1] } : undefined;
+}
+
+/** X's own search, as the web app sends it: Top for hot, Latest for newest first. */
+export function searchRequest(query, cursor, sort) {
+  return {
+    op: "SearchTimeline",
+    variables: { rawQuery: query, count: SEARCH_COUNT, querySource: "typed_query", product: sort === "latest" ? "Latest" : "Top", withGrokTranslatedBio: false, ...(cursor ? { cursor } : {}) },
+  };
 }
 
 /** A parsed timeline page as NewsItems. */

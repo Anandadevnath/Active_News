@@ -110,9 +110,7 @@ export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, no
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
-                    <span className={`text-xs font-normal tabular-nums ${state === "down" ? "text-live" : "text-zinc-500"}`}>
-                      {state === "down" ? "retrying" : browser ? "live" : (s?.count ?? "…")}
-                    </span>
+                    {state === "down" && <span className="text-xs font-normal text-live">retrying</span>}
                   </>
                 )}
               </button>

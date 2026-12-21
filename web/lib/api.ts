@@ -1,4 +1,4 @@
-import { extensionInstagramSearch, extensionRedditSearch, hasExtension } from "./extension";
+import { extensionInstagramSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
 import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -52,12 +52,27 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       return page.items.length > 0 ? page : { ...page, errors: [{ platform: "instagram", error: why }] };
     }
   }
-  // "All": the reader's Instagram posts on the topic join the server's results (not on the quick first look)
+  if (filter === "x" && hasExtension()) {
+    try {
+      return await extensionXSearch(query, page, sort);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      console.warn(`[extension] X search failed, using the server: ${why}`);
+      const result = await server();
+      return result.items.length > 0 ? result : { ...result, errors: [{ platform: "x", error: why }] };
+    }
+  }
+  // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)
   if (filter === "all" && viaExtension && !fast) {
-    const [found, insta] = await Promise.allSettled([server(), extensionInstagramSearch(query)]);
+    const [found, insta, tweets] = await Promise.allSettled([server(), extensionInstagramSearch(query), extensionXSearch(query, 0, sort)]);
     if (found.status === "rejected") throw found.reason;
-    if (insta.status === "rejected") return { ...found.value, errors: [...found.value.errors, { platform: "instagram", error: insta.reason instanceof Error ? insta.reason.message : String(insta.reason) }] };
-    return { ...found.value, items: spread(found.value.items, insta.value.items) };
+    const errors = [...found.value.errors];
+    let items = found.value.items;
+    for (const [platform, result] of [["instagram", insta], ["x", tweets]] as const) {
+      if (result.status === "fulfilled") items = spread(items, result.value.items);
+      else errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
+    }
+    return { ...found.value, items, errors };
   }
   return server();
 }

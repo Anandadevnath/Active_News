@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { extensionExtras, extensionFeedPage, extensionNewInstagram, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
+import { extensionExtras, extensionFeedPage, extensionNewInstagram, extensionNewX, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
@@ -222,10 +222,10 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
 
   // The Instagram tab checks the reader's feed once a minute and offers what is new, like the site's "N new" button.
   useEffect(() => {
-    if (isSearch || filter !== "instagram" || !browserOnly.includes("instagram") || !hasExtension()) return;
+    if (isSearch || (filter !== "instagram" && filter !== "x") || !browserOnly.includes(filter) || !hasExtension()) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      extensionNewInstagram()
+      (filter === "x" ? extensionNewX : extensionNewInstagram)()
         .then((latest) => {
           const fresh = latest.filter((i) => !ids.current.has(i.id));
           if (fresh.length > 0) setLiveNew(fresh);
@@ -351,7 +351,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
           <h2 className={isSearch ? "mb-4 text-[15px] font-medium text-zinc-300" : "sr-only"}>{heading}</h2>
           {liveNew.length > 0 && (
             <button type="button" onClick={showLiveNew} className={`mb-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
-              ↑ {liveNew.length} new from Instagram
+              ↑ {liveNew.length} new from {filter === "x" ? "X" : "Instagram"}
             </button>
           )}
           {pending.length > 0 && (

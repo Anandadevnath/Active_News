@@ -1,16 +1,15 @@
 // X requests with the reader's own x.com login, sent the way X's web app sends them. Read-only: nothing is
 // posted, liked or followed. Request shapes mirror server/src/sources/x.ts.
 
-import { cached, cookie, guard, pause, spacedQueue } from "./guard.js";
+import { cached, cookie, guard, sleep, spacedQueue } from "./guard.js";
 import { ClientTransaction, parseHTML } from "./vendor/x-signer.js";
-import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, timelineItems, timelineOf } from "./x.js";
+import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, searchRequest, timelineItems, timelineOf } from "./x.js";
 
 const GAP_MS = 2_000;
 const TOP_CACHE_MS = 60_000; // the top of the feed is at most a minute old
 const DOC_TTL_MS = 6 * 3_600_000;
 const SIGNER_TTL_MS = 60 * 60_000;
-const LOGIN_PAUSE_MS = 60 * 60_000;
-const RATE_PAUSE_MS = 15 * 60_000;
+const RETRY_WAITS_MS = [20_000, 60_000, 180_000]; // after a rate limit or a server error: wait quietly, then ask again
 const queue = spacedQueue(GAP_MS);
 
 /** X rotates its GraphQL query ids and feature flags with each web build: read them from the public document. */
@@ -27,7 +26,7 @@ async function operation(op, refresh = false) {
       return { ids: FALLBACK_IDS, features: Object.fromEntries(Object.keys(FALLBACK_IDS).map((o) => [o, FALLBACK_FEATURES])) };
     }
   }, refresh);
-  return { id: doc.ids[op], features: doc.features[op] };
+  return { id: doc.ids[op] ?? FALLBACK_IDS[op], features: doc.features[op] ?? FALLBACK_FEATURES };
 }
 
 /** The x-client-transaction-id every X request carries, signed with keys read from X's start page. */
@@ -66,14 +65,12 @@ async function graphql(op, variables) {
     };
     let res = await send(false);
     if (res.status === 404) res = await send(true); // a rotated query id or stale signing keys: re-read both once
-    if (res.status === 401 || res.status === 403) {
-      await pause("x", LOGIN_PAUSE_MS, "X refused this browser's login");
-      throw new Error("X refused this browser's login: open x.com, check you are logged in; X is paused for an hour");
+    for (let attempt = 0; (res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length; attempt += 1) {
+      await sleep(RETRY_WAITS_MS[attempt]); // the reader just sees loading
+      res = await send(false);
     }
-    const remaining = res.headers.get("x-rate-limit-remaining");
-    const reset = Number(res.headers.get("x-rate-limit-reset")) * 1000;
-    if (res.status === 429 || remaining === "0") await pause("x", reset > Date.now() ? reset - Date.now() : RATE_PAUSE_MS, "X's rate limit");
-    if (res.status === 429) throw new Error("X rate limit: X is paused until it resets");
+    if (res.status === 401 || res.status === 403) throw new Error("X refused this browser's login: open x.com and check you are logged in");
+    if (res.status === 429) throw new Error("X rate limit: try again in a moment");
     if (!res.ok) throw new Error(`X answered ${res.status}`);
     const body = await res.json();
     if (!body?.data && body?.errors?.length) throw new Error(`X: ${body.errors[0]?.message ?? "error"}`);
@@ -82,7 +79,7 @@ async function graphql(op, variables) {
 }
 
 /** One page of the X feed: the reader's "For you" timeline, then the topic lists. */
-export async function xFeed({ after }) {
+export async function xFeed({ after, fresh = false }) {
   const position = parseFeedCursor(after);
   if (!position) throw new Error("bad X cursor");
   const read = async () => {
@@ -91,5 +88,14 @@ export async function xFeed({ after }) {
     if (!after && page.items.length === 0) throw new Error("X returned an empty timeline: open x.com and check you are logged in");
     return { items: page.items, after: nextFeedCursor(position, page.next) };
   };
-  return after ? read() : cached("x:top", TOP_CACHE_MS, read);
+  return after ? read() : cached("x:top", TOP_CACHE_MS, read, fresh);
+}
+
+/** Live topic search with the reader's own login: X's search (Top, or Latest for newest first), paged by X's cursor. */
+export async function xSearch({ query, sort, after = null }) {
+  const position = parseSearchCursor(after);
+  if (!position) throw new Error("bad X cursor");
+  const { op, variables } = searchRequest(query, position.cursor, sort);
+  const page = timelineItems(timelineOf(op, await graphql(op, variables)));
+  return { items: page.items, after: page.next ? `c:${page.next}` : null };
 }
