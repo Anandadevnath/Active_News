@@ -12,6 +12,12 @@ export const PROFILE_POSTS_QUERY = "PolarisProfilePostsTabContentQuery_connectio
 // The public accounts the feed reads, one per refresh, taking turns. Edit, then `npm run pack:extension`.
 export const INSTAGRAM_ACCOUNTS = ["natgeo", "nasa", "bbcnews", "espn", "reuters", "time"];
 
+// The reader's own home feed (the posts of the accounts they follow), the query the web app sends to /graphql/query.
+export const HOME_URL = `${WEB}/graphql/query`;
+export const HOME_DOC = "41037008622611514"; // PolarisFeedRootPaginationCachedQuery_subscribe (current web build); `after: null` is the first page
+export const HOME_QUERY = "PolarisFeedRootPaginationCachedQuery_subscribe";
+const HOME_CURSOR_RE = /^h:([A-Za-z0-9+/=_-]{1,1500})?$/;
+
 const USERNAME_RE = /^[A-Za-z0-9._]{1,30}$/;
 const END_CURSOR_RE = /^[A-Za-z0-9+/=_-]{1,400}$/;
 
@@ -147,4 +153,97 @@ export const validUsername = (name) => typeof name === "string" && USERNAME_RE.t
 export function feedItems(data, now = Date.now()) {
   const page = parseIgFeed(data);
   return { items: scoreRaw(page.items, now), next: page.next };
+}
+
+/** The form body the web app posts for one page of the reader's home feed. */
+export function homeBody(tokens, after, deviceId) {
+  const variables = {
+    after,
+    before: null,
+    data: { device_id: deviceId, is_async_ads_double_request: "0", is_async_ads_in_headload_enabled: "0", is_async_ads_rti: "0", rti_delivery_backend: "0" },
+    first: 12,
+    last: null,
+    variant: "home",
+    __relay_internal__pv__PolarisShortDramaEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisLinksInMediaEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisMultiCaptionCarouselEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisFeaturesViewCountEnabledrelayprovider: true,
+    __relay_internal__pv__PolarisThreadsStyleCommentsEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisReelsRecoDebugOverlayEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisLegalReportEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisAdDebugToolEnabledrelayprovider: false,
+    __relay_internal__pv__PolarisSuggestedUserFeedUnitCardsEnabledrelayprovider: true,
+  };
+  return new URLSearchParams({
+    av: tokens.av,
+    __d: "www",
+    __user: "0",
+    __a: "1",
+    __req: "1",
+    fb_dtsg: tokens.fbDtsg,
+    jazoest: jazoest(tokens.fbDtsg),
+    lsd: tokens.lsd,
+    fb_api_caller_class: "RelayModern",
+    fb_api_req_friendly_name: HOME_QUERY,
+    server_timestamps: "true",
+    variables: JSON.stringify(variables),
+    doc_id: HOME_DOC,
+  }).toString();
+}
+
+/** A home-feed answer as NewsItems: posts only (ads, suggestions and the end marker have no `media`), plus the next cursor. */
+export function homeItems(data, now = Date.now()) {
+  const conn = data?.data?.xdt_api__v1__feed__timeline__connection;
+  const posts = (conn?.edges ?? []).map((e) => (e?.node?.media && !e.node.ad ? parseIgMedia(e.node.media) : null)).filter((i) => i !== null);
+  const end = conn?.page_info?.has_next_page ? conn.page_info.end_cursor : null;
+  return { items: scoreRaw(posts, now), next: typeof end === "string" && /^[A-Za-z0-9+/=_-]{1,1500}$/.test(end) ? `h:${end}` : null };
+}
+
+/** `h:<cursor>` is a page of the home feed; null = its first page. Anything else is refused (undefined). */
+export function parseHomeCursor(after) {
+  if (after === null || after === undefined) return { after: null };
+  const m = typeof after === "string" ? HOME_CURSOR_RE.exec(after) : null;
+  return m ? { after: m[1] ?? null } : undefined;
+}
+
+// Topic search: the web app's search box (PolarisSearchBoxRefetchableQuery) answers a topic with its top accounts.
+export const SEARCH_DOC = "27706427925724183";
+export const SEARCH_QUERY = "PolarisSearchBoxRefetchableQuery";
+const SEARCH_ACCOUNTS = 3;
+
+/** The form body the web app posts for one search-box query. */
+export function searchBody(tokens, query, sessionId) {
+  return new URLSearchParams({
+    av: tokens.av,
+    __d: "www",
+    __user: "0",
+    __a: "1",
+    __req: "1",
+    fb_dtsg: tokens.fbDtsg,
+    jazoest: jazoest(tokens.fbDtsg),
+    lsd: tokens.lsd,
+    fb_api_caller_class: "RelayModern",
+    fb_api_req_friendly_name: SEARCH_QUERY,
+    server_timestamps: "true",
+    variables: JSON.stringify({ data: { context: "blended", include_reel: "true", query, rank_token: "", search_session_id: sessionId, search_surface: "web_top_search" }, hasQuery: true }),
+    doc_id: SEARCH_DOC,
+  }).toString();
+}
+
+/** The top accounts of a search answer: { username, verified }, at most SEARCH_ACCOUNTS. */
+export function searchAccounts(data) {
+  const users = data?.data?.xdt_api__v1__fbsearch__topsearch_connection?.users ?? [];
+  return users
+    .map((u) => ({ username: u?.user?.username, verified: u?.user?.is_verified === true }))
+    .filter((u) => validUsername(u.username))
+    .slice(0, SEARCH_ACCOUNTS);
+}
+
+/** Whether a story names the topic: a verified (official) account keeps every post, any other keeps only posts that do. */
+export function onTopic(item, query, verified) {
+  if (verified) return true;
+  const words = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
+  const text = `${item.title} ${item.description ?? ""}`.toLowerCase();
+  return words.length === 0 || words.some((w) => text.includes(w));
 }

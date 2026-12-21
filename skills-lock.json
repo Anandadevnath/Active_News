@@ -1,5 +1,12 @@
 {
   "skills": {
+    "agent-browser": {
+      "commit": "04a1760c08d130cb8d2da1073d1f9cb5a7b6503d",
+      "computedHash": "36cf8ad2cbff53497cd8d3033903cd1f4221f89d26c1c975a7fef01a2e630172",
+      "skillPath": "skills/agent-browser/SKILL.md",
+      "source": "vercel-labs/agent-browser",
+      "sourceType": "github"
+    },
     "agent-reach": {
       "commit": "8d9ecc1f5521fe7d223cde782aaa4005695e2671",
       "computedHash": "871e4c85834be6bbfccd9e71a4c9c61b308cd33dca7fa7ad58022cd387d600b6",

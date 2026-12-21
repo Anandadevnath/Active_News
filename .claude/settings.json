@@ -4,5 +4,29 @@
       "Read(./.env)",
       "Read(./.env.*)"
     ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "jq -r '.tool_input.file_path // \"\"' | grep -qE '(^|/)package-lock\\.json$' && { echo 'package-lock.json: change it with npm, not by hand' >&2; exit 2; } || exit 0"
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "f=$(jq -r '.tool_input.file_path // \"\"'); echo \"$f\" | grep -qE '/(server/src|web/(app|components|lib))/.*\\.tsx?$' || exit 0; cd \"$CLAUDE_PROJECT_DIR\" && out=$(npm run typecheck --silent 2>&1) || { echo \"$out\" | tail -15 >&2; exit 2; }"
+          }
+        ]
+      }
+    ]
   }
 }

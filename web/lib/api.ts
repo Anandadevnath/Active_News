@@ -1,4 +1,4 @@
-import { extensionRedditSearch, hasExtension } from "./extension";
+import { extensionInstagramSearch, extensionRedditSearch, hasExtension } from "./extension";
 import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -39,7 +39,30 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       console.warn(`[extension] Reddit search failed, using the server: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
-  return getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
+  const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
+  const viaExtension = hasExtension() && page === 0;
+  if (filter === "instagram" && viaExtension) {
+    try {
+      return await extensionInstagramSearch(query);
+    } catch (err) {
+      console.warn(`[extension] Instagram search failed, using the server: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+  // "All": the reader's Instagram posts on the topic join the server's results (not on the quick first look)
+  if (filter === "all" && viaExtension && !fast) {
+    const [found, insta] = await Promise.allSettled([server(), extensionInstagramSearch(query)]);
+    if (found.status === "rejected") throw found.reason;
+    if (insta.status === "rejected") return { ...found.value, errors: [...found.value.errors, { platform: "instagram", error: insta.reason instanceof Error ? insta.reason.message : String(insta.reason) }] };
+    return { ...found.value, items: spread(found.value.items, insta.value.items) };
+  }
+  return server();
+}
+
+/** `extra` posts placed evenly through `items`. */
+function spread<T>(items: T[], extra: T[]): T[] {
+  const out = [...items];
+  extra.forEach((item, j) => out.splice(Math.min(out.length, Math.floor(((j + 1) * out.length) / (extra.length + 1)) + j), 0, item));
+  return out;
 }
 
 /** Titles from the already-collected stories that continue the typed words; instant, so it can follow every pause in typing. */

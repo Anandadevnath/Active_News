@@ -6,6 +6,7 @@ import { QueryPager } from "./pager.js";
 import { spaced } from "./spaced.js";
 import { hasMonid, monidHasRoom, monidInstagramReels } from "./monid.js";
 import { filterByQuery } from "../feed.js";
+import { topicAt } from "./interests.js";
 
 /**
  * Instagram, through the private web API a logged-in browser uses and nothing anonymous offers: every route below
@@ -452,8 +453,9 @@ async function readAccount(username: string, after: string | null, use: "feed" |
  */
 export async function fetchInstagram(cursor: string | null = null): Promise<Page> {
   const accounts = feedAccounts();
-  if (accounts.length === 0) throw new Error("Instagram needs INSTAGRAM_ACCOUNTS in server/.env, e.g. INSTAGRAM_ACCOUNTS=nasa,natgeo");
-  const target = (cursor && decodeCursor(cursor)) || { username: accounts[feedTurn % accounts.length]!, after: null };
+  const resumed = cursor ? decodeCursor(cursor) : null;
+  // no INSTAGRAM_ACCOUNTS: each refresh takes the next interest's top account (any topic), not a fixed list
+  const target = resumed ?? { username: accounts.length > 0 ? accounts[feedTurn % accounts.length]! : await topicAccount(feedTurn), after: null };
   if (!cursor) feedTurn += 1;
   const { items, next } = await accountPage(target.username, target.after, "feed");
   if (items.length === 0 && !target.after) throw new Error(`Instagram returned no posts for @${target.username} (private account, or the session is not following it)`);
@@ -465,6 +467,13 @@ export async function fetchInstagram(cursor: string | null = null): Promise<Page
 }
 
 // ---- search ----
+
+/** The top account for interest number `step` (wrapping), so a feed without INSTAGRAM_ACCOUNTS still covers every topic. */
+async function topicAccount(step: number): Promise<string> {
+  const users = await searchUsers(topicAt(step));
+  if (users.length === 0) throw new Error("Instagram needs INSTAGRAM_ACCOUNTS in server/.env (e.g. INSTAGRAM_ACCOUNTS=nasa,natgeo), or the session cookies to find accounts by topic");
+  return users[0]!;
+}
 
 interface IgTopSearch {
   list?: { user?: { username?: string; is_verified?: boolean }; hashtag?: { name?: string } }[];

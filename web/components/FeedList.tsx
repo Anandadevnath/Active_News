@@ -44,6 +44,7 @@ interface FeedListProps {
   filter: Filter;
   sort: Sort;
   query: string; // empty = live feed, otherwise search
+  browserOnly: readonly Platform[]; // platforms only the extension reads (the server does not have them)
   topics?: string[]; // custom feed: search each of these and interleave, instead of `query`
   heading: string;
   includeSeen: boolean;
@@ -57,7 +58,7 @@ interface FeedListProps {
  * seen (snapshot taken on mount, so a reload starts with fresh stories). Search mode pages /api/search.
  * Remount (change `key`) to start over.
  */
-export function FeedList({ filter, sort, query, topics, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
+export function FeedList({ filter, sort, query, browserOnly, topics, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
   const [items, setItems] = useState<NewsItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -147,7 +148,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
   /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
   const mixInExtras = useCallback(
     async (shown: NewsItem[]) => {
-      const extras = (await extensionExtras(seed.current!, sort)).filter(
+      const extras = (await extensionExtras(seed.current!, sort, browserOnly)).filter(
         (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
       );
       const anchors = shown.filter((i) => i.platform !== "reddit"); // Reddit posts may be swapped for live ones meanwhile
@@ -162,7 +163,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
         return out;
       });
     },
-    [sort],
+    [sort, browserOnly],
   );
 
   const loadMore = useCallback(async () => {
@@ -170,7 +171,7 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
     busy.current = true;
     // X and Instagram are read only through the extension, with the reader's own logins: seen posts are not skipped
     // there, since skipping would read page after page of the reader's account in one burst
-    const viaExtension = !isSearch && (filter === "x" || filter === "instagram") && hasExtension();
+    const viaExtension = !isSearch && (filter === "x" || filter === "instagram") && browserOnly.includes(filter) && hasExtension();
     hidden.current ??= includeSeen || isSearch || viaExtension ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
     if (!isSearch) prefetchLive(filter, seed.current, sort); // live posts load while the server page does
@@ -215,7 +216,16 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive, mixInExtras]);
+  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive, mixInExtras, browserOnly]);
+
+  // after "Log in to instagram.com…", coming back from the login tab retries on its own
+  useEffect(() => {
+    if (!error || !/^Log in to (instagram|x)\.com/i.test(error)) return;
+    const retry = () => document.visibilityState === "visible" && (setError(null), void loadMore());
+    document.addEventListener("visibilitychange", retry);
+    window.addEventListener("focus", retry);
+    return () => (document.removeEventListener("visibilitychange", retry), window.removeEventListener("focus", retry));
+  }, [error, loadMore]);
 
   // Load the next page whenever the bottom sentinel comes near the viewport.
   useEffect(() => {
@@ -335,6 +345,11 @@ export function FeedList({ filter, sort, query, topics, heading, includeSeen, no
         {error ? (
           <p>
             {error}{" "}
+            {/^Log in to (instagram|x)\.com/i.test(error) && (
+              <a href={error.includes("instagram") ? "https://www.instagram.com/accounts/login/" : "https://x.com/i/flow/login"} target="_blank" rel="noopener noreferrer" className="font-semibold text-zinc-100 underline underline-offset-4 hover:text-white">
+                Log in
+              </a>
+            )}{" "}
             <button type="button" className="font-semibold text-zinc-100 underline underline-offset-4 hover:text-white" onClick={() => { setError(null); void loadMore(); }}>
               Try again
             </button>

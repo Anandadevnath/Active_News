@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { suggestNews } from "@/lib/api";
-import { useHasExtension, withExtensionPlatforms } from "@/lib/extension";
+import { EXTENSION_ONLY, useHasExtension, withExtensionPlatforms } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { useOpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Platform, type Sort, type Suggestion } from "@/lib/types";
@@ -108,6 +108,7 @@ export function Feed() {
   );
   const { statuses: serverStatuses, connection } = useLiveStatus(onNew);
   const extension = useHasExtension();
+  const browserOnly = useMemo(() => EXTENSION_ONLY.filter((p) => !serverStatuses[p]), [serverStatuses]);
   const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
 
   const onPlayingChange = useCallback((id: string, playing: boolean) => {
@@ -385,6 +386,7 @@ export function Feed() {
             filter={filter}
             sort={sort}
             query={query}
+            browserOnly={browserOnly}
             topics={customTopics}
             heading={heading}
             includeSeen={includeSeen}

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INSTAGRAM_ACCOUNTS, feedItems, nextFeedCursor, parseFeedCursor, parseIgMedia, profileBody, webTokens } from "./instagram.js";
+import { INSTAGRAM_ACCOUNTS, feedItems, homeBody, homeItems, onTopic, parseHomeCursor, searchAccounts, searchBody, nextFeedCursor, parseFeedCursor, parseIgMedia, profileBody, webTokens } from "./instagram.js";
 
 test("builds a post like the server's parseIgMedia", () => {
   const item = parseIgMedia({
@@ -51,4 +51,32 @@ test("feed cursors take turns over the accounts, page back, then stop after ever
   assert.equal(nextFeedCursor({ start, index: last, after: null }, null), null);
   assert.equal(nextFeedCursor({ start, index: start, after: null }, null), `i:${start}:${(start + 1) % INSTAGRAM_ACCOUNTS.length}:`);
   for (const bad of ["i:0:99:", "i:0:0:a b", "x", 3, "i:0:"]) assert.equal(parseFeedCursor(bad, 0), null, String(bad));
+});
+
+test("home feed: posts only, no ads or suggestions, and a cursor for the next page", () => {
+  const post = { code: "a", user: { username: "nasa" }, caption: { text: "Mars" } };
+  const data = { data: { xdt_api__v1__feed__timeline__connection: { edges: [{ node: { media: post } }, { node: { media: { ...post, code: "ad" }, ad: {} } }, { node: { suggested_users: {} } }], page_info: { has_next_page: true, end_cursor: "QVF_x-1=" } } } };
+  const page = homeItems(data);
+  assert.deepEqual(page.items.map((i) => i.url), ["https://www.instagram.com/p/a/"]);
+  assert.equal(page.next, "h:QVF_x-1=");
+  assert.equal(homeItems({ data: { xdt_api__v1__feed__timeline__connection: { edges: [], page_info: { has_next_page: false } } } }).next, null);
+  assert.deepEqual(parseHomeCursor(null), { after: null });
+  assert.deepEqual(parseHomeCursor("h:QVF_x-1="), { after: "QVF_x-1=" });
+  for (const bad of ["h:a b", "i:0:0:", "x", 3]) assert.equal(parseHomeCursor(bad), undefined, String(bad));
+  const body = new URLSearchParams(homeBody({ fbDtsg: "ab", lsd: "l", av: "1" }, null, "ID"));
+  assert.equal(body.get("doc_id"), "41037008622611514");
+  assert.equal(JSON.parse(body.get("variables")).variant, "home");
+});
+
+test("topic search: top accounts, and only on-topic posts from unofficial ones", () => {
+  const user = (username, is_verified) => ({ user: { username, is_verified } });
+  const accounts = searchAccounts({ data: { xdt_api__v1__fbsearch__topsearch_connection: { users: [user("spacex", true), user("fan.page", false), user("bad name", false), user("a", false), user("b", false)] } } });
+  assert.deepEqual(accounts, [{ username: "spacex", verified: true }, { username: "fan.page", verified: false }, { username: "a", verified: false }]);
+  assert.deepEqual(searchAccounts({}), []);
+  assert.equal(onTopic({ title: "Launch day", description: "" }, "space", true), true);
+  assert.equal(onTopic({ title: "Space walk", description: "" }, "space", false), true);
+  assert.equal(onTopic({ title: "My lunch", description: "" }, "space", false), false);
+  const body = new URLSearchParams(searchBody({ fbDtsg: "ab", lsd: "l", av: "1" }, "space", "S"));
+  assert.equal(body.get("doc_id"), "27706427925724183");
+  assert.equal(JSON.parse(body.get("variables")).data.query, "space");
 });

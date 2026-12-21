@@ -89,6 +89,12 @@ export async function extensionRedditSearch(query: string, page: number, sort: S
   return { items, hasMore: after !== null, errors: [] };
 }
 
+/** A topic searched on Instagram with the reader's own login: its top accounts' newest posts, one page. */
+export async function extensionInstagramSearch(query: string): Promise<SearchPage> {
+  const { items } = await askExtension("instagram", { type: "active-news:search", query, sort: "hot", after: null }, FEED_TIMEOUT_MS.instagram * 2);
+  return { items, hasMore: false, errors: [] };
+}
+
 function liveFor(platform: LivePlatform, seed: number, sort: Sort): LiveFeed {
   const key = `${platform}:${seed}:${sort}`;
   let live = lives.get(key);
@@ -164,9 +170,9 @@ export async function extensionFeedPage(platform: "x" | "instagram", seed: numbe
 }
 
 /** A few X and Instagram posts to mix into a page of "All"; none when the extension cannot read them. */
-export async function extensionExtras(seed: number, sort: Sort): Promise<NewsItem[]> {
+export async function extensionExtras(seed: number, sort: Sort, platforms: readonly Platform[] = EXTENSION_ONLY): Promise<NewsItem[]> {
   if (!hasExtension()) return [];
-  const lists = await Promise.all(EXTENSION_ONLY.map((p) => take(liveFor(p as LivePlatform, seed, sort), EXTRAS[p as LivePlatform] ?? 0, false)));
+  const lists = await Promise.all(platforms.map((p) => take(liveFor(p as LivePlatform, seed, sort), EXTRAS[p as LivePlatform] ?? 0, false)));
   const out: NewsItem[] = [];
   for (let i = 0; lists.some((l) => i < l.length); i += 1) for (const l of lists) if (l[i]) out.push(l[i]!);
   return out;

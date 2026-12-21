@@ -1,4 +1,4 @@
-import { instagramFeed } from "./instagram-net.js";
+import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { feedUrl, searchUrl, toNewsItems } from "./reddit.js";
 import { xFeed } from "./x-net.js";
 
@@ -48,8 +48,9 @@ function politeFetch(url) {
 }
 
 async function search({ platform, query, sort, after }) {
-  if (platform !== "reddit") return { error: `unsupported platform: ${platform}` };
+  if (platform !== "reddit" && platform !== "instagram") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
+  if (platform === "instagram") return instagramSearch({ query: query.trim() });
   return listing(searchUrl(query.trim(), sort, typeof after === "string" ? after : null), CACHE_MS);
 }
 
