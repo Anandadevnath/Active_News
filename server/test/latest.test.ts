@@ -6,7 +6,7 @@ import type { NewsItem, Platform } from "../src/types.js";
 const HOUR = 3_600_000;
 const NOW = Date.parse("2026-11-27T00:00:00Z");
 
-const story = (id: string, hoursAgo: number | null, platform: Platform = "reddit"): NewsItem => ({
+const story = (id: string, hoursAgo: number | null, platform: Platform = "mastodon"): NewsItem => ({
   id,
   platform,
   title: id,
@@ -32,7 +32,7 @@ const hours = (items: NewsItem[]) => items.map((i) => (NOW - Date.parse(i.publis
 describe("Latest search merge", () => {
   it("holds a quiet platform's old stories back until the busy one is read past them, so pages never go back in time", async () => {
     const merge = new LatestMerge({
-      reddit: pagesOf(range("r", 0, 25, "reddit"), range("s", 25, 25, "reddit")), // busy: 0-24 h, then 25-49 h
+      mastodon: pagesOf(range("r", 0, 25, "mastodon"), range("s", 25, 25, "mastodon")), // busy: 0-24 h, then 25-49 h
       hackernews: pagesOf([story("hn-new", 3, "hackernews"), story("hn-old", 40_000, "hackernews")]), // quiet: spans years
     });
     const first = await merge.page(0);
@@ -47,25 +47,25 @@ describe("Latest search merge", () => {
 
   it("closes each page with a few undated stories and returns the same page when asked again", async () => {
     const merge = new LatestMerge({
-      reddit: pagesOf(range("r", 0, 25, "reddit")),
+      mastodon: pagesOf(range("r", 0, 25, "mastodon")),
       lemmy: pagesOf(Array.from({ length: 15 }, (_, i) => story(`q${i}`, null, "lemmy"))),
     });
     const first = await merge.page(0);
-    expect(first.items.slice(0, 25).every((i) => i.platform === "reddit")).toBe(true);
+    expect(first.items.slice(0, 25).every((i) => i.platform === "mastodon")).toBe(true);
     expect(first.items.slice(25).map((i) => i.platform)).toEqual(Array(10).fill("lemmy"));
     expect(await merge.page(0)).toBe(first);
   });
 
   it("shows a story once even when a platform repeats it within one page", async () => {
     const twice = story("dup", 1);
-    const merge = new LatestMerge({ reddit: pagesOf([twice, twice, ...range("r", 2, 25, "reddit")]) });
+    const merge = new LatestMerge({ mastodon: pagesOf([twice, twice, ...range("r", 2, 25, "mastodon")]) });
     const ids = (await merge.page(0)).items.map((i) => i.id);
     expect(ids.filter((id) => id === "dup")).toHaveLength(1);
   });
 
   it("reports a failing platform without holding the others back", async () => {
     const merge = new LatestMerge({
-      reddit: pagesOf(range("r", 0, 25, "reddit")),
+      mastodon: pagesOf(range("r", 0, 25, "mastodon")),
       bluesky: async () => {
         throw new Error("NEED_LOGIN");
       },

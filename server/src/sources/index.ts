@@ -10,7 +10,6 @@ import { fetchLemmy, searchLemmy } from "./lemmy.js";
 import { fetchMastodon, searchMastodon } from "./mastodon.js";
 import { hasMonid } from "./monid.js";
 import { fetchNews, searchNews } from "./news.js";
-import { fetchReddit, searchReddit } from "./reddit.js";
 import { fetchTrends, searchTrends } from "./trends.js";
 import { fetchX, hasX, searchX } from "./x.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
@@ -36,7 +35,6 @@ export interface SourceDef {
 const SOURCES: Record<Platform, SourceDef> = {
   hackernews: { fetch: fetchHackerNews, search: searchHackerNews, live: watchHackerNews, intervalMs: 1 * MINUTE }, // new stories arrive live
   "4chan": { fetch: fetchFourchan, search: searchFourchan, intervalMs: 3 * MINUTE, replaceOnRefresh: true }, // one pass reads ~50 boards, 1 per second
-  reddit: { fetch: fetchReddit, search: searchReddit, intervalMs: 2 * MINUTE },
   youtube: { fetch: fetchYouTube, search: searchYouTube, intervalMs: 3 * MINUTE },
   bluesky: { fetch: fetchBluesky, search: searchBluesky, intervalMs: 1 * MINUTE }, // public API, no login; one request per refresh
   mastodon: { fetch: fetchMastodon, search: searchMastodon, intervalMs: 2 * MINUTE }, // mastodon.social public API

@@ -11,7 +11,7 @@ describe("story page helpers", () => {
     expect(htmlText(null)).toBe("");
   });
 
-  it("shows Reddit/Lemmy Markdown as plain text", () => {
+  it("shows Lemmy Markdown as plain text", () => {
     expect(plainMarkdown("## Tracklist\n1. **Intro** *(feat. Method Man)* see [the post](https://x.y/z) ~~old~~")).toBe("Tracklist\n1. Intro (feat. Method Man) see the post old");
     expect(plainMarkdown("2 * 3 * 4 and snake_case_name")).toBe("2 * 3 * 4 and snake_case_name");
   });

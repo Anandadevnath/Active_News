@@ -1,0 +1,31 @@
+// Helpers shared by the X, Instagram and Facebook readers. Mirror the media helpers (server/src/media.ts)
+// and scoreItems (server/src/heat.ts); keep them in sync.
+
+const DESCRIPTION_MAX = 280;
+const ENTITIES = { amp: "&", lt: "<", gt: ">", quot: '"', "#039": "'", "#39": "'", nbsp: " " };
+const UNKNOWN_AGE_HOURS = 6;
+const GRAVITY = 1.5;
+
+export function clip(text, limit = DESCRIPTION_MAX) {
+  const flat = (text ?? "").split(/\s+/).filter(Boolean).join(" ");
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`;
+}
+
+export function decodeEntities(text) {
+  return text
+    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
+    .replace(/&#(\d+);/g, (_, dec) => ENTITIES[`#${dec}`] ?? String.fromCodePoint(Number(dec)))
+    .replace(/&(\w+);/g, (m, name) => ENTITIES[name] ?? m);
+}
+
+/** Any platform's parsed posts -> NewsItems: id, rank and heat (0-100 on this page). */
+export function scoreRaw(items, now = Date.now()) {
+  const raw = items.map((item, rank) => {
+    const eng = (item.metrics.score ?? 0) + 2 * (item.metrics.comments ?? 0);
+    const t = item.publishedAt ? Date.parse(item.publishedAt) : NaN;
+    const age = Number.isNaN(t) ? UNKNOWN_AGE_HOURS : Math.max(0, (now - t) / 3_600_000);
+    return { item, rank, heat: eng > 0 ? eng / (age + 2) ** GRAVITY : 1 / (rank + 1) };
+  });
+  const max = Math.max(...raw.map((r) => r.heat), Number.EPSILON);
+  return raw.map(({ item, rank, heat }) => ({ ...item, id: `${item.platform}:${item.url}`, rank, heat: Math.round((100 * heat) / max), rising: false }));
+}

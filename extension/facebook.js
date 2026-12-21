@@ -1,7 +1,7 @@
 // Facebook web JSON -> Active News NewsItem, and the Facebook requests the worker sends: the reader's own News Feed
 // (CometNewsFeedPaginationQuery) and Facebook's post search (SearchCometResultsPaginatedResultsQuery), as the web app sends them.
 
-import { clip, scoreRaw } from "./reddit.js";
+import { clip, scoreRaw } from "./util.js";
 
 export const WEB = "https://www.facebook.com";
 export const GRAPHQL = `${WEB}/api/graphql/`;

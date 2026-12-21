@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.8.1",
-  "description": "Shows live Reddit, X, Instagram and Facebook posts in Active News through your own browser logins. Checks you are logged in to x.com, instagram.com and facebook.com and sends their session tokens back to that same site, as its web app does; sends nothing anywhere else.",
+  "version": "0.8.2",
+  "description": "Shows live X, Instagram and Facebook posts in Active News through your own browser logins. Checks you are logged in to x.com, instagram.com and facebook.com and sends their session tokens back to that same site, as its web app does; sends nothing anywhere else.",
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -13,7 +13,6 @@
     "declarativeNetRequestWithHostAccess"
   ],
   "host_permissions": [
-    "https://www.reddit.com/*",
     "https://x.com/*",
     "https://abs.twimg.com/*",
     "https://www.instagram.com/*",

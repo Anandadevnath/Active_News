@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewX, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
+import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewX, hasExtension, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
@@ -91,7 +91,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
       setPending(full.pending ?? []);
       full = await searchNews(query, filter, 0, sort);
     }
-    // a slow platform keeps searching on the server past its 25 s limit (Reddit's archive can take a minute): ask again
+    // a slow platform keeps searching on the server past its 25 s limit: ask again
     for (let n = 0; n < 2 && full.errors.some((e) => e.error.startsWith("timed out")); n += 1) full = await searchNews(query, filter, 0, sort);
     setPending([]);
     setItems([]); // batched with the full page's items below, so the quick ones never blink out
@@ -133,27 +133,13 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     [topics, filter, sort],
   );
 
-  /** With the extension: the archive Reddit posts just shown are replaced in place by live ones as they arrive. */
-  const swapInLive = useCallback(
-    async (shown: NewsItem[]) => {
-      const swap = await liveRedditSwap(shown, seed.current!, sort);
-      const fresh = new Map<string, NewsItem>();
-      for (const [oldId, item] of swap) {
-        // check and record in one step, like a page's items: a live post already on screen is not shown twice
-        if (!ids.current.has(item.id) && !hidden.current?.has(item.id) && Boolean(ids.current.add(item.id))) fresh.set(oldId, item);
-      }
-      if (fresh.size > 0) setItems((prev) => prev.map((i) => fresh.get(i.id) ?? i));
-    },
-    [sort],
-  );
-
   /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
   const mixInExtras = useCallback(
     async (shown: NewsItem[]) => {
       const extras = (await extensionExtras(seed.current!, sort, browserOnly)).filter(
         (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
       );
-      const anchors = shown.filter((i) => i.platform !== "reddit"); // Reddit posts may be swapped for live ones meanwhile
+      const anchors = shown;
       if (extras.length === 0 || anchors.length === 0) return;
       setItems((prev) => {
         const out = [...prev];
@@ -200,7 +186,6 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
         const visible = unique.filter((i) => !hidden.current!.has(i.id));
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
-        if (!isSearch) void swapInLive(visible);
         if (!isSearch && filter === "all") void mixInExtras(visible);
         if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
@@ -218,7 +203,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive, mixInExtras, browserOnly]);
+  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, browserOnly]);
 
   // The Instagram tab checks the reader's feed every 3 minutes and offers what is new, like the site's "N new" button.
   useEffect(() => {

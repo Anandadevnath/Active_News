@@ -1,7 +1,6 @@
 import * as cheerio from "cheerio";
 
 import { decodeEntities, epochIso, youtubeId } from "./media.js";
-import { arcticGet } from "./sources/arctic.js";
 import { chanGet } from "./sources/fourchan.js";
 import { fetchJson, fetchPublicText } from "./sources/http.js";
 import { innertube } from "./sources/youtube.js";
@@ -28,7 +27,7 @@ export function htmlText(html: string | null | undefined): string {
     .trim();
 }
 
-/** Reddit and Lemmy Markdown as plain text: links keep their words, emphasis and heading marks go. */
+/** Lemmy Markdown as plain text: links keep their words, emphasis and heading marks go. */
 export function plainMarkdown(md: string | null | undefined): string {
   return (md ?? "")
     .replace(/\[([^\]]+)\]\((https?:[^)\s]+)\)/g, "$1")
@@ -101,7 +100,7 @@ const hostOf = (url: string | null) => {
 function linksOut(item: NewsItem): boolean {
   if (item.platform === "news") return hostOf(item.url) !== "news.google.com"; // Google News links redirect through a script
   if (item.video || !item.discussionUrl || item.url === item.discussionUrl) return false;
-  return !/\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)/i.test(item.url) && !/(^|\.)(redd\.it|reddit\.com|imgur\.com|youtube\.com|youtu\.be)$/.test(hostOf(item.url) ?? "");
+  return !/\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)/i.test(item.url) && !/(^|\.)(imgur\.com|youtube\.com|youtu\.be)$/.test(hostOf(item.url) ?? "");
 }
 
 async function article(url: string): Promise<string[] | null> {
@@ -129,29 +128,6 @@ async function hackernews(item: NewsItem): Promise<Discussion> {
   const root = await fetchJson<HnNode>(`https://hn.algolia.com/api/v1/items/${id}`);
   const map = (n: HnNode): Comment => ({ author: n.author ?? "", text: htmlText(n.text), publishedAt: epochIso(n.created_at_i), replies: n.children.map(map) });
   return { text: htmlText(root.text) || null, comments: root.children.map(map) };
-}
-
-interface RedditComment {
-  kind: string;
-  data: { author?: string; body?: string; score?: number; created_utc?: number; replies?: { data?: { children?: RedditComment[] } } | "" };
-}
-
-async function reddit(item: NewsItem): Promise<Discussion> {
-  const id = /\/comments\/([a-z0-9]+)/i.exec(item.discussionUrl ?? "")?.[1];
-  if (!id) return { comments: [] };
-  const [posts, tree] = await Promise.all([
-    arcticGet<{ selftext?: string }>("posts/ids", { ids: id }).catch(() => []),
-    arcticGet<RedditComment>("comments/tree", { link_id: `t3_${id}`, limit: String(MAX_COMMENTS) }),
-  ]);
-  const map = (c: RedditComment): Comment => ({
-    author: c.data.author ?? "",
-    text: plainMarkdown(decodeEntities(c.data.body ?? "").replace(/^\[(deleted|removed)\]$/, "")),
-    publishedAt: epochIso(c.data.created_utc),
-    score: c.data.score,
-    replies: (c.data.replies ? (c.data.replies.data?.children ?? []) : []).filter((r) => r.kind === "t1").map(map),
-  });
-  const selftext = decodeEntities(posts[0]?.selftext ?? "").replace(/^\[(deleted|removed)\]$/, "");
-  return { text: plainMarkdown(selftext) || null, comments: tree.filter((c) => c.kind === "t1").map(map) };
 }
 
 interface BskyThread {
@@ -268,7 +244,7 @@ async function youtube(item: NewsItem): Promise<Discussion> {
   return { text: info.basic_info.short_description ?? null, comments };
 }
 
-const DISCUSSIONS: Partial<Record<Platform, (item: NewsItem) => Promise<Discussion>>> = { hackernews, reddit, bluesky, mastodon, lemmy, "4chan": fourchan, youtube };
+const DISCUSSIONS: Partial<Record<Platform, (item: NewsItem) => Promise<Discussion>>> = { hackernews, bluesky, mastodon, lemmy, "4chan": fourchan, youtube };
 
 /** X and Instagram replies need a signed-in session for every reader; they stay on the platform. */
 const REPLIES_ELSEWHERE: Partial<Record<Platform, string>> = { x: "X", instagram: "Instagram", facebook: "Facebook" };

@@ -9,7 +9,7 @@ import { FOCUS } from "./platformStyle";
 // set on the site host (Vercel) once the extension has a store page; without it the popup gives the manual install steps
 const INSTALL_URL = process.env.NEXT_PUBLIC_EXTENSION_URL;
 
-/** Offers the Active News extension on desktop: it loads live Reddit, X, Instagram and Facebook with the reader's own logins. Skippable; asked once per session. */
+/** Offers the Active News extension on desktop: it loads live X, Instagram and Facebook with the reader's own logins. Skippable; asked once per session. */
 const SKIPPED = "extension-gate-skipped";
 
 export function ExtensionGate() {
@@ -17,7 +17,7 @@ export function ExtensionGate() {
 
   useEffect(() => {
     // the extension's content script marks <html> at document_start, before this runs
-    // phones cannot run extensions: they get the server's archive Reddit instead
+    // phones cannot run extensions, so they skip the offer
     const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
     if (!phone && !hasExtension() && !sessionStorage.getItem(SKIPPED)) dialog.current?.showModal();
   }, []);
@@ -33,7 +33,7 @@ export function ExtensionGate() {
         Add the Active News extension
       </h2>
       <p className="mt-2 text-sm text-zinc-400">
-        The other platforms work without it. The extension adds live Reddit, X, Instagram and Facebook through your own logins, which never leave your browser.
+        The other platforms work without it. The extension adds live X, Instagram and Facebook through your own logins, which never leave your browser.
       </p>
       {INSTALL_URL ? null : (
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-zinc-300">

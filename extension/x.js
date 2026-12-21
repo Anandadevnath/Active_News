@@ -1,7 +1,7 @@
 // X (Twitter) timeline JSON -> Active News NewsItem, and the X requests the worker sends. Mirrors parseTweet /
 // parseTimeline and the request shapes in server/src/sources/x.ts, and headline in server/src/media.ts; keep in sync.
 
-import { clip, decodeEntities, scoreRaw } from "./reddit.js";
+import { clip, decodeEntities, scoreRaw } from "./util.js";
 
 // X web's public app token, the same one every browser sends
 export const BEARER = "Bearer AAAAAAAAAAAAAAAAAAAAANRILgAAAAAAnNwIzUejRCOuH5E6I8xnZz4puTs%3D1Zv7ttfk8LF81IUq16cHjhLTvJu4FA33AGWWjCpTnA";

@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "reddit", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
+export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 /** One comment or reply, with its replies nested. */
 export interface Comment {
@@ -87,7 +87,6 @@ export interface SuggestPage {
 
 export const PLATFORM_LABEL: Record<Platform, string> = {
   youtube: "YouTube",
-  reddit: "Reddit",
   hackernews: "Hacker News",
   "4chan": "4chan",
   bluesky: "Bluesky",
@@ -128,7 +127,6 @@ export const TOPICS: readonly { label: string; query: string }[] = [
 
 /** What the user can do when a platform fails, matched against the server's error text. */
 export function fixHint(error: string): string | null {
-  if (error.includes("Arctic Shift")) return "Reddit is refusing this network and the Reddit archive did not answer. It retries on its own.";
   if (error.includes("Google News")) return "Google News is limiting requests from this network. It retries on its own in about 2 minutes.";
   if (error.includes("not found")) return "A required tool is missing. See the README setup steps.";
   if (error.includes("INSTAGRAM_SESSION_ID")) return "The Instagram login expired. Copy a fresh session cookie into server/.env (see the README).";

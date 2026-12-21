@@ -141,7 +141,7 @@ describe("NewsStore pool", () => {
 
   it("serves a recent snapshot after a restart and ignores an old or outdated one", async () => {
     let t = 1_000_000_000;
-    const sources = { hackernews: pagedSource(1, 3), reddit: pagedSource(1, 2, "reddit") };
+    const sources = { hackernews: pagedSource(1, 3), mastodon: pagedSource(1, 2, "mastodon") };
     const before = new NewsStore(sources, () => t);
     await before.refresh("hackernews");
     const snap = JSON.parse(JSON.stringify(before.snapshot()));
@@ -280,17 +280,17 @@ describe("Searcher", () => {
   it("keeps a search that outran the 25s limit running, so the same search next time answers from it", async () => {
     let finish = (_: RawItem[]) => {};
     const live = vi.fn((_q: string, page: number) => (page === 0 ? new Promise<RawItem[]>((r) => (finish = r)) : Promise.resolve([])));
-    const sources = { reddit: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live } } satisfies Partial<Record<Platform, SourceDef>>;
+    const sources = { mastodon: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live } } satisfies Partial<Record<Platform, SourceDef>>;
     const searcher = new Searcher(new NewsStore(sources), sources);
     vi.useFakeTimers();
     try {
-      const first = searcher.search("mars", "reddit", 0);
+      const first = searcher.search("mars", "mastodon", 0);
       await vi.advanceTimersByTimeAsync(25_000);
-      expect((await first).errors).toEqual([{ platform: "reddit", error: "timed out after 25s" }]);
-      finish([item("https://reddit/1", 5, "reddit", "Mars late")]);
+      expect((await first).errors).toEqual([{ platform: "mastodon", error: "timed out after 25s" }]);
+      finish([item("https://mastodon/1", 5, "mastodon", "Mars late")]);
       await vi.advanceTimersByTimeAsync(2 * 60_000 + 1); // past the page cache, so the platform is asked again
-      const again = await searcher.search("mars", "reddit", 0);
-      expect(again.items.map((i) => i.url)).toEqual(["https://reddit/1"]);
+      const again = await searcher.search("mars", "mastodon", 0);
+      expect(again.items.map((i) => i.url)).toEqual(["https://mastodon/1"]);
       expect(live.mock.calls.filter((c) => c[1] === 0)).toHaveLength(1);
     } finally {
       vi.useRealTimers();
@@ -323,10 +323,10 @@ describe("Searcher", () => {
   });
 
   it("keeps old live results like the platform's own search, ranked below newer ones", async () => {
-    const old = { ...item("https://old", 1, "reddit", "storm"), publishedAt: "2020-01-01T00:00:00Z" };
-    const undated = item("https://undated", 1, "reddit", "storm");
+    const old = { ...item("https://old", 1, "mastodon", "storm"), publishedAt: "2020-01-01T00:00:00Z" };
+    const undated = item("https://undated", 1, "mastodon", "storm");
     const sources = {
-      reddit: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: async () => [old, undated] },
+      mastodon: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: async () => [old, undated] },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const result = await new Searcher(new NewsStore(sources), sources).search("storm", "all", 0);
     expect(result.items.map((i) => i.url)).toEqual(["https://undated", "https://old"]);
@@ -334,11 +334,11 @@ describe("Searcher", () => {
 
   it("orders newest first for latest, passes the sort to the platform, and caches each sort separately", async () => {
     const live = vi.fn(async () => [
-      { ...item("https://old-hot", 90, "reddit", "storm"), publishedAt: "2026-01-01T00:00:00Z" },
-      { ...item("https://new-cold", 1, "reddit", "storm"), publishedAt: "2026-06-01T00:00:00Z" },
+      { ...item("https://old-hot", 90, "mastodon", "storm"), publishedAt: "2026-01-01T00:00:00Z" },
+      { ...item("https://new-cold", 1, "mastodon", "storm"), publishedAt: "2026-06-01T00:00:00Z" },
     ]);
     const sources = {
-      reddit: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live },
+      mastodon: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const searcher = new Searcher(new NewsStore(sources), sources);
     const latest = await searcher.search("storm", "all", 0, "latest");
@@ -349,9 +349,9 @@ describe("Searcher", () => {
   });
 
   it("ranks hot results by how many keywords they match, then by heat", async () => {
-    const live = async () => [item("https://hot-loose", 90, "reddit", "anime website"), item("https://cold-exact", 1, "reddit", "make an anime website")];
+    const live = async () => [item("https://hot-loose", 90, "mastodon", "anime website"), item("https://cold-exact", 1, "mastodon", "make an anime website")];
     const sources = {
-      reddit: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live },
+      mastodon: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: live },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const result = await new Searcher(new NewsStore(sources), sources).search("how to make anime website", "all", 0);
     expect(result.items.map((i) => i.url)).toEqual(["https://cold-exact", "https://hot-loose"]);
@@ -458,11 +458,11 @@ describe("Latest sort", () => {
     const at = (url: string, platform: Platform, iso: string | null) => ({ ...item(url, 1, platform), publishedAt: iso });
     const sources = {
       hackernews: { intervalMs: 1000, fetch: async () => ({ items: [at("https://h-old", "hackernews", "2026-11-01T00:00:00Z"), at("https://h-none", "hackernews", null)], next: null }) },
-      reddit: { intervalMs: 1000, fetch: async () => ({ items: [at("https://r-new", "reddit", "2026-11-26T00:00:00Z")], next: null }) },
+      mastodon: { intervalMs: 1000, fetch: async () => ({ items: [at("https://r-new", "mastodon", "2026-11-26T00:00:00Z")], next: null }) },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const store = new NewsStore(sources);
     await store.refresh("hackernews");
-    await store.refresh("reddit");
+    await store.refresh("mastodon");
     const page = await store.feed("all", 0, 10, undefined, "latest");
     expect(page.items.map((i) => i.url)).toEqual(["https://r-new", "https://h-old", "https://h-none"]);
   });
@@ -473,11 +473,11 @@ describe("Latest sort across platforms", () => {
     const at = (url: string, platform: Platform, minute: number) => ({ ...item(url, 1, platform), publishedAt: new Date(Date.UTC(2026, 10, 26, 0, minute)).toISOString() });
     const sources = {
       "4chan": { intervalMs: 1000, fetch: async () => ({ items: [at("https://c1", "4chan", 59), at("https://c2", "4chan", 58), at("https://c3", "4chan", 57)], next: null }) },
-      reddit: { intervalMs: 1000, fetch: async () => ({ items: [at("https://r1", "reddit", 10)], next: null }) },
+      mastodon: { intervalMs: 1000, fetch: async () => ({ items: [at("https://r1", "mastodon", 10)], next: null }) },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const store = new NewsStore(sources);
     await store.refresh("4chan");
-    await store.refresh("reddit");
+    await store.refresh("mastodon");
     const page = await store.feed("all", 0, 10, undefined, "latest");
     expect(page.items.map((i) => i.url)).toEqual(["https://c1", "https://r1", "https://c2", "https://c3"]);
   });

@@ -28,7 +28,7 @@ describe("feed prefixes (only the stories a page needs, in the same order)", () 
   it("topByShuffledHeat equals the first k of the full shuffle", () => {
     const random = rng(1);
     for (let trial = 0; trial < 200; trial += 1) {
-      const list = scoredList("reddit", 1 + Math.floor(random() * 300), random);
+      const list = scoredList("mastodon", 1 + Math.floor(random() * 300), random);
       const seed = Math.floor(random() * 2 ** 31);
       const k = Math.floor(random() * (list.length + 5));
       expect(topByShuffledHeat(list, seed, k).map((i) => i.id)).toEqual(shuffleByHeat(list, seed).slice(0, k).map((i) => i.id));
@@ -44,7 +44,7 @@ describe("feed prefixes (only the stories a page needs, in the same order)", () 
 
   it("interleaving each list's prefix gives the first n of the full interleave", () => {
     const random = rng(2);
-    const platforms: Platform[] = ["reddit", "bluesky", "lemmy", "news"];
+    const platforms: Platform[] = ["mastodon", "bluesky", "lemmy", "news"];
     for (let trial = 0; trial < 50; trial += 1) {
       const lists = platforms.map((p) => scoredList(p, Math.floor(random() * 200), random));
       const seed = Math.floor(random() * 2 ** 31);
@@ -77,9 +77,9 @@ describe("NewsStore feed pages", () => {
 
   it("serve exactly the pages of the full ordering, for every filter, sort and seed", async () => {
     const random = rng(3);
-    const store = new NewsStore({ reddit: source("reddit", 400, random), bluesky: source("bluesky", 150, random), lemmy: source("lemmy", 60, random) });
-    await Promise.all((["reddit", "bluesky", "lemmy"] as const).map((p) => store.refresh(p)));
-    for (const filter of ["all", "reddit", "lemmy"] as const) {
+    const store = new NewsStore({ mastodon: source("mastodon", 400, random), bluesky: source("bluesky", 150, random), lemmy: source("lemmy", 60, random) });
+    await Promise.all((["mastodon", "bluesky", "lemmy"] as const).map((p) => store.refresh(p)));
+    for (const filter of ["all", "mastodon", "lemmy"] as const) {
       for (const sort of ["hot", "latest"] as const) {
         for (const seed of [undefined, 7, 123456]) {
           const full = store.items(filter, seed, sort);

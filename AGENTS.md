@@ -43,7 +43,6 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `PORT` / `HOST` | `4000` / `127.0.0.1` | API listen address |
 | `WEB_ORIGIN` | `http://localhost:3000` | CORS origin |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | API URL for web |
-| `REDDIT_CLIENT_ID/SECRET` | unset | Reddit "script" app for official API |
 | `ALLOW_SERVER_SESSIONS` | unset | `1` makes `config` honour the Instagram/X cookie vars; otherwise they read as empty |
 | `INSTAGRAM_SESSION_ID` / `INSTAGRAM_CSRF_TOKEN` / `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session; without the first two, `enabledSources()` leaves Instagram out |
 | `INSTAGRAM_USER_AGENT` | unset | The session browser's exact `navigator.userAgent`; requests fall back to a Chrome UA, which Instagram sometimes rejects |
@@ -71,14 +70,13 @@ No database and no shared package: the workspaces meet only at the HTTP API.
   | `hackernews` | Firebase lists (top, best, new, Ask, Show, Jobs) + Algolia for older posts (`fetchJson`); new stories pushed by HN's live SSE stream | none |
   | `bluesky`, `mastodon`, `lemmy` | each site's public API (`fetchJson`) | none |
   | `4chan` | catalog API through `spaced()` (1.1 s apart, 4chan's rule) + FoolFuuka archives | none |
-  | `reddit` | official OAuth API (with keys) or public JSON; on failure Arctic Shift (feed) / PullPush (title search) in `arctic.ts` | keys optional |
   | `youtube` | `youtubei.js` (Innertube — its own HTTP, not `http.ts`); yt-dlp via `runCli` as fallback | none |
   | `news` | outlet RSS/Atom feeds (`outlets.ts`) + Google News RSS through `spaced(2000)` | none |
   | `instagram` | the private web GraphQL API a logged-in browser uses (`PolarisProfilePostsTabContentQuery_connection` on `/api/graphql`), direct `fetch` through `spaced(2500)` | session cookies (required) |
   | `x` | the private web GraphQL API (`HomeTimeline`, `ListLatestTweetsTimeline`, `SearchTimeline`); query IDs + features read from fa0311/TwitterInternalAPIDocument (6 h cache), each call signed with `x-client-transaction-id`; direct `fetch` through `spaced(1500)` | session cookies (required) |
 
 - **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`: 2-min page cache per filter, on top of `search-cache.ts` — each platform's results per query/sort/page shared by every reader and filter, identical searches in flight share one call, 10 min / 30 min for X and Instagram, stale results up to 2 h served when the platform fails, errors never cached)
-- **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites; tasks started inside `urgently()` — every `Searcher` platform search — go ahead of waiting feed polls), `sources/interests.ts` (`INTERESTS` — label, query, subreddits, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/arctic.ts` (Arctic Shift + PullPush archives), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
+- **Source helpers**: `sources/http.ts` (all network and CLI access — see Conventions), `sources/pager.ts` (`QueryPager`: cursor-paged search behind page numbers), `sources/spaced.ts` (`spaced(gapMs)`: one-at-a-time queue for rate-limited sites; tasks started inside `urgently()` — every `Searcher` platform search — go ahead of waiting feed polls), `sources/interests.ts` (`INTERESTS` — label, query, RSS feeds — plus `topicAt`/`stepOf`/`rotation` for refreshes that take turns over the interests), `sources/article.ts` / `sources/outlets.ts` (cheerio: article meta tags / RSS + Atom feeds), `media.ts` (item normalising: `clip`, `stripHtml`, `videoFor`, `youtubeId`…)
 - **Cache**: pool persisted through `snapshot-store.ts` and restored at startup — 3,000 stories per platform, anything older than 24 h dropped. Without `DATABASE_URL`: `server/.cache/pool.json` every 2 min (atomic `.tmp` + rename). With it: `PostgresSnapshotStore`, gzipped JSON in table `news_snapshots` (created on first use, last 2 rows kept) every 10 min. Both also save on SIGINT/SIGTERM. Its test runs only with `TEST_DATABASE_URL` set
 - **API** (`app.ts`, `createApp(store, searcher, webOrigin)`; GET-only, CORS limited to `WEB_ORIGIN`): `/api/feed` (limit ≤ 60), `/api/search` (rate-limited 30/min per IP, `fast=1` for partial), `/api/suggest` (120/min, pool only), `/api/status`, `/api/stream` (SSE: `status` and `new` events, 25 s heartbeat), `/api/health`
 
@@ -92,9 +90,9 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 
 - **Imports**: the server is NodeNext ESM run straight from TypeScript by `tsx` (no build step, in Docker too), so relative imports **must** end in `.js` (`./store.js`). Web imports use the `@/` alias for the `web/` root (`@/lib/types`), no extension
 - **Hand-synced copies** (no shared package): `server/src/types.ts` ↔ `web/lib/types.ts` (`PLATFORMS`, `NewsItem`, `Sort`… — change one, mirror the other); interests in `sources/interests.ts` ↔ topic chips in `web/lib/types.ts` (`TOPICS`)
-- **Network access** goes through `sources/http.ts`: `fetchText`/`fetchJson` for platform APIs; `fetchPublicText` for URLs taken from posts (https only, refuses private/loopback addresses, re-checks every redirect — the SSRF guard, don't bypass it); `runCli` (no shell) for yt-dlp. The only direct `fetch` calls are the HN live SSE stream (`hackernews.ts`) Reddit's official API incl. OAuth (`reddit-api.ts`), and X's GraphQL API (`x.ts`, which uses `fetchJson` only for the public query-ID document); `youtubei.js` does its own HTTP
+- **Network access** goes through `sources/http.ts`: `fetchText`/`fetchJson` for platform APIs; `fetchPublicText` for URLs taken from posts (https only, refuses private/loopback addresses, re-checks every redirect — the SSRF guard, don't bypass it); `runCli` (no shell) for yt-dlp. The only direct `fetch` calls are the HN live SSE stream (`hackernews.ts`) and X's GraphQL API (`x.ts`, which uses `fetchJson` only for the public query-ID document); `youtubei.js` does its own HTTP
 - **Bump `SNAPSHOT_VERSION`** in `store.ts` whenever `RawItem` changes shape, so stale `pool.json` files are ignored. That includes changes to how items are normalised (a new `Video` kind, a URL filter): the pool stores finished `RawItem`s and `restore()` merges them as-is — nothing is re-parsed on the way back in
-- **Error text is an interface**: `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Arctic Shift`, `Google News`, `not found`) — keep them when rewording a source's errors
+- **Error text is an interface**: `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Google News`, `not found`) — keep them when rewording a source's errors
 - **Feed seed**: `newSeed()` in `web/lib/api.ts` shuffles equal-heat stories per visit; reuse it for every page of that visit or paging breaks
 - **Styling**: Tailwind 4 utilities only; `app/globals.css` holds design tokens and nothing else. Dark theme only, fonts Geist + Newsreader via `next/font/google`. Tailwind only sees literal class names, so platform classes live as full strings in `platformStyle.ts` — never build a class name by concatenation
 - **CSP** (`next.config.ts`; no nonce, so the page stays static): scripts are `'self'` + inline only; frames only from `https://www.youtube-nocookie.com` (YouTube embeds must use that host); `connect-src` is `'self'` + `NEXT_PUBLIC_API_URL` — add a host there before the web app fetches or streams from it. `Referrer-Policy: no-referrer` is deliberate: video hosts answer 403 to any Referer
@@ -132,7 +130,6 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 
 ## Known Quirks
 
-- **Reddit**: Blocks many IPs → falls back to Arctic Shift (snapshot scores) + PullPush (~6 weeks behind)
 - **News search**: Uses Google News RSS (rate-limited: 2s spacing, 2min pause on 429)
 - **Bluesky videos**: HLS streams — cards show thumbnail, open post
 - **Mastodon search**: Hashtag-only (no full-text without login)

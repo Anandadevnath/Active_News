@@ -39,15 +39,15 @@ npm workspaces monorepo: `server/` (Express 5, TS ESM run directly by `tsx`, no 
 
 - **Server**: one module per platform in `server/src/sources/` (`fetch<Platform>(cursor)`, optional `search<Platform>`), registered in `sources/index.ts` (`SOURCES`). `NewsStore` (`store.ts`) holds the pool (up to 20k stories/platform), scores heat (`heat.ts`), merges latest-sort (`latest.ts`) and emits SSE `status`/`new` events. `Searcher` (`search.ts`) runs live cross-platform search over `search-cache.ts`. `app.ts` is the GET-only API (`/api/feed`, `/api/search`, `/api/suggest`, `/api/status`, `/api/stream`, `/api/health`). The pool snapshot persists to `server/.cache/pool.json` or Postgres (`DATABASE_URL`).
 - **Web**: `app/page.tsx` renders `components/Feed.tsx` (stateful client root); all API calls are client-side via `lib/api.ts`. No server-side fetching.
-- **Extension** (`extension/`): MV3 Chrome extension that runs Reddit search in the reader's browser session; tests via `node --test extension/*.test.js`.
+- **Extension** (`extension/`): MV3 Chrome extension that reads X, Instagram and Facebook in the reader's browser session; tests via `node --test extension/*.test.js`.
 
 ## Gotchas that span files
 
 - Server relative imports MUST end in `.js` (NodeNext ESM). Web uses the `@/` alias.
 - Hand-synced copies: `server/src/types.ts` ↔ `web/lib/types.ts` (platform list, item types); `sources/interests.ts` ↔ `TOPICS` in `web/lib/types.ts`. Change one, mirror the other.
-- All network access goes through `sources/http.ts`. `fetchPublicText` is the SSRF guard for URLs taken from posts: never bypass it. Direct `fetch` is allowed only in the HN stream, Reddit OAuth, and X GraphQL code.
+- All network access goes through `sources/http.ts`. `fetchPublicText` is the SSRF guard for URLs taken from posts: never bypass it. Direct `fetch` is allowed only in the HN stream and X GraphQL code.
 - Bump `SNAPSHOT_VERSION` in `store.ts` when `RawItem` shape or item normalisation changes, or stale snapshots are restored as-is.
-- `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Arctic Shift`, `Google News`, `X rate limit`): keep them when rewording errors.
+- `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Google News`, `X rate limit`): keep them when rewording errors.
 - Tailwind sees only literal class names: platform classes are full strings in `web/components/platformStyle.ts`; never concatenate class names.
 - Adding a platform: id in both types files, source module + `SOURCES` entry, web tokens (`globals.css`, `ACCENT`/`MARK`, `PLATFORM_LABEL`), CSP hosts in `web/next.config.ts` if needed, tests in `server/test/`.
 - Instagram and X use private web APIs with session cookies and are off unless the env vars are set. Rate spacing (`spaced()`) is deliberate: do not tighten it.

@@ -32,12 +32,7 @@ export const config = {
   snapshotFile: path.join(ROOT, "server", ".cache", "pool.json"), // stories kept across restarts (git-ignored)
   /** Optional: Postgres URL (Supabase pooler) for the snapshot; Render's disk is wiped on every restart. */
   databaseUrl: process.env.DATABASE_URL ?? "",
-  /** Optional: a Reddit "script" app (reddit.com/prefs/apps) for the official API. */
-  redditClientId: process.env.REDDIT_CLIENT_ID ?? "",
-  redditClientSecret: process.env.REDDIT_CLIENT_SECRET ?? "",
-  /** Optional: the reddit_session cookie of a (spare) logged-in account, for Reddit's own search. */
-  redditSession: ownSession(process.env.REDDIT_SESSION),
-  /** Optional: a monid.ai key, the last backup for Reddit search when both archives are down (free: 50 calls/hour). */
+  /** Optional: a monid.ai key, a backup for Instagram search (free: 50 calls/hour). */
   // MONID_API_KEY, then MONID_API_KEY_01, _02, ... in number order; each may also hold comma-separated keys
   monidApiKey: Object.keys(process.env)
     .filter((name) => /^MONID_API_KEY(_\d+)?$/.test(name))

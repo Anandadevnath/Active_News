@@ -1,4 +1,4 @@
-import { extensionFacebookSearch, extensionInstagramSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
+import { extensionFacebookSearch, extensionInstagramSearch, extensionXSearch, hasExtension } from "./extension";
 import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -32,13 +32,6 @@ export function newSeed(): number {
 
 /** `fast`: answer within ~1.5s with what the quick platforms found (`partial`); ask again without it for the full page. */
 export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false, signal?: AbortSignal): Promise<SearchPage> {
-  if (filter === "reddit" && hasExtension()) {
-    try {
-      return await extensionRedditSearch(query, page, sort);
-    } catch (err) {
-      console.warn(`[extension] Reddit search failed, using the server: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
   const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
   const viaExtension = hasExtension() && page === 0;
   if (filter === "instagram" && hasExtension()) {

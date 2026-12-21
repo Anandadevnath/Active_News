@@ -1,7 +1,7 @@
 // Instagram web JSON -> Active News NewsItem, and the Instagram requests the worker sends. Mirrors parseIgMedia /
 // parseIgFeed / webTokens / profileVariables in server/src/sources/instagram.ts and stripHtml in server/src/media.ts.
 
-import { clip, decodeEntities, scoreRaw } from "./reddit.js";
+import { clip, decodeEntities, scoreRaw } from "./util.js";
 
 export const WEB = "https://www.instagram.com";
 export const GRAPHQL = `${WEB}/api/graphql`;

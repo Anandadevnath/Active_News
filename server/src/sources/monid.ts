@@ -2,10 +2,9 @@ import { config } from "../config.js";
 import type { RawItem } from "../types.js";
 import { clip } from "../media.js";
 import { dropOrder, keywords } from "../feed.js";
-import type { RedditPostData } from "./reddit.js";
 
 const RUN_URL = "https://api.monid.ai/v1/run";
-const TIMEOUT_MS = 90_000; // its free Reddit search takes 25-60s
+const TIMEOUT_MS = 90_000; // monid's free searches take 25-60s
 const HOUR_MS = 60 * 60_000;
 const DAY_MS = 24 * HOUR_MS;
 // monid's free tier: 50 calls/hour and 200/day per workspace; stay under both, and keep half of each hour for searches
@@ -86,56 +85,6 @@ async function run<T>(endpoint: string, body: Record<string, unknown>, use: Use)
     if (!resp.ok) throw new Error(`monid HTTP ${resp.status}`);
     return ((await resp.json()) as { output?: T }).output ?? null;
   }
-}
-
-// ---- Reddit ----
-
-interface MonidPost {
-  id: string;
-  url: string;
-  title: string;
-  subreddit?: string;
-  author?: { handle?: string | null } | null;
-  text?: string | null;
-  likes?: number | null;
-  comments?: number | null;
-  postedAt?: string | null;
-  thumbnailUrl?: string | null;
-}
-
-/** Up to 10 Reddit posts with every word of the query, from monid's free tier. */
-const FEW_POSTS = 5;
-
-/**
- * monid matches posts with every word: a question ("how to make anime website") that finds few posts also asks
- * without its weakest word, and the closer matches come first.
- */
-export async function monidRedditSearch(query: string, latest: boolean): Promise<RedditPostData[]> {
-  const words = dropOrder(keywords(query));
-  const tries = words.length > 2 ? [words, words.slice(0, -1)] : [words.length > 0 ? words : [query]];
-  const posts = new Map<string, MonidPost>();
-  for (const w of tries) {
-    if (posts.size >= FEW_POSTS) break;
-    const out = await run<{ posts?: MonidPost[] }>("/free/reddit/search", { query: w.join(" "), limit: 10, postedWithin: latest ? "this-week" : "all-time" }, "search");
-    for (const p of out?.posts ?? []) if (!posts.has(p.url)) posts.set(p.url, p);
-  }
-  return [...posts.values()].map(toRedditPost);
-}
-
-export function toRedditPost(p: MonidPost): RedditPostData {
-  const permalink = new URL(p.url).pathname;
-  return {
-    title: p.title,
-    permalink,
-    url: p.url,
-    author: p.author?.handle ?? undefined,
-    selftext: p.text ?? undefined,
-    score: p.likes ?? undefined,
-    num_comments: p.comments ?? undefined,
-    created_utc: p.postedAt ? Date.parse(p.postedAt) / 1000 : undefined,
-    subreddit: p.subreddit,
-    preview: p.thumbnailUrl ? { images: [{ source: { url: p.thumbnailUrl } }] } : undefined,
-  };
 }
 
 // ---- Instagram ----
