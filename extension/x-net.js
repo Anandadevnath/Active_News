@@ -1,7 +1,7 @@
 // X requests with the reader's own x.com login, sent the way X's web app sends them. Read-only: nothing is
 // posted, liked or followed. Request shapes mirror server/src/sources/x.ts.
 
-import { cached, cookie, guard, sleep, spacedQueue } from "./guard.js";
+import { cached, cookie, guard, pause, sleep, spacedQueue } from "./guard.js";
 import { ClientTransaction, parseHTML } from "./vendor/x-signer.js";
 import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, searchRequest, timelineItems, timelineOf } from "./x.js";
 
@@ -69,6 +69,7 @@ async function graphql(op, variables) {
       await sleep(RETRY_WAITS_MS[attempt]); // the reader just sees loading
       res = await send(false);
     }
+    if (res.status === 403) await pause("x", 30 * 60_000, "X refused the login"); // stop asking a flagged account
     if (res.status === 401 || res.status === 403) throw new Error("X refused this browser's login: open x.com and check you are logged in");
     if (res.status === 429) throw new Error("X rate limit: try again in a moment");
     if (!res.ok) throw new Error(`X answered ${res.status}`);

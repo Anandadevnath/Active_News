@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, liked or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { cached, cookie, guard, sleep, spacedQueue } from "./guard.js";
+import { cached, cookie, guard, pause, sleep, spacedQueue } from "./guard.js";
 import { FEED_QUERY, GRAPHQL, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, parseCursor, searchBody, searchItems, webTokens } from "./facebook.js";
 
 const GAP_MS = 2_000;
@@ -20,6 +20,7 @@ function request(url, init) {
     for (let attempt = 0; ; attempt += 1) {
       const res = await fetch(url, { ...init, credentials: "include" });
       if (/\/(login|checkpoint)/.test(new URL(res.url).pathname) || res.status === 401) throw new Error(LOGIN_MESSAGE);
+      if (res.status === 403) await pause("facebook", 30 * 60_000, "Facebook showed a security check"); // stop asking a flagged account
       if (res.status === 403) throw new Error("Facebook showed a security check: open facebook.com and clear it");
       if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
         await sleep(RETRY_WAITS_MS[attempt]);

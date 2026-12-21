@@ -220,19 +220,23 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     }
   }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive, mixInExtras, browserOnly]);
 
-  // The Instagram tab checks the reader's feed once a minute and offers what is new, like the site's "N new" button.
+  // The Instagram tab checks the reader's feed every 3 minutes and offers what is new, like the site's "N new" button.
   useEffect(() => {
     if (isSearch || (filter !== "instagram" && filter !== "x" && filter !== "facebook") || !browserOnly.includes(filter) || !hasExtension()) return;
+    let lastUse = Date.now(); // no use for 15 minutes: stop checking until the reader comes back
+    const touch = () => (lastUse = Date.now());
+    const events = ["pointerdown", "keydown", "scroll", "wheel", "touchstart"] as const;
+    events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
     const timer = setInterval(() => {
-      if (document.visibilityState !== "visible") return;
+      if (document.visibilityState !== "visible" || Date.now() - lastUse > 15 * 60_000) return;
       (filter === "x" ? extensionNewX : filter === "facebook" ? extensionNewFacebook : extensionNewInstagram)()
         .then((latest) => {
           const fresh = latest.filter((i) => !ids.current.has(i.id));
           if (fresh.length > 0) setLiveNew(fresh);
         })
         .catch(() => {}); // a failed check is retried a minute later; the visible feed is untouched
-    }, 60_000);
-    return () => clearInterval(timer);
+    }, 3 * 60_000);
+    return () => (clearInterval(timer), events.forEach((e) => window.removeEventListener(e, touch)));
   }, [isSearch, filter, browserOnly]);
 
   const showLiveNew = () => {

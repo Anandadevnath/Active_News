@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.8.0",
+  "version": "0.8.1",
   "description": "Shows live Reddit, X, Instagram and Facebook posts in Active News through your own browser logins. Checks you are logged in to x.com, instagram.com and facebook.com and sends their session tokens back to that same site, as its web app does; sends nothing anywhere else.",
   "background": {
     "service_worker": "background.js",

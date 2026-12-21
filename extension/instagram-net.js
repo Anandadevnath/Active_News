@@ -1,7 +1,7 @@
 // Instagram requests with the reader's own instagram.com login, sent the way Instagram's web app sends them.
 // Read-only: nothing is posted, liked or followed. Request shapes mirror server/src/sources/instagram.ts.
 
-import { cached, cookie, guard, sleep, spacedQueue } from "./guard.js";
+import { cached, cookie, guard, pause, sleep, spacedQueue } from "./guard.js";
 import { GRAPHQL, HOME_QUERY, HOME_URL, IG_APP_ID, INSTAGRAM_ACCOUNTS, PROFILE_POSTS_QUERY, SEARCH_QUERY, WEB, feedItems, homeBody, homeItems, nextFeedCursor, onTopic, parseFeedCursor, keywordItems, keywordRequest, parseHomeCursor, parseKeywordCursor, parseSearchCursor, profileBody, searchAccounts, searchBody, webTokens } from "./instagram.js";
 
 const GAP_MS = 2_000; // Instagram answers bursts with a checkpoint: one request at a time, spaced
@@ -21,6 +21,7 @@ function request(url, init) {
     for (let attempt = 0; ; attempt += 1) {
       const res = await fetch(url, { ...init, credentials: "include", headers: { "x-ig-app-id": IG_APP_ID, ...init.headers } });
       if (res.url.includes("/accounts/login") || res.status === 401) throw new Error(LOGIN_MESSAGE);
+      if (res.status === 403) await pause("instagram", 30 * 60_000, "Instagram showed a security check"); // stop asking a flagged account
       if (res.status === 403) throw new Error("Instagram showed a security check: open instagram.com and clear it");
       if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
         await sleep(RETRY_WAITS_MS[attempt]);
