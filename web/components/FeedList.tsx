@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { extensionExtras, extensionFeedPage, extensionNewInstagram, extensionNewX, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
+import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewX, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
@@ -173,7 +173,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     busy.current = true;
     // X and Instagram are read only through the extension, with the reader's own logins: seen posts are not skipped
     // there, since skipping would read page after page of the reader's account in one burst
-    const viaExtension = !isSearch && (filter === "x" || filter === "instagram") && browserOnly.includes(filter) && hasExtension();
+    const viaExtension = !isSearch && (filter === "x" || filter === "instagram" || filter === "facebook") && browserOnly.includes(filter) && hasExtension();
     hidden.current ??= includeSeen || isSearch || viaExtension ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
     if (!isSearch) prefetchLive(filter, seed.current, sort); // live posts load while the server page does
@@ -222,10 +222,10 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
 
   // The Instagram tab checks the reader's feed once a minute and offers what is new, like the site's "N new" button.
   useEffect(() => {
-    if (isSearch || (filter !== "instagram" && filter !== "x") || !browserOnly.includes(filter) || !hasExtension()) return;
+    if (isSearch || (filter !== "instagram" && filter !== "x" && filter !== "facebook") || !browserOnly.includes(filter) || !hasExtension()) return;
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible") return;
-      (filter === "x" ? extensionNewX : extensionNewInstagram)()
+      (filter === "x" ? extensionNewX : filter === "facebook" ? extensionNewFacebook : extensionNewInstagram)()
         .then((latest) => {
           const fresh = latest.filter((i) => !ids.current.has(i.id));
           if (fresh.length > 0) setLiveNew(fresh);
@@ -244,7 +244,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
 
   // after "Log in to instagram.com…", coming back from the login tab retries on its own
   useEffect(() => {
-    if (!error || !/^Log in to (instagram|x)\.com/i.test(error)) return;
+    if (!error || !/^Log in to (instagram|x|facebook)\.com/i.test(error)) return;
     const retry = () => document.visibilityState === "visible" && (setError(null), void loadMore());
     document.addEventListener("visibilitychange", retry);
     window.addEventListener("focus", retry);
@@ -351,7 +351,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
           <h2 className={isSearch ? "mb-4 text-[15px] font-medium text-zinc-300" : "sr-only"}>{heading}</h2>
           {liveNew.length > 0 && (
             <button type="button" onClick={showLiveNew} className={`mb-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
-              ↑ {liveNew.length} new from {filter === "x" ? "X" : "Instagram"}
+              ↑ {liveNew.length} new from {filter === "x" ? "X" : filter === "facebook" ? "Facebook" : "Instagram"}
             </button>
           )}
           {pending.length > 0 && (
@@ -374,8 +374,8 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
         {error ? (
           <p>
             {error}{" "}
-            {/^Log in to (instagram|x)\.com/i.test(error) && (
-              <a href={error.includes("instagram") ? "https://www.instagram.com/accounts/login/" : "https://x.com/i/flow/login"} target="_blank" rel="noopener noreferrer" className="font-semibold text-zinc-100 underline underline-offset-4 hover:text-white">
+            {/^Log in to (instagram|x|facebook)\.com/i.test(error) && (
+              <a href={error.includes("facebook") ? "https://www.facebook.com/login/" : error.includes("instagram") ? "https://www.instagram.com/accounts/login/" : "https://x.com/i/flow/login"} target="_blank" rel="noopener noreferrer" className="font-semibold text-zinc-100 underline underline-offset-4 hover:text-white">
                 Log in
               </a>
             )}{" "}

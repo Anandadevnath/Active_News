@@ -5,6 +5,7 @@
 // perWindow per windowMs, and at most burst per burstMs, so even a fast scroll never reads in a burst
 const LIMITS = {
   x: { label: "X" }, // no request cap: only the 2 s spacing
+  facebook: { label: "Facebook" }, // no request cap: only the 2 s spacing
   instagram: { label: "Instagram" }, // no request cap: only the 3 s spacing and the pause after Instagram itself refuses the login
 };
 

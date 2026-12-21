@@ -11,6 +11,7 @@ export const ACCENT: Record<Platform, { text: string; border: string; tint: stri
   lemmy: { text: "text-lemmy", border: "border-lemmy", tint: "bg-lemmy/10" },
   instagram: { text: "text-instagram", border: "border-instagram", tint: "bg-instagram/10" },
   x: { text: "text-x", border: "border-x", tint: "bg-x/10" },
+  facebook: { text: "text-facebook", border: "border-facebook", tint: "bg-facebook/10" },
   news: { text: "text-news", border: "border-news", tint: "bg-news/10" },
   trends: { text: "text-trends", border: "border-trends", tint: "bg-trends/10" },
   github: { text: "text-github", border: "border-github", tint: "bg-github/10" },

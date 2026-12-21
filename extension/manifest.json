@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.7.0",
-  "description": "Shows live Reddit, X and Instagram posts in Active News through your own browser logins. Checks you are logged in to x.com and instagram.com and sends their CSRF cookie back to that same site, as its web app does; sends nothing anywhere else.",
+  "version": "0.8.0",
+  "description": "Shows live Reddit, X, Instagram and Facebook posts in Active News through your own browser logins. Checks you are logged in to x.com, instagram.com and facebook.com and sends their session tokens back to that same site, as its web app does; sends nothing anywhere else.",
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -16,7 +16,8 @@
     "https://www.reddit.com/*",
     "https://x.com/*",
     "https://abs.twimg.com/*",
-    "https://www.instagram.com/*"
+    "https://www.instagram.com/*",
+    "https://www.facebook.com/*"
   ],
   "content_scripts": [
     {

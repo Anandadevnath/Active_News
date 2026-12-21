@@ -1,4 +1,4 @@
-import { extensionInstagramSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
+import { extensionFacebookSearch, extensionInstagramSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
 import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -62,13 +62,22 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       return result.items.length > 0 ? result : { ...result, errors: [{ platform: "x", error: why }] };
     }
   }
+  if (filter === "facebook" && hasExtension()) {
+    try {
+      return await extensionFacebookSearch(query, page);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      console.warn(`[extension] Facebook search failed: ${why}`);
+      return { items: [], hasMore: false, errors: [{ platform: "facebook", error: why }] };
+    }
+  }
   // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)
   if (filter === "all" && viaExtension && !fast) {
-    const [found, insta, tweets] = await Promise.allSettled([server(), extensionInstagramSearch(query), extensionXSearch(query, 0, sort)]);
+    const [found, insta, tweets, fb] = await Promise.allSettled([server(), extensionInstagramSearch(query), extensionXSearch(query, 0, sort), extensionFacebookSearch(query)]);
     if (found.status === "rejected") throw found.reason;
     const errors = [...found.value.errors];
     let items = found.value.items;
-    for (const [platform, result] of [["instagram", insta], ["x", tweets]] as const) {
+    for (const [platform, result] of [["instagram", insta], ["x", tweets], ["facebook", fb]] as const) {
       if (result.status === "fulfilled") items = spread(items, result.value.items);
       else errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
     }

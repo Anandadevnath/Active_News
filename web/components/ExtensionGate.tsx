@@ -9,7 +9,7 @@ import { FOCUS } from "./platformStyle";
 // set on the site host (Vercel) once the extension has a store page; without it the popup gives the manual install steps
 const INSTALL_URL = process.env.NEXT_PUBLIC_EXTENSION_URL;
 
-/** Blocks the site on desktop until the Active News extension is installed: it loads live Reddit, X and Instagram with the reader's own logins. */
+/** Blocks the site on desktop until the Active News extension is installed: it loads live Reddit, X, Instagram and Facebook with the reader's own logins. */
 export function ExtensionGate() {
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -32,7 +32,7 @@ export function ExtensionGate() {
         Install the Active News extension
       </h2>
       <p className="mt-2 text-sm text-zinc-400">
-        Active News needs its browser extension. It shows live Reddit, X and Instagram through your own logins, which never leave your browser.
+        Active News needs its browser extension. It shows live Reddit, X, Instagram and Facebook through your own logins, which never leave your browser.
       </p>
       {INSTALL_URL ? null : (
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-zinc-300">

@@ -43,6 +43,7 @@ const SOURCES: Record<Platform, SourceDef> = {
   lemmy: { fetch: fetchLemmy, search: searchLemmy, intervalMs: 2 * MINUTE }, // lemmy.world public API
   instagram: { fetch: fetchInstagram, search: searchInstagram, intervalMs: 10 * MINUTE, retryMs: 10 * MINUTE, readAhead: 12 }, // logged-in private API: a 429 means back off, not retry in 30 s
   x: { fetch: fetchX, search: searchX, intervalMs: 3 * MINUTE, retryMs: 5 * MINUTE }, // logged-in private API, requests spaced 1.5 s
+  facebook: { fetch: () => Promise.reject(new Error("Facebook is read only through the browser extension")), intervalMs: 30 * MINUTE }, // never enabled: the reader's own login stays in the reader's browser
   news: { fetch: fetchNews, search: searchNews, intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
   trends: { fetch: fetchTrends, search: searchTrends, intervalMs: 10 * MINUTE }, // one country per page
   github: { fetch: fetchGitHub, search: searchGitHub, intervalMs: 30 * MINUTE }, // today / week / month, then per language
@@ -53,6 +54,6 @@ const SOURCES: Record<Platform, SourceDef> = {
 
 /** The sources this server can actually read: Instagram and X need session cookies, so each is left out until set. */
 export function enabledSources(): Partial<Record<Platform, SourceDef>> {
-  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram() || hasMonid(), x: hasX() };
+  const limits: Partial<Record<Platform, boolean>> = { instagram: hasInstagram() || hasMonid(), x: hasX(), facebook: false };
   return Object.fromEntries(Object.entries(SOURCES).filter(([p]) => limits[p as Platform] !== false)) as Partial<Record<Platform, SourceDef>>;
 }

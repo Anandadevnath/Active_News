@@ -1,5 +1,6 @@
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { feedUrl, searchUrl, toNewsItems } from "./reddit.js";
+import { facebookFeed, facebookSearch } from "./facebook-net.js";
 import { xFeed, xSearch } from "./x-net.js";
 
 // Polite: one Reddit request at a time, at least GAP_MS apart, only when the reader searches or scrolls.
@@ -12,13 +13,14 @@ const cache = new Map(); // url -> { at, answer }: the same page asked twice (a 
 let queue = Promise.resolve();
 let lastAt = 0;
 
-// X and Instagram check where a request comes from: the extension's own requests to them say they come from the
+// X, Instagram and Facebook check where a request comes from: the extension's own requests to them say they come from the
 // site itself, as the web app's do. Only requests this extension starts are changed, never the reader's browsing.
 chrome.declarativeNetRequest.updateSessionRules({
-  removeRuleIds: [1, 2],
+  removeRuleIds: [1, 2, 3],
   addRules: [
     ["x.com", "https://x.com", "https://x.com/home"],
     ["instagram.com", "https://www.instagram.com", "https://www.instagram.com/"],
+    ["facebook.com", "https://www.facebook.com", "https://www.facebook.com/"],
   ].map(([domain, origin, referer], i) => ({
     id: i + 1,
     priority: 1,
@@ -48,14 +50,16 @@ function politeFetch(url) {
 }
 
 async function search({ platform, query, sort, after }) {
-  if (platform !== "reddit" && platform !== "instagram" && platform !== "x") return { error: `unsupported platform: ${platform}` };
+  if (platform !== "reddit" && platform !== "instagram" && platform !== "x" && platform !== "facebook") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
+  if (platform === "facebook") return facebookSearch({ query: query.trim(), after: typeof after === "string" ? after : null });
   if (platform === "x") return xSearch({ query: query.trim(), sort, after: typeof after === "string" ? after : null });
   if (platform === "instagram") return instagramSearch({ query: query.trim(), after: typeof after === "string" ? after : null });
   return listing(searchUrl(query.trim(), sort, typeof after === "string" ? after : null), CACHE_MS);
 }
 
 function feed({ platform, sort, after, fresh }) {
+  if (platform === "facebook") return facebookFeed({ after, fresh: fresh === true });
   if (platform === "x") return xFeed({ after, fresh: fresh === true });
   if (platform === "instagram") return instagramFeed({ after, fresh: fresh === true });
   if (platform !== undefined && platform !== "reddit") return Promise.resolve({ error: `unsupported platform: ${platform}` });
