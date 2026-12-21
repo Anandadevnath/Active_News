@@ -16,7 +16,7 @@ export const INSTAGRAM_ACCOUNTS = ["natgeo", "nasa", "bbcnews", "espn", "reuters
 export const HOME_URL = `${WEB}/graphql/query`;
 export const HOME_DOC = "41037008622611514"; // PolarisFeedRootPaginationCachedQuery_subscribe (current web build); `after: null` is the first page
 export const HOME_QUERY = "PolarisFeedRootPaginationCachedQuery_subscribe";
-const HOME_CURSOR_RE = /^h:([A-Za-z0-9+/=_-]{1,1500})?$/;
+const HOME_CURSOR_RE = /^h:([A-Za-z0-9+/=_-]{1,20000})?$/;
 
 const USERNAME_RE = /^[A-Za-z0-9._]{1,30}$/;
 const END_CURSOR_RE = /^[A-Za-z0-9+/=_-]{1,400}$/;
@@ -161,7 +161,7 @@ export function homeBody(tokens, after, deviceId) {
     after,
     before: null,
     data: { device_id: deviceId, is_async_ads_double_request: "0", is_async_ads_in_headload_enabled: "0", is_async_ads_rti: "0", rti_delivery_backend: "0" },
-    first: 12,
+    first: 40, // ~19 real posts a request (12 gives 7: the rest are ads and suggestions), so a screen costs one read
     last: null,
     variant: "home",
     __relay_internal__pv__PolarisShortDramaEnabledrelayprovider: true,
@@ -197,7 +197,7 @@ export function homeItems(data, now = Date.now()) {
   const conn = data?.data?.xdt_api__v1__feed__timeline__connection;
   const posts = (conn?.edges ?? []).map((e) => (e?.node?.media && !e.node.ad ? parseIgMedia(e.node.media) : null)).filter((i) => i !== null);
   const end = conn?.page_info?.has_next_page ? conn.page_info.end_cursor : null;
-  return { items: scoreRaw(posts, now), next: typeof end === "string" && /^[A-Za-z0-9+/=_-]{1,1500}$/.test(end) ? `h:${end}` : null };
+  return { items: scoreRaw(posts, now), next: typeof end === "string" && /^[A-Za-z0-9+/=_-]{1,20000}$/.test(end) ? `h:${end}` : null };
 }
 
 /** `h:<cursor>` is a page of the home feed; null = its first page. Anything else is refused (undefined). */
@@ -210,7 +210,7 @@ export function parseHomeCursor(after) {
 // Topic search: the web app's search box (PolarisSearchBoxRefetchableQuery) answers a topic with its top accounts.
 export const SEARCH_DOC = "27706427925724183";
 export const SEARCH_QUERY = "PolarisSearchBoxRefetchableQuery";
-const SEARCH_ACCOUNTS = 3;
+const SEARCH_ACCOUNTS = 8;
 
 /** The form body the web app posts for one search-box query. */
 export function searchBody(tokens, query, sessionId) {
@@ -246,4 +246,58 @@ export function onTopic(item, query, verified) {
   const words = query.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 2);
   const text = `${item.title} ${item.description ?? ""}`.toLowerCase();
   return words.length === 0 || words.some((w) => text.includes(w));
+}
+
+const SEARCH_CURSOR_RE = /^s:(\d{1,2})$/;
+/** Search position: null = the first accounts; `s:<n>` = from account n. Anything else is refused (undefined). */
+export function parseSearchCursor(after) {
+  if (after === null || after === undefined) return 0;
+  const m = typeof after === "string" ? SEARCH_CURSOR_RE.exec(after) : null;
+  return m ? Number(m[1]) : undefined;
+}
+
+// Topic search, the way the web app's search page does it: Instagram's own post search (PolarisKeywordSearchExplorePage*).
+// The first page and every later page are different queries; a later one carries the previous page's end cursor.
+export const KEYWORD_QUERY = "PolarisKeywordSearchExplorePageRelayQuery";
+export const KEYWORD_DOC = "29404914069173580";
+export const KEYWORD_PAGE_QUERY = "PolarisKeywordSearchExplorePageRelayPaginationQuery";
+export const KEYWORD_PAGE_DOC = "30789496420650397";
+const KEYWORD_CURSOR_RE = /^k:([A-Za-z0-9+/=_-]{1,20000})$/;
+
+/** Search position: null = the first page; `k:<cursor>` = the page after that cursor. Anything else is refused (undefined). */
+export function parseKeywordCursor(after) {
+  if (after === null || after === undefined) return { after: null };
+  const m = typeof after === "string" ? KEYWORD_CURSOR_RE.exec(after) : null;
+  return m ? { after: m[1] } : undefined;
+}
+
+/** The friendly name and form body for one page of a topic search. */
+export function keywordRequest(tokens, query, after, sessionId) {
+  const first = after === null;
+  const variables = first ? { query, search_session_id: sessionId, serp_session_id: sessionId } : { after, first: 24, query, search_session_id: sessionId, serp_session_id: sessionId };
+  const friendly = first ? KEYWORD_QUERY : KEYWORD_PAGE_QUERY;
+  const body = new URLSearchParams({
+    av: tokens.av,
+    __d: "www",
+    __user: "0",
+    __a: "1",
+    __req: "1",
+    fb_dtsg: tokens.fbDtsg,
+    jazoest: jazoest(tokens.fbDtsg),
+    lsd: tokens.lsd,
+    fb_api_caller_class: "RelayModern",
+    fb_api_req_friendly_name: friendly,
+    server_timestamps: "true",
+    variables: JSON.stringify(variables),
+    doc_id: first ? KEYWORD_DOC : KEYWORD_PAGE_DOC,
+  }).toString();
+  return { friendly, body };
+}
+
+/** A topic-search answer as NewsItems: the posts in its media grids (the header and account units carry none), plus the next cursor. */
+export function keywordItems(data, now = Date.now()) {
+  const conn = data?.data?.xdt_fbsearch__top_serp_graphql;
+  const posts = (conn?.edges ?? []).flatMap((e) => e?.node?.items ?? []).map((m) => (m ? parseIgMedia(m) : null)).filter((i) => i !== null);
+  const end = conn?.page_info?.has_next_page ? conn.page_info.end_cursor : null;
+  return { items: scoreRaw(posts, now), next: typeof end === "string" && /^[A-Za-z0-9+/=_-]{1,20000}$/.test(end) ? `k:${end}` : null };
 }

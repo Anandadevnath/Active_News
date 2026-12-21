@@ -108,7 +108,8 @@ export function Feed() {
   );
   const { statuses: serverStatuses, connection } = useLiveStatus(onNew);
   const extension = useHasExtension();
-  const browserOnly = useMemo(() => EXTENSION_ONLY.filter((p) => !serverStatuses[p]), [serverStatuses]);
+  // Instagram always comes from the reader's own login (their feed and searches) when the extension is there, even if the server has its own
+  const browserOnly = useMemo(() => EXTENSION_ONLY.filter((p) => p === "instagram" || !serverStatuses[p]), [serverStatuses]);
   const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
 
   const onPlayingChange = useCallback((id: string, playing: boolean) => {

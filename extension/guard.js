@@ -5,7 +5,7 @@
 // perWindow per windowMs, and at most burst per burstMs, so even a fast scroll never reads in a burst
 const LIMITS = {
   x: { label: "X", perWindow: 30, windowMs: 15 * 60_000, burst: 10, burstMs: 60_000 }, // X allows 500 timeline reads per 15 min
-  instagram: { label: "Instagram", perWindow: 20, windowMs: 60 * 60_000, burst: 3, burstMs: 5 * 60_000 },
+  instagram: { label: "Instagram" }, // no request cap: only the 3 s spacing and the pause after Instagram itself refuses the login
 };
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -34,6 +34,7 @@ export async function guard(platform, now = Date.now(), store = chrome.storage.s
   const key = `guard:${platform}`;
   const g = (await store.get(key))[key] ?? { times: [], pausedUntil: 0, reason: "" };
   if (now < g.pausedUntil) throw new Error(`${label} is paused for ${minutes(g.pausedUntil - now)} min to keep your account safe: ${g.reason}`);
+  if (perWindow === undefined) return;
   const times = g.times.filter((t) => now - t < windowMs);
   if (times.length >= perWindow) throw new Error(`${label}: this browser read its safe share for now; more in ${minutes(times[0] + windowMs - now)} min`);
   const recent = times.filter((t) => now - t < burstMs);

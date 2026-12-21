@@ -50,13 +50,13 @@ function politeFetch(url) {
 async function search({ platform, query, sort, after }) {
   if (platform !== "reddit" && platform !== "instagram") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
-  if (platform === "instagram") return instagramSearch({ query: query.trim() });
+  if (platform === "instagram") return instagramSearch({ query: query.trim(), after: typeof after === "string" ? after : null });
   return listing(searchUrl(query.trim(), sort, typeof after === "string" ? after : null), CACHE_MS);
 }
 
-function feed({ platform, sort, after }) {
+function feed({ platform, sort, after, fresh }) {
   if (platform === "x") return xFeed({ after });
-  if (platform === "instagram") return instagramFeed({ after });
+  if (platform === "instagram") return instagramFeed({ after, fresh: fresh === true });
   if (platform !== undefined && platform !== "reddit") return Promise.resolve({ error: `unsupported platform: ${platform}` });
   return listing(feedUrl(sort, typeof after === "string" ? after : null), FEED_CACHE_MS);
 }

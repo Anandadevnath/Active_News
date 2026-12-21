@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INSTAGRAM_ACCOUNTS, feedItems, homeBody, homeItems, onTopic, parseHomeCursor, searchAccounts, searchBody, nextFeedCursor, parseFeedCursor, parseIgMedia, profileBody, webTokens } from "./instagram.js";
+import { INSTAGRAM_ACCOUNTS, feedItems, homeBody, homeItems, onTopic, parseHomeCursor, keywordItems, keywordRequest, parseKeywordCursor, parseSearchCursor, searchAccounts, searchBody, nextFeedCursor, parseFeedCursor, parseIgMedia, profileBody, webTokens } from "./instagram.js";
 
 test("builds a post like the server's parseIgMedia", () => {
   const item = parseIgMedia({
@@ -62,6 +62,9 @@ test("home feed: posts only, no ads or suggestions, and a cursor for the next pa
   assert.equal(homeItems({ data: { xdt_api__v1__feed__timeline__connection: { edges: [], page_info: { has_next_page: false } } } }).next, null);
   assert.deepEqual(parseHomeCursor(null), { after: null });
   assert.deepEqual(parseHomeCursor("h:QVF_x-1="), { after: "QVF_x-1=" });
+  const long = "A".repeat(4000); // cursors grow with every page: well past 1500 characters by page 3
+  assert.deepEqual(parseHomeCursor(`h:${long}`), { after: long });
+  assert.equal(homeItems({ data: { xdt_api__v1__feed__timeline__connection: { edges: [], page_info: { has_next_page: true, end_cursor: long } } } }).next, `h:${long}`);
   for (const bad of ["h:a b", "i:0:0:", "x", 3]) assert.equal(parseHomeCursor(bad), undefined, String(bad));
   const body = new URLSearchParams(homeBody({ fbDtsg: "ab", lsd: "l", av: "1" }, null, "ID"));
   assert.equal(body.get("doc_id"), "41037008622611514");
@@ -71,7 +74,9 @@ test("home feed: posts only, no ads or suggestions, and a cursor for the next pa
 test("topic search: top accounts, and only on-topic posts from unofficial ones", () => {
   const user = (username, is_verified) => ({ user: { username, is_verified } });
   const accounts = searchAccounts({ data: { xdt_api__v1__fbsearch__topsearch_connection: { users: [user("spacex", true), user("fan.page", false), user("bad name", false), user("a", false), user("b", false)] } } });
-  assert.deepEqual(accounts, [{ username: "spacex", verified: true }, { username: "fan.page", verified: false }, { username: "a", verified: false }]);
+  assert.deepEqual(accounts, [{ username: "spacex", verified: true }, { username: "fan.page", verified: false }, { username: "a", verified: false }, { username: "b", verified: false }]);
+  assert.deepEqual([null, "s:2", "s:10"].map(parseSearchCursor), [0, 2, 10]);
+  for (const bad of ["s:", "s:x", "h:1", 4]) assert.equal(parseSearchCursor(bad), undefined, String(bad));
   assert.deepEqual(searchAccounts({}), []);
   assert.equal(onTopic({ title: "Launch day", description: "" }, "space", true), true);
   assert.equal(onTopic({ title: "Space walk", description: "" }, "space", false), true);
@@ -79,4 +84,23 @@ test("topic search: top accounts, and only on-topic posts from unofficial ones",
   const body = new URLSearchParams(searchBody({ fbDtsg: "ab", lsd: "l", av: "1" }, "space", "S"));
   assert.equal(body.get("doc_id"), "27706427925724183");
   assert.equal(JSON.parse(body.get("variables")).data.query, "space");
+});
+
+test("post search: media grids only, a cursor for the next page, and a request per page kind", () => {
+  const post = (code) => ({ code, user: { username: "u" }, caption: { text: "AI news" } });
+  const data = { data: { xdt_fbsearch__top_serp_graphql: { edges: [{ node: { __typename: "XDTTopSerpHeaderUnit" } }, { node: { items: [post("a"), post("b")] } }, { node: { items: [post("c")] } }], page_info: { has_next_page: true, end_cursor: "eJw+/=" } } } };
+  const page = keywordItems(data);
+  assert.deepEqual(page.items.map((i) => i.url), ["a", "b", "c"].map((c) => `https://www.instagram.com/p/${c}/`));
+  assert.equal(page.next, "k:eJw+/=");
+  assert.equal(keywordItems({ data: { xdt_fbsearch__top_serp_graphql: { edges: [], page_info: { has_next_page: false } } } }).next, null);
+  assert.deepEqual(parseKeywordCursor(null), { after: null });
+  assert.deepEqual(parseKeywordCursor("k:eJw+/="), { after: "eJw+/=" });
+  for (const bad of ["k:", "k:a b", "s:2", "x", 3]) assert.equal(parseKeywordCursor(bad), undefined, String(bad));
+  const tokens = { fbDtsg: "ab", lsd: "l", av: "1" };
+  const first = keywordRequest(tokens, "ai", null, "S");
+  assert.equal(new URLSearchParams(first.body).get("doc_id"), "29404914069173580");
+  assert.equal(JSON.parse(new URLSearchParams(first.body).get("variables")).query, "ai");
+  const next = keywordRequest(tokens, "ai", "CUR", "S");
+  assert.equal(next.friendly, "PolarisKeywordSearchExplorePageRelayPaginationQuery");
+  assert.deepEqual(JSON.parse(new URLSearchParams(next.body).get("variables")), { after: "CUR", first: 24, query: "ai", search_session_id: "S", serp_session_id: "S" });
 });

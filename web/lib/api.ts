@@ -41,11 +41,15 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   }
   const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
   const viaExtension = hasExtension() && page === 0;
-  if (filter === "instagram" && viaExtension) {
+  if (filter === "instagram" && hasExtension()) {
     try {
-      return await extensionInstagramSearch(query);
+      return await extensionInstagramSearch(query, page);
     } catch (err) {
-      console.warn(`[extension] Instagram search failed, using the server: ${err instanceof Error ? err.message : String(err)}`);
+      const why = err instanceof Error ? err.message : String(err);
+      console.warn(`[extension] Instagram search failed, using the server: ${why}`);
+      // the server's own Instagram error says nothing about the reader's login: when it finds nothing too, report the extension's
+      const page = await server();
+      return page.items.length > 0 ? page : { ...page, errors: [{ platform: "instagram", error: why }] };
     }
   }
   // "All": the reader's Instagram posts on the topic join the server's results (not on the quick first look)

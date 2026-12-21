@@ -10,7 +10,7 @@ export type LivePlatform = "reddit" | "x" | "instagram";
 export const EXTENSION_ONLY: readonly Platform[] = ["x", "instagram"];
 
 const EXTENSION_TIMEOUT_MS = 60_000; // its requests wait their turn a few seconds apart
-const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { reddit: 15_000, x: 30_000, instagram: 30_000 }; // X and Instagram sign in first
+const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { reddit: 15_000, x: 30_000, instagram: 300_000 }; // X and Instagram sign in first; Instagram may wait out a rate limit (up to ~4 min) before it answers
 // live posts kept ready beyond what is shown, so the next page swaps in at once; few for Instagram, whose reads are scarce
 const LIVE_AHEAD: Record<LivePlatform, number> = { reddit: 50, x: 10, instagram: 2 };
 const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2 }; // mixed into each page of "All"
@@ -89,10 +89,21 @@ export async function extensionRedditSearch(query: string, page: number, sort: S
   return { items, hasMore: after !== null, errors: [] };
 }
 
-/** A topic searched on Instagram with the reader's own login: its top accounts' newest posts, one page. */
-export async function extensionInstagramSearch(query: string): Promise<SearchPage> {
-  const { items } = await askExtension("instagram", { type: "active-news:search", query, sort: "hot", after: null }, FEED_TIMEOUT_MS.instagram * 2);
-  return { items, hasMore: false, errors: [] };
+const instagramAfters = new Map<string, (string | null)[]>(); // query -> the extension's cursor for each page
+
+/** A topic searched on Instagram with the reader's own login: the topic's top accounts' newest posts, two accounts a page. */
+export async function extensionInstagramSearch(query: string, page = 0): Promise<SearchPage> {
+  const afters = page === 0 ? [null] : instagramAfters.get(query);
+  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
+  const { items, after } = await askExtension("instagram", { type: "active-news:search", query, sort: "hot", after: afters[page]! }, FEED_TIMEOUT_MS.instagram);
+  afters[page + 1] = after;
+  instagramAfters.set(query, afters);
+  return { items, hasMore: after !== null, errors: [] };
+}
+
+/** The reader's newest Instagram posts, read anew (not from the extension's cache): what has arrived since the page loaded. */
+export async function extensionNewInstagram(): Promise<NewsItem[]> {
+  return (await askExtension("instagram", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.instagram)).items;
 }
 
 function liveFor(platform: LivePlatform, seed: number, sort: Sort): LiveFeed {

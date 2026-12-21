@@ -3,13 +3,14 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { extensionExtras, extensionFeedPage, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
+import { extensionExtras, extensionFeedPage, extensionNewInstagram, hasExtension, liveRedditSwap, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
 
 import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
+import { FOCUS } from "./platformStyle";
 
 const PAGE_SIZE = 30;
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] items-stretch gap-x-4 gap-y-10";
@@ -62,6 +63,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
   const [items, setItems] = useState<NewsItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [liveNew, setLiveNew] = useState<NewsItem[]>([]); // Instagram posts that arrived while the page was open
   const [hiddenCount, setHiddenCount] = useState(0);
   const [searchErrors, setSearchErrors] = useState<SearchPage["errors"]>([]);
   const [pending, setPending] = useState<Platform[]>([]); // platforms still searching while a quick first page shows
@@ -218,6 +220,28 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     }
   }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, swapInLive, mixInExtras, browserOnly]);
 
+  // The Instagram tab checks the reader's feed once a minute and offers what is new, like the site's "N new" button.
+  useEffect(() => {
+    if (isSearch || filter !== "instagram" || !browserOnly.includes("instagram") || !hasExtension()) return;
+    const timer = setInterval(() => {
+      if (document.visibilityState !== "visible") return;
+      extensionNewInstagram()
+        .then((latest) => {
+          const fresh = latest.filter((i) => !ids.current.has(i.id));
+          if (fresh.length > 0) setLiveNew(fresh);
+        })
+        .catch(() => {}); // a failed check is retried a minute later; the visible feed is untouched
+    }, 60_000);
+    return () => clearInterval(timer);
+  }, [isSearch, filter, browserOnly]);
+
+  const showLiveNew = () => {
+    liveNew.forEach((i) => ids.current.add(i.id));
+    setItems((prev) => [...liveNew, ...prev]);
+    setLiveNew([]);
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
   // after "Log in to instagram.com…", coming back from the login tab retries on its own
   useEffect(() => {
     if (!error || !/^Log in to (instagram|x)\.com/i.test(error)) return;
@@ -325,6 +349,11 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
       {items.length > 0 && (
         <>
           <h2 className={isSearch ? "mb-4 text-[15px] font-medium text-zinc-300" : "sr-only"}>{heading}</h2>
+          {liveNew.length > 0 && (
+            <button type="button" onClick={showLiveNew} className={`mb-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
+              ↑ {liveNew.length} new from Instagram
+            </button>
+          )}
           {pending.length > 0 && (
             <p className="-mt-2 mb-4 text-xs text-zinc-500 motion-safe:animate-pulse" aria-live="polite">
               Still searching {pending.map((p) => PLATFORM_LABEL[p]).join(", ")}…
