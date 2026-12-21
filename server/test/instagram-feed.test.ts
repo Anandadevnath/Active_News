@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 // config reads the environment once; set the session before importing the source (tests never read .env)
+process.env.ALLOW_SERVER_SESSIONS = "1";
 process.env.INSTAGRAM_SESSION_ID = "sid";
 process.env.INSTAGRAM_CSRF_TOKEN = "csrf";
 process.env.INSTAGRAM_USER_ID = "123";

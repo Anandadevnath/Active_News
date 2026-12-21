@@ -9,7 +9,9 @@ import { FOCUS } from "./platformStyle";
 // set on the site host (Vercel) once the extension has a store page; without it the popup gives the manual install steps
 const INSTALL_URL = process.env.NEXT_PUBLIC_EXTENSION_URL;
 
-/** Blocks the site on desktop until the Active News extension is installed: it loads live Reddit, X, Instagram and Facebook with the reader's own logins. */
+/** Offers the Active News extension on desktop: it loads live Reddit, X, Instagram and Facebook with the reader's own logins. Skippable; asked once per session. */
+const SKIPPED = "extension-gate-skipped";
+
 export function ExtensionGate() {
   const dialog = useRef<HTMLDialogElement>(null);
 
@@ -17,22 +19,21 @@ export function ExtensionGate() {
     // the extension's content script marks <html> at document_start, before this runs
     // phones cannot run extensions: they get the server's archive Reddit instead
     const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    if (!phone && !hasExtension()) dialog.current?.showModal();
+    if (!phone && !hasExtension() && !sessionStorage.getItem(SKIPPED)) dialog.current?.showModal();
   }, []);
 
   return (
     <dialog
       ref={dialog}
       aria-labelledby="extension-gate-title"
-      onCancel={(e) => e.preventDefault()} // Escape must not dismiss it
-      onClose={() => !hasExtension() && dialog.current?.showModal()} // Chrome still closes on Escape without a prior click
+      onClose={() => sessionStorage.setItem(SKIPPED, "1")}
       className="m-auto w-[min(28rem,92vw)] rounded-2xl border border-white/10 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/80 backdrop:backdrop-blur-sm"
     >
       <h2 id="extension-gate-title" className="text-lg font-semibold text-white">
-        Install the Active News extension
+        Add the Active News extension
       </h2>
       <p className="mt-2 text-sm text-zinc-400">
-        Active News needs its browser extension. It shows live Reddit, X, Instagram and Facebook through your own logins, which never leave your browser.
+        The other platforms work without it. The extension adds live Reddit, X, Instagram and Facebook through your own logins, which never leave your browser.
       </p>
       {INSTALL_URL ? null : (
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-zinc-300">
@@ -58,6 +59,9 @@ export function ExtensionGate() {
       )}
       <p className="mt-3 text-sm text-zinc-500">Works on desktop Chrome, Edge and Brave.</p>
       <div className="mt-5 flex justify-end gap-2">
+        <button type="button" onClick={() => dialog.current?.close()} className={`rounded-full px-4 py-1.5 text-sm text-zinc-400 hover:bg-white/10 ${FOCUS}`}>
+          Skip for now
+        </button>
         <button type="button" onClick={() => location.reload()} className={`rounded-full px-4 py-1.5 text-sm text-zinc-300 hover:bg-white/10 ${FOCUS}`}>
           I installed it
         </button>

@@ -81,15 +81,21 @@ export function Feed() {
 
   // restore the saved custom feed once, after mount (localStorage is not there during server render)
   useEffect(() => {
+    const shared = new URLSearchParams(location.search).get("q")?.trim().slice(0, 120); // a shared search link beats the saved custom feed
+    if (shared) {
+      /* eslint-disable react-hooks/set-state-in-effect -- the address bar only exists after mount */
+      setDraft(shared);
+      setQuery(shared);
+      /* eslint-enable react-hooks/set-state-in-effect */
+      return;
+    }
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]");
       const labels = Array.isArray(saved) ? TOPICS.map((t) => t.label).filter((l) => saved.includes(l)) : [];
       if (labels.length > 0) {
-        /* eslint-disable react-hooks/set-state-in-effect -- localStorage only exists after mount */
         setPicked(labels);
         setCustomActive(true);
         setQuery(labels.join(", "));
-        /* eslint-enable react-hooks/set-state-in-effect */
       }
     } catch {
       // unreadable saved value: start with the normal feed
@@ -167,21 +173,32 @@ export function Feed() {
     }
   };
 
+  /** Keep the search in the address bar (`?q=`) so it can be bookmarked and shared; other params such as `story` stay. */
+  const syncUrl = (q: string) => {
+    const url = new URL(location.href);
+    if (q) url.searchParams.set("q", q);
+    else url.searchParams.delete("q");
+    history.replaceState(history.state, "", url);
+  };
+
   const pickSuggestion = (s: Suggestion) => {
     setDraft(s.title);
     runQuery(s.title);
+    syncUrl(s.title);
     setSort("hot");
   };
 
   const submitSearch = (e: FormEvent) => {
     e.preventDefault();
     runQuery(draft.trim());
+    syncUrl(draft.trim());
     setSort("hot"); // searches open best match first, like YouTube; newest junk uploads otherwise lead
   };
 
   const clearSearch = () => {
     setDraft("");
     runQuery("");
+    syncUrl("");
     setSort("hot");
   };
 

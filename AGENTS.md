@@ -44,6 +44,7 @@ Config lives in `server/src/config.ts`. README says to copy `server/.env.example
 | `WEB_ORIGIN` | `http://localhost:3000` | CORS origin |
 | `NEXT_PUBLIC_API_URL` | `http://localhost:4000` | API URL for web |
 | `REDDIT_CLIENT_ID/SECRET` | unset | Reddit "script" app for official API |
+| `ALLOW_SERVER_SESSIONS` | unset | `1` makes `config` honour the Instagram/X cookie vars; otherwise they read as empty |
 | `INSTAGRAM_SESSION_ID` / `INSTAGRAM_CSRF_TOKEN` / `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session; without the first two, `enabledSources()` leaves Instagram out |
 | `INSTAGRAM_USER_AGENT` | unset | The session browser's exact `navigator.userAgent`; requests fall back to a Chrome UA, which Instagram sometimes rejects |
 | `INSTAGRAM_ACCOUNTS` | unset | Accounts whose posts fill the Instagram feed (up to 6) |

@@ -138,6 +138,7 @@ Set these as environment variables, or put them in `server/.env` (create it by h
 | `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET` | unset | A Reddit "script" app for the official API (live `hot` list) |
 | `REDDIT_SESSION` | unset | The `reddit_session` cookie of a spare logged-in Reddit account: Reddit's own search, page after page (the server is blocked otherwise). Against Reddit's rules; heavy use can ban that account |
 | `MONID_API_KEY` | unset | A [monid.ai](https://monid.ai/free-reddit-api) key: Reddit search's last backup and Instagram's post reader (free: 50 calls/hour). More keys go in `MONID_API_KEY_01`, `_02`, ...: used one after another, in number order |
+| `ALLOW_SERVER_SESSIONS` | unset | Set `1` to let the server use its own `INSTAGRAM_*` / `X_*` login cookies. Off by default: every visitor would browse through that account; readers use their own login via the extension |
 | `INSTAGRAM_SESSION_ID`, `INSTAGRAM_CSRF_TOKEN`, `INSTAGRAM_USER_ID` | unset | Cookies from a logged-in instagram.com session (read-only); without them the Instagram source stays off |
 | `INSTAGRAM_USER_AGENT` | `Chrome` on Linux | The exact `navigator.userAgent` of the browser that session was created in; Instagram may reject requests from another one |
 | `INSTAGRAM_ACCOUNTS` | unset | Comma-separated accounts whose posts fill the Instagram feed, e.g. `nasa,natgeo` (up to 6) |

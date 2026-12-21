@@ -20,6 +20,9 @@ function intEnv(name: string, fallback: number): number {
   return Number.isInteger(value) && value > 0 ? value : fallback;
 }
 
+/** Instagram/X login cookies are the server owner's own account: every visitor would browse through it. Ignored unless ALLOW_SERVER_SESSIONS=1 (private, single-user setups); readers use their own login via the extension. */
+const ownSession = (value: string | undefined): string => (process.env.ALLOW_SERVER_SESSIONS === "1" ? (value ?? "") : "");
+
 export const config = {
   host: process.env.HOST ?? "127.0.0.1",
   port: intEnv("PORT", 4000),
@@ -33,7 +36,7 @@ export const config = {
   redditClientId: process.env.REDDIT_CLIENT_ID ?? "",
   redditClientSecret: process.env.REDDIT_CLIENT_SECRET ?? "",
   /** Optional: the reddit_session cookie of a (spare) logged-in account, for Reddit's own search. */
-  redditSession: process.env.REDDIT_SESSION ?? "",
+  redditSession: ownSession(process.env.REDDIT_SESSION),
   /** Optional: a monid.ai key, the last backup for Reddit search when both archives are down (free: 50 calls/hour). */
   // MONID_API_KEY, then MONID_API_KEY_01, _02, ... in number order; each may also hold comma-separated keys
   monidApiKey: Object.keys(process.env)
@@ -43,16 +46,16 @@ export const config = {
     .filter(Boolean)
     .join(","),
   /** Optional: cookies from a logged-in instagram.com browser session (read-only). */
-  instagramSessionId: process.env.INSTAGRAM_SESSION_ID ?? "",
-  instagramCsrfToken: process.env.INSTAGRAM_CSRF_TOKEN ?? "",
-  instagramUserId: process.env.INSTAGRAM_USER_ID ?? "",
+  instagramSessionId: ownSession(process.env.INSTAGRAM_SESSION_ID),
+  instagramCsrfToken: ownSession(process.env.INSTAGRAM_CSRF_TOKEN),
+  instagramUserId: ownSession(process.env.INSTAGRAM_USER_ID),
   /** The browser's exact navigator.userAgent: Instagram binds a session to it and answers "useragent mismatch" otherwise. */
   instagramUserAgent: process.env.INSTAGRAM_USER_AGENT ?? "",
   /** Accounts whose posts fill the feed, comma separated ("nasa,natgeo"). */
   instagramAccounts: process.env.INSTAGRAM_ACCOUNTS ?? "",
   /** Optional: auth_token and ct0 cookies from a logged-in x.com browser session (read-only). */
-  xAuthToken: process.env.X_AUTH_TOKEN ?? "",
-  xCt0: process.env.X_CT0 ?? "",
+  xAuthToken: ownSession(process.env.X_AUTH_TOKEN),
+  xCt0: ownSession(process.env.X_CT0),
   /** The logged-in browser's navigator.userAgent; a Chrome agent is sent otherwise. */
   xUserAgent: process.env.X_USER_AGENT ?? "",
 } as const;

@@ -352,14 +352,14 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
 
       {items.length > 0 && (
         <>
-          <h2 className={isSearch ? "mb-4 text-[15px] font-medium text-zinc-300" : "sr-only"}>{heading}</h2>
+          <h2 className={isSearch ? "mb-4 text-xl font-semibold text-white" : "sr-only"}>{heading}</h2>
           {liveNew.length > 0 && (
             <button type="button" onClick={showLiveNew} className={`mb-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
               ↑ {liveNew.length} new from {filter === "x" ? "X" : filter === "facebook" ? "Facebook" : "Instagram"}
             </button>
           )}
           {pending.length > 0 && (
-            <p className="-mt-2 mb-4 text-xs text-zinc-500 motion-safe:animate-pulse" aria-live="polite">
+            <p className="-mt-2 mb-4 text-sm text-zinc-300 motion-safe:animate-pulse" aria-live="polite">
               Still searching {pending.map((p) => PLATFORM_LABEL[p]).join(", ")}…
             </p>
           )}
