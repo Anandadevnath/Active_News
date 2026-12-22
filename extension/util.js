@@ -1,4 +1,4 @@
-// Helpers shared by the X, Instagram and Facebook readers. Mirror the media helpers (server/src/media.ts)
+// Helpers shared by the X, Instagram, Facebook and Quora readers. Mirror the media helpers (server/src/media.ts)
 // and scoreItems (server/src/heat.ts); keep them in sync.
 
 const DESCRIPTION_MAX = 280;

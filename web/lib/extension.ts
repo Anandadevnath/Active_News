@@ -4,16 +4,16 @@ import { useSyncExternalStore } from "react";
 
 import type { FeedPage, Filter, NewsItem, Platform, SearchPage, Sort, SourceStatus } from "./types";
 
-// The Active News browser extension (extension/ in the repo) reads X, Instagram and Facebook with the reader's own
+// The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook and Quora with the reader's own
 // logins, in the reader's browser: these platforms come only from it.
-export type LivePlatform = "x" | "instagram" | "facebook";
-export const EXTENSION_ONLY: readonly Platform[] = ["x", "instagram", "facebook"];
+export type LivePlatform = "x" | "instagram" | "facebook" | "quora";
+export const EXTENSION_ONLY: readonly Platform[] = ["x", "instagram", "facebook", "quora"];
 
 const EXTENSION_TIMEOUT_MS = 60_000; // its requests wait their turn a few seconds apart
-const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { x: 300_000, instagram: 300_000, facebook: 300_000 }; // X and Instagram sign in first; they may wait out a rate limit (up to ~4 min) before they answer
+const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { x: 300_000, instagram: 300_000, facebook: 300_000, quora: 300_000 }; // X and Instagram sign in first; they may wait out a rate limit (up to ~4 min) before they answer
 // live posts kept ready beyond what is shown, so the next page swaps in at once; few for Instagram, whose reads are scarce
-const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 2, facebook: 2 };
-const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2, facebook: 2 }; // mixed into each page of "All"
+const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 2, facebook: 2, quora: 2 };
+const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2, facebook: 2, quora: 2 }; // mixed into each page of "All"
 
 interface LiveFeed {
   platform: LivePlatform;
@@ -125,6 +125,23 @@ export async function extensionNewFacebook(): Promise<NewsItem[]> {
   return (await askExtension("facebook", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.facebook)).items;
 }
 
+const quoraAfters = new Map<string, (string | null)[]>(); // query -> the extension's cursor for each page
+
+/** A topic searched on Quora with the reader's own login (Quora's answer search), paged by its cursor. */
+export async function extensionQuoraSearch(query: string, page = 0): Promise<SearchPage> {
+  const afters = page === 0 ? [null] : quoraAfters.get(query);
+  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
+  const { items, after } = await askExtension("quora", { type: "active-news:search", query, sort: "hot", after: afters[page]! }, FEED_TIMEOUT_MS.quora);
+  afters[page + 1] = after;
+  quoraAfters.set(query, afters);
+  return { items, hasMore: after !== null, errors: [] };
+}
+
+/** The reader's newest Quora stories, read anew (not from the extension's cache). */
+export async function extensionNewQuora(): Promise<NewsItem[]> {
+  return (await askExtension("quora", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.quora)).items;
+}
+
 /** The reader's newest Instagram posts, read anew (not from the extension's cache): what has arrived since the page loaded. */
 export async function extensionNewInstagram(): Promise<NewsItem[]> {
   return (await askExtension("instagram", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.instagram)).items;
@@ -159,7 +176,7 @@ function loadLive(live: LiveFeed): Promise<void> {
   return live.loading;
 }
 
-const livePlatforms = (filter: Filter): LivePlatform[] => (filter === "all" ? ["x", "instagram", "facebook"] : filter === "x" || filter === "instagram" || filter === "facebook" ? [filter] : []);
+const livePlatforms = (filter: Filter): LivePlatform[] => (filter === "all" ? ["x", "instagram", "facebook", "quora"] : filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora" ? [filter] : []);
 
 /** Starts reading the live platforms of this feed while the server page loads, so neither waits for the other. */
 export function prefetchLive(filter: Filter, seed: number, sort: Sort): void {
@@ -186,7 +203,7 @@ function take(live: LiveFeed, n: number, retry: boolean): Promise<NewsItem[]> {
 }
 
 /** A page of the X or Instagram tab, read entirely through the extension. */
-export async function extensionFeedPage(platform: "x" | "instagram" | "facebook", seed: number, sort: Sort, limit: number): Promise<FeedPage> {
+export async function extensionFeedPage(platform: LivePlatform, seed: number, sort: Sort, limit: number): Promise<FeedPage> {
   const live = liveFor(platform, seed, sort);
   const items = await take(live, limit, true);
   if (items.length === 0 && live.error) throw new Error(live.error);

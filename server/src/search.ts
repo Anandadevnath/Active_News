@@ -18,7 +18,7 @@ const QUICK_MS = 1_500; // a `fast` request answers by then with what the quick 
 // Platforms read through one logged-in account (X allows 50 searches per 15 min) keep results longer.
 const PLATFORM_TTL_MS = 10 * 60_000;
 const ACCOUNT_TTL_MS = 30 * 60_000;
-const ACCOUNT_PLATFORMS: ReadonlySet<Platform> = new Set(["x", "instagram", "facebook"]);
+const ACCOUNT_PLATFORMS: ReadonlySet<Platform> = new Set(["x", "instagram", "facebook", "quora"]);
 const STALE_MS = 2 * 60 * 60_000; // served when the platform fails (rate limit, busy archive) instead of the error
 const PLATFORM_CACHE_MAX = 300;
 

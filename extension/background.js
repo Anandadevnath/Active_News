@@ -1,17 +1,20 @@
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { facebookFeed, facebookSearch } from "./facebook-net.js";
+import { quoraFeed, quoraSearch } from "./quora-net.js";
 import { xFeed, xSearch } from "./x-net.js";
 
 const MAX_QUERY = 200;
 
-// X, Instagram and Facebook check where a request comes from: the extension's own requests to them say they come from the
-// site itself, as the web app's do. Only requests this extension starts are changed, never the reader's browsing.
+// X, Instagram, Facebook and Quora check where a request comes from: the extension's own requests to them say they come from the
+// site itself, as the web app's do (Quora's says its search page: from its home page, an account that has not picked
+// its topics yet gets an empty feed). Only requests this extension starts are changed, never the reader's browsing.
 chrome.declarativeNetRequest.updateSessionRules({
-  removeRuleIds: [1, 2, 3],
+  removeRuleIds: [1, 2, 3, 4],
   addRules: [
     ["x.com", "https://x.com", "https://x.com/home"],
     ["instagram.com", "https://www.instagram.com", "https://www.instagram.com/"],
     ["facebook.com", "https://www.facebook.com", "https://www.facebook.com/"],
+    ["quora.com", "https://www.quora.com", "https://www.quora.com/search"],
   ].map(([domain, origin, referer], i) => ({
     id: i + 1,
     priority: 1,
@@ -27,16 +30,18 @@ chrome.declarativeNetRequest.updateSessionRules({
 });
 
 async function search({ platform, query, sort, after }) {
-  if (platform !== "instagram" && platform !== "x" && platform !== "facebook") return { error: `unsupported platform: ${platform}` };
+  if (platform !== "instagram" && platform !== "x" && platform !== "facebook" && platform !== "quora") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
   const cursor = typeof after === "string" ? after : null;
   if (platform === "facebook") return facebookSearch({ query: query.trim(), after: cursor });
+  if (platform === "quora") return quoraSearch({ query: query.trim(), after: cursor });
   if (platform === "x") return xSearch({ query: query.trim(), sort, after: cursor });
   return instagramSearch({ query: query.trim(), after: cursor });
 }
 
 function feed({ platform, after, fresh }) {
   if (platform === "facebook") return facebookFeed({ after, fresh: fresh === true });
+  if (platform === "quora") return quoraFeed({ after, fresh: fresh === true });
   if (platform === "x") return xFeed({ after, fresh: fresh === true });
   if (platform === "instagram") return instagramFeed({ after, fresh: fresh === true });
   return Promise.resolve({ error: `unsupported platform: ${platform}` });

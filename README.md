@@ -13,7 +13,7 @@ YouTube · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · 
 [![Express](https://img.shields.io/badge/Express-5-000000?logo=express&logoColor=white)](https://expressjs.com/)
 [![Vitest](https://img.shields.io/badge/tested_with-Vitest-6E9F18?logo=vitest&logoColor=white)](https://vitest.dev/)
 
-[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Browser extension](#browser-extension-x-instagram-and-facebook) · [Deploy](#deploy) · [Known limits](#known-limits)
+[Features](#features) · [Quick start](#quick-start) · [How it works](#how-it-works) · [Configuration](#configuration) · [Browser extension](#browser-extension-x-instagram-facebook-and-quora) · [Deploy](#deploy) · [Known limits](#known-limits)
 
 <br />
 
@@ -25,12 +25,12 @@ YouTube · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · 
 
 ## Features
 
-- **Fifteen sources, one feed.** Stories from YouTube, Hacker News, every work-safe 4chan board, Bluesky, Mastodon, Lemmy, Instagram, X, thousands of news sites, Google Trends, GitHub, Product Hunt, Substack and DEV, interleaved so no single platform takes over. Facebook is added through the browser extension.
+- **Fifteen sources, one feed.** Stories from YouTube, Hacker News, every work-safe 4chan board, Bluesky, Mastodon, Lemmy, Instagram, X, thousands of news sites, Google Trends, GitHub, Product Hunt, Substack and DEV, interleaved so no single platform takes over. Facebook and Quora are added through the browser extension.
 - **Every interest, not just news.** 18 interests (news, tech, AI, gaming, music, movies & TV, anime, sports, science, money, food, fitness, travel, cars, fun, learning, art, books) drive what each platform is read for. Each refresh reads the next interests in turn, so all of them stay current.
 - **Live.** New Hacker News stories arrive through its official live stream within seconds. The server polls every other platform on its own timer (Bluesky every minute) and pushes changes to the browser over Server-Sent Events. New stories slide in at the top on their own, or behind an "↑ N new stories" button if you have scrolled down.
 - **Endless scroll.** Every platform pages deeper as you scroll, back through its archive, so the feed and search do not run out.
 - **Five ways to sort.** Hot ranks by how fast stories are being discussed; Rising puts the fastest-growing and newest (6 h) stories first; Top today shows the most liked posts of the last 24 hours; Most discussed shows the most comments and replies; Latest shows the newest posts first. Every sort takes one story per platform per round, so a busy platform cannot bury the rest.
-- **X, Instagram and Facebook through the reader's own browser.** On a computer, the [browser extension](#browser-extension-x-instagram-and-facebook) reads these with the reader's own logins, so the server needs no accounts and no one account carries every visitor's reading. The extension is optional: without it the other platforms work. Phones cannot install it.
+- **X, Instagram, Facebook and Quora through the reader's own browser.** On a computer, the [browser extension](#browser-extension-x-instagram-facebook-and-quora) reads these with the reader's own logins, so the server needs no accounts and no one account carries every visitor's reading. The extension is optional: without it the other platforms work. Phones cannot install it.
 - **Fresh on every reload.** Each visit shuffles stories of similar heat, and stories you have already seen are hidden for 12 hours (stored in your browser only).
 - **Shows what each platform has:**
   - videos play in the page (YouTube, plus 4chan clips);
@@ -73,7 +73,7 @@ Open **http://localhost:3000**. The API runs on http://127.0.0.1:4000.
 
 ## How it works
 
-Active News has no accounts and no database of its own. A small Express server polls public sources on timers, scores every story, and serves one merged feed. The site is a static Next.js page that talks to that API from the browser. Platforms that have no public API (Instagram, X and Facebook) are read **in the reader's own browser, with the reader's own login**, by a small extension. The server never holds anyone's session.
+Active News has no accounts and no database of its own. A small Express server polls public sources on timers, scores every story, and serves one merged feed. The site is a static Next.js page that talks to that API from the browser. Platforms that have no public API (Instagram, X, Facebook, Quora and Quora) are read **in the reader's own browser, with the reader's own login**, by a small extension. The server never holds anyone's session.
 
 ### The big picture
 
@@ -97,6 +97,7 @@ flowchart LR
     L1["Instagram"]
     L2["X"]
     L3["Facebook"]
+    L4["Quora"]
   end
   PUB --> ST
   PUB --> SE
@@ -126,14 +127,15 @@ flowchart LR
 | Instagram | **Reader's browser** (extension) | Yes, the reader's | Hidden, unless the server owner opts in | Feed and search |
 | X | **Reader's browser** (extension) | Yes, the reader's | Hidden, unless the server owner opts in | Feed and search |
 | Facebook | **Reader's browser** (extension) | Yes, the reader's | Hidden | Feed and search |
+| Quora | **Reader's browser** (extension) | Yes, the reader's | Hidden | Feed and search |
 
 ### Whose login is used
 
 ```mermaid
 flowchart TB
   V["A visitor opens the site"] --> Q{"Extension installed?"}
-  Q -- "No" --> A["Server feed from public sources<br/>Instagram, X, Facebook not available"]
-  Q -- "Yes" --> B["Same server feed, plus the extension<br/>reads Instagram, X, Facebook<br/>with the visitor's own login"]
+  Q -- "No" --> A["Server feed from public sources<br/>Instagram, X, Facebook, Quora not available"]
+  Q -- "Yes" --> B["Same server feed, plus the extension<br/>reads Instagram, X, Facebook, Quora<br/>with the visitor's own login"]
   O{"Server owner sets<br/>ALLOW_SERVER_SESSIONS=1?"} -- "No (default)" --> N["Server ignores every login cookie<br/>nobody browses through the owner's account"]
   O -- "Yes (private, single-user)" --> Y["Server may use INSTAGRAM_*, X_*<br/>for the owner's own use"]
 ```
@@ -154,7 +156,7 @@ sequenceDiagram
   S->>P: all public platforms in parallel
   P-->>S: results
   S-->>W: first page in about 1.5 s, slow platforms pending
-  W->>E: Instagram, X, Facebook search
+  W->>E: Instagram, X, Facebook, Quora search
   E-->>W: results from the reader's own session
   W->>S: same query, full page
   S-->>W: merged, ranked results
@@ -212,7 +214,7 @@ The interests and their news outlets live in [`server/src/sources/interests.ts`]
 
 Set these as environment variables, or put them in `server/.env` (create it by hand; `.env` files are git-ignored).
 
-> **Public server: set only `WEB_ORIGIN`, `NODE_OPTIONS` and optionally `DATABASE_URL`.** The account variables below (`INSTAGRAM_*`, `X_*`) put every visitor's reading on one of your own accounts, which X and Instagram lock or ban under that load. The server therefore **ignores them unless `ALLOW_SERVER_SESSIONS=1`**, and that flag is for running the site for yourself on your own computer. Visitors get X, Instagram and Facebook from the browser extension instead. `MONID_API_KEY*` are paid credits that many visitors use up quickly.
+> **Public server: set only `WEB_ORIGIN`, `NODE_OPTIONS` and optionally `DATABASE_URL`.** The account variables below (`INSTAGRAM_*`, `X_*`) put every visitor's reading on one of your own accounts, which X and Instagram lock or ban under that load. The server therefore **ignores them unless `ALLOW_SERVER_SESSIONS=1`**, and that flag is for running the site for yourself on your own computer. Visitors get X, Instagram, Facebook and Quora from the browser extension instead. `MONID_API_KEY*` are paid credits that many visitors use up quickly.
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -234,14 +236,15 @@ To get the Instagram values: sign in at instagram.com, open DevTools → Applica
 
 To get the X values: sign in at x.com (a spare account is safer), open DevTools → Application → Cookies → `https://x.com`, and copy `auth_token` into `X_AUTH_TOKEN` and `ct0` into `X_CT0`. Optionally paste `navigator.userAgent` from the Console into `X_USER_AGENT`. The cookies stop working when you log out of that browser session; copy fresh ones then.
 
-## Browser extension (X, Instagram and Facebook)
+## Browser extension (X, Instagram, Facebook and Quora)
 
-X, Instagram and Facebook ban accounts that read for many people. So the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that reads all three in each reader's own browser, with that reader's own logins. The server keeps serving every other platform,.
+X, Instagram, Facebook and Quora ban accounts that read for many people. So the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that reads all four in each reader's own browser, with that reader's own logins. The server keeps serving every other platform,.
 
 What it adds when installed:
 
 - **X:** the reader's "For you" timeline, then the newest posts of the 15 interest Lists. Needs a login at x.com in that browser.
 - **Facebook:** the reader's own Facebook feed and search. Needs a login at facebook.com in that browser.
+- **Quora:** the reader's own home feed and answer search. Needs a login at quora.com in that browser.
 - **Instagram:** the newest posts of the accounts in `INSTAGRAM_ACCOUNTS` in [`extension/instagram.js`](extension/instagram.js) (natgeo, nasa, bbcnews, espn, reuters, time). Needs a login at instagram.com in that browser.
 
 The X and Instagram tabs read only from the extension; a few of their posts are also mixed into the All feed. The page shows the server's feed at once and swaps live posts in as they arrive, so the extension never slows the first screen.
@@ -253,7 +256,7 @@ To install it:
 1. Click **Download extension** on the site and unzip `active-news-extension.zip`, or use the repository's `extension/` folder.
 2. Open `chrome://extensions` (Brave: `brave://extensions`, Edge: `edge://extensions`) and turn on **Developer mode**.
 3. Click **Load unpacked** and pick the unzipped folder.
-4. Sign in at x.com, instagram.com and facebook.com in the same browser.
+4. Sign in at x.com, instagram.com, facebook.com and quora.com in the same browser.
 5. Reload Active News.
 
 After changing the extension, run `npm run pack:extension` so the site serves the new zip, and click the extension's reload button on `chrome://extensions`. If a tab shows an error, open the extension's **service worker** link on that page to see why.
@@ -288,7 +291,8 @@ The site runs on Vercel and the API on Render, optionally with the story pool in
 ## Known limits
 
 - **News sites** in the feed come from the outlets' own feeds (listed per interest in [`interests.ts`](server/src/sources/interests.ts)); some outlets (the Guardian, ESPN) refuse automated readers and are left out. News search and the deep archive use Google News RSS: those cards show the headline, publisher and time but no image, and links open through news.google.com. Google limits quick bursts (HTTP 429), so requests are spaced 2 s apart and News pauses for 2 minutes after a 429.
-- **Quora and Threads** are not included. They block automated readers or need a logged-in account, and the only ways around that break their rules or need a paid API.
+- **Quora** has no public API, and its rules do not allow automated reading: the extension reads it at a slow pace with the reader's own login, but Quora could still limit or ban that account (a spare one is safer). Its query IDs are fixed in [`extension/quora.js`](extension/quora.js); when Quora changes them the tab shows `PersistedQueryNotFound`.
+- **Threads** is not included. It blocks automated readers or needs a logged-in account, and the only ways around that break its rules or need a paid API.
 - **Mastodon** full-text search needs a login, so search reads hashtags: a post about the topic without a matching hashtag is not found.
 - **Instagram** (server source, local use only) has no anonymous API at all: every profile, hashtag and post route answers a login wall to a server without cookies. The source therefore reads the same private web API a logged-in browser uses, with the session cookies from your own instagram.com login (`INSTAGRAM_SESSION_ID`, `INSTAGRAM_CSRF_TOKEN`, `INSTAGRAM_USER_ID`, plus that browser's user agent in `INSTAGRAM_USER_AGENT`); without the first two, or without `ALLOW_SERVER_SESSIONS=1`, the platform is left out of the server's feed. It is read-only, one request at a time, 2.5 s apart, on a 10-minute refresh, to stay under Instagram's throttle. The feed reads the accounts in `INSTAGRAM_ACCOUNTS` through the web app's own GraphQL query, 24 posts at a time, and keeps paging each account's older posts as the reader scrolls. Search resolves the query through Instagram's top search and pages the matching accounts' posts; hashtag posts that no matching account carries are not reachable. If the session expires, Instagram answers a redirect or 401 and the card says to refresh the cookie; a 403 means a security checkpoint to clear in the browser.
 - **X** (server source, local use only) has no free anonymous API, so the source reads the private web API a logged-in browser uses, with your session cookies. This goes against X's terms and can get the account locked: use a spare account. It is read-only, one request every 1.5 s, on a 3-minute refresh. X limits each account per 15 minutes: 500 home-timeline and List reads but only 50 searches, so the feed reads Lists and leaves the searches for the search box. X changes its GraphQL query IDs often; the server reads the current ones from [TwitterInternalAPIDocument](https://github.com/fa0311/TwitterInternalAPIDocument) and signs each request with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id). A 401/403 means the cookies expired; a 429 means X's rate limit, which lifts after about 15 minutes.
@@ -296,7 +300,7 @@ The site runs on Vercel and the API on Render, optionally with the story pool in
 - **4chan archives** cover 42 of the 53 work-safe boards (desuarchive, b4k and palanq through their JSON search API; warosu renders search as HTML, so it is read a board at a time and skipped for a while when it starts timing out). The rest (for example /tv/, /sp/, /x/, /adv/) have no public archive that answers this server, so they are searched in live threads only.
 - **Shared services.** The 4chan archives are run by volunteers; the server limits how often it calls them, and they sometimes answer slowly.
 - **YouTube** results lean toward your IP's region and language.
-- **Phones** cannot install the extension, so they see no X, Instagram or Facebook.
+- **Phones** cannot install the extension, so they see no X, Instagram, Facebook or Quora.
 - **No accounts.** The API is read-only and has no authentication; search is limited to 30 requests a minute per visitor. Locally it binds to 127.0.0.1.
 
 ## Contributing
