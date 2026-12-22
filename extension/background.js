@@ -1,6 +1,7 @@
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { facebookFeed, facebookSearch } from "./facebook-net.js";
 import { quoraFeed, quoraSearch } from "./quora-net.js";
+import { redditFeed, redditSearch } from "./reddit-net.js";
 import { xFeed, xSearch } from "./x-net.js";
 
 const MAX_QUERY = 200;
@@ -30,11 +31,12 @@ chrome.declarativeNetRequest.updateSessionRules({
 });
 
 async function search({ platform, query, sort, after }) {
-  if (platform !== "instagram" && platform !== "x" && platform !== "facebook" && platform !== "quora") return { error: `unsupported platform: ${platform}` };
+  if (platform !== "instagram" && platform !== "x" && platform !== "facebook" && platform !== "quora" && platform !== "reddit") return { error: `unsupported platform: ${platform}` };
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
   const cursor = typeof after === "string" ? after : null;
   if (platform === "facebook") return facebookSearch({ query: query.trim(), after: cursor });
   if (platform === "quora") return quoraSearch({ query: query.trim(), after: cursor });
+  if (platform === "reddit") return redditSearch({ query: query.trim(), sort, after: cursor });
   if (platform === "x") return xSearch({ query: query.trim(), sort, after: cursor });
   return instagramSearch({ query: query.trim(), after: cursor });
 }
@@ -42,6 +44,7 @@ async function search({ platform, query, sort, after }) {
 function feed({ platform, after, fresh }) {
   if (platform === "facebook") return facebookFeed({ after, fresh: fresh === true });
   if (platform === "quora") return quoraFeed({ after, fresh: fresh === true });
+  if (platform === "reddit") return redditFeed({ after, fresh: fresh === true });
   if (platform === "x") return xFeed({ after, fresh: fresh === true });
   if (platform === "instagram") return instagramFeed({ after, fresh: fresh === true });
   return Promise.resolve({ error: `unsupported platform: ${platform}` });

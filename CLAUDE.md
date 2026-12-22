@@ -39,7 +39,7 @@ npm workspaces monorepo: `server/` (Express 5, TS ESM run directly by `tsx`, no 
 
 - **Server**: one module per platform in `server/src/sources/` (`fetch<Platform>(cursor)`, optional `search<Platform>`), registered in `sources/index.ts` (`SOURCES`). `NewsStore` (`store.ts`) holds the pool (up to 20k stories/platform), scores heat (`heat.ts`), merges latest-sort (`latest.ts`) and emits SSE `status`/`new` events. `Searcher` (`search.ts`) runs live cross-platform search over `search-cache.ts`. `app.ts` is the GET-only API (`/api/feed`, `/api/search`, `/api/suggest`, `/api/status`, `/api/stream`, `/api/health`). The pool snapshot persists to `server/.cache/pool.json` or Postgres (`DATABASE_URL`).
 - **Web**: `app/page.tsx` renders `components/Feed.tsx` (stateful client root); all API calls are client-side via `lib/api.ts`. No server-side fetching.
-- **Extension** (`extension/`): MV3 Chrome extension that reads X, Instagram, Facebook and Quora in the reader's browser session; tests via `node --test extension/*.test.js`.
+- **Extension** (`extension/`): MV3 Chrome extension that reads X, Instagram, Facebook, Quora and Reddit in the reader's browser session; tests via `node --test extension/*.test.js`.
 
 ## Gotchas that span files
 

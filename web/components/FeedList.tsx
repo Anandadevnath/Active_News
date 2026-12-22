@@ -3,7 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewX, hasExtension, prefetchLive } from "@/lib/extension";
+import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, hasExtension, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
@@ -159,7 +159,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     busy.current = true;
     // X and Instagram are read only through the extension, with the reader's own logins: seen posts are not skipped
     // there, since skipping would read page after page of the reader's account in one burst
-    const viaExtension = !isSearch && (filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora") && browserOnly.includes(filter) && hasExtension();
+    const viaExtension = !isSearch && (filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora" || filter === "reddit") && browserOnly.includes(filter) && hasExtension();
     hidden.current ??= includeSeen || isSearch || viaExtension ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
     if (!isSearch) prefetchLive(filter, seed.current, sort); // live posts load while the server page does
@@ -207,14 +207,14 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
 
   // The Instagram tab checks the reader's feed every 3 minutes and offers what is new, like the site's "N new" button.
   useEffect(() => {
-    if (isSearch || (filter !== "instagram" && filter !== "x" && filter !== "facebook" && filter !== "quora") || !browserOnly.includes(filter) || !hasExtension()) return;
+    if (isSearch || (filter !== "instagram" && filter !== "x" && filter !== "facebook" && filter !== "quora" && filter !== "reddit") || !browserOnly.includes(filter) || !hasExtension()) return;
     let lastUse = Date.now(); // no use for 15 minutes: stop checking until the reader comes back
     const touch = () => (lastUse = Date.now());
     const events = ["pointerdown", "keydown", "scroll", "wheel", "touchstart"] as const;
     events.forEach((e) => window.addEventListener(e, touch, { passive: true }));
     const timer = setInterval(() => {
       if (document.visibilityState !== "visible" || Date.now() - lastUse > 15 * 60_000) return;
-      (filter === "x" ? extensionNewX : filter === "facebook" ? extensionNewFacebook : filter === "quora" ? extensionNewQuora : extensionNewInstagram)()
+      (filter === "x" ? extensionNewX : filter === "facebook" ? extensionNewFacebook : filter === "quora" ? extensionNewQuora : filter === "reddit" ? extensionNewReddit : extensionNewInstagram)()
         .then((latest) => {
           const fresh = latest.filter((i) => !ids.current.has(i.id));
           if (fresh.length > 0) setLiveNew(fresh);
@@ -233,7 +233,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
 
   // after "Log in to instagram.com…", coming back from the login tab retries on its own
   useEffect(() => {
-    if (!error || !/^Log in to (instagram|x|facebook|quora)\.com/i.test(error)) return;
+    if (!error || !/^Log in to (instagram|x|facebook|quora|reddit)\.com/i.test(error)) return;
     const retry = () => document.visibilityState === "visible" && (setError(null), void loadMore());
     document.addEventListener("visibilitychange", retry);
     window.addEventListener("focus", retry);
@@ -363,8 +363,8 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
         {error ? (
           <p>
             {error}{" "}
-            {/^Log in to (instagram|x|facebook|quora)\.com/i.test(error) && (
-              <a href={error.includes("quora") ? "https://www.quora.com/" : error.includes("facebook") ? "https://www.facebook.com/login/" : error.includes("instagram") ? "https://www.instagram.com/accounts/login/" : "https://x.com/i/flow/login"} target="_blank" rel="noopener noreferrer" className="font-semibold text-zinc-100 underline underline-offset-4 hover:text-white">
+            {/^Log in to (instagram|x|facebook|quora|reddit)\.com/i.test(error) && (
+              <a href={error.includes("reddit") ? "https://www.reddit.com/login/" : error.includes("quora") ? "https://www.quora.com/" : error.includes("facebook") ? "https://www.facebook.com/login/" : error.includes("instagram") ? "https://www.instagram.com/accounts/login/" : "https://x.com/i/flow/login"} target="_blank" rel="noopener noreferrer" className="font-semibold text-zinc-100 underline underline-offset-4 hover:text-white">
                 Log in
               </a>
             )}{" "}

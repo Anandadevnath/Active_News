@@ -1,6 +1,6 @@
 // Keep in sync with web/lib/types.ts (the browser-side copy).
 
-export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
+export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export type Video = { kind: "youtube"; id: string } | { kind: "file"; url: string };

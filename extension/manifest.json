@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.9.0",
-  "description": "Shows live X, Instagram, Facebook and Quora posts in Active News through your own browser logins. Checks you are logged in to x.com, instagram.com, facebook.com and quora.com and sends their session tokens back to that same site, as its web app does; sends nothing anywhere else.",
+  "version": "0.10.0",
+  "description": "Shows live X, Instagram, Facebook, Quora and Reddit posts in Active News through your own browser logins. Checks you are logged in to x.com, instagram.com, facebook.com, quora.com and reddit.com and sends their session tokens back to that same site, as its web app does; sends nothing anywhere else.",
   "background": {
     "service_worker": "background.js",
     "type": "module"
@@ -17,7 +17,8 @@
     "https://abs.twimg.com/*",
     "https://www.instagram.com/*",
     "https://www.facebook.com/*",
-    "https://www.quora.com/*"
+    "https://www.quora.com/*",
+    "https://www.reddit.com/*"
   ],
   "content_scripts": [
     {

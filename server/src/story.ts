@@ -247,7 +247,7 @@ async function youtube(item: NewsItem): Promise<Discussion> {
 const DISCUSSIONS: Partial<Record<Platform, (item: NewsItem) => Promise<Discussion>>> = { hackernews, bluesky, mastodon, lemmy, "4chan": fourchan, youtube };
 
 /** X and Instagram replies need a signed-in session for every reader; they stay on the platform. */
-const REPLIES_ELSEWHERE: Partial<Record<Platform, string>> = { x: "X", instagram: "Instagram", facebook: "Facebook", quora: "Quora" };
+const REPLIES_ELSEWHERE: Partial<Record<Platform, string>> = { x: "X", instagram: "Instagram", facebook: "Facebook", quora: "Quora", reddit: "Reddit" };
 
 const cache = new Map<string, { at: number; story: Promise<Story> }>();
 

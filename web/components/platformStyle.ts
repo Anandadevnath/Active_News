@@ -12,6 +12,7 @@ export const ACCENT: Record<Platform, { text: string; border: string; tint: stri
   x: { text: "text-x", border: "border-x", tint: "bg-x/10" },
   facebook: { text: "text-facebook", border: "border-facebook", tint: "bg-facebook/10" },
   quora: { text: "text-quora", border: "border-quora", tint: "bg-quora/10" },
+  reddit: { text: "text-reddit", border: "border-reddit", tint: "bg-reddit/10" },
   news: { text: "text-news", border: "border-news", tint: "bg-news/10" },
   trends: { text: "text-trends", border: "border-trends", tint: "bg-trends/10" },
   github: { text: "text-github", border: "border-github", tint: "bg-github/10" },

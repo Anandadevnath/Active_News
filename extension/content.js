@@ -1,7 +1,7 @@
 // Bridge between the Active News page and the extension's service worker. The page posts
 // { type: "active-news:search", id, platform, query, sort, after }; the answer comes back as
 // { type: "active-news:result", id, items, after } or { type: "active-news:result", id, error }.
-// { type: "active-news:feed", id, platform, sort, after } asks for a live feed (x, instagram, facebook, quora) and is answered
+// { type: "active-news:feed", id, platform, sort, after } asks for a live feed (x, instagram, facebook, quora, reddit) and is answered
 // the same way. Only the page's own window can ask, and only for a search or a feed: the worker builds every URL itself.
 document.documentElement.dataset.activeNewsExtension = "1";
 

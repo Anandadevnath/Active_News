@@ -1,4 +1,4 @@
-import { extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionXSearch, hasExtension } from "./extension";
+import { extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
 import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -73,13 +73,22 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       return { items: [], hasMore: false, errors: [{ platform: "quora", error: why }] };
     }
   }
+  if (filter === "reddit" && hasExtension()) {
+    try {
+      return await extensionRedditSearch(query, page, sort);
+    } catch (err) {
+      const why = err instanceof Error ? err.message : String(err);
+      console.warn(`[extension] Reddit search failed: ${why}`);
+      return { items: [], hasMore: false, errors: [{ platform: "reddit", error: why }] };
+    }
+  }
   // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)
   if (filter === "all" && viaExtension && !fast) {
-    const [found, insta, tweets, fb, quora] = await Promise.allSettled([server(), extensionInstagramSearch(query), extensionXSearch(query, 0, sort), extensionFacebookSearch(query), extensionQuoraSearch(query)]);
+    const [found, insta, tweets, fb, quora, reddit] = await Promise.allSettled([server(), extensionInstagramSearch(query), extensionXSearch(query, 0, sort), extensionFacebookSearch(query), extensionQuoraSearch(query), extensionRedditSearch(query, 0, sort)]);
     if (found.status === "rejected") throw found.reason;
     const errors = [...found.value.errors];
     let items = found.value.items;
-    for (const [platform, result] of [["instagram", insta], ["x", tweets], ["facebook", fb], ["quora", quora]] as const) {
+    for (const [platform, result] of [["instagram", insta], ["x", tweets], ["facebook", fb], ["quora", quora], ["reddit", reddit]] as const) {
       if (result.status === "fulfilled") items = spread(items, result.value.items);
       else errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
     }

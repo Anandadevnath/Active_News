@@ -7,6 +7,7 @@ const LIMITS = {
   x: { label: "X" }, // no request cap: only the 2 s spacing
   facebook: { label: "Facebook" }, // no request cap: only the 2 s spacing
   quora: { label: "Quora" }, // no request cap: only the 2 s spacing
+  reddit: { label: "Reddit" }, // no request cap: only the 2 s spacing
   instagram: { label: "Instagram" }, // no request cap: only the 3 s spacing and the pause after Instagram itself refuses the login
 };
 
