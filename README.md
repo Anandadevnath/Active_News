@@ -17,7 +17,7 @@ YouTube · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · 
 
 <br />
 
-<img src="docs/feed.png" alt="Active News: a dark feed of stories from ten platforms, with a Rising now shelf" width="900" />
+<img src="docs/feed.png" alt="Active News: search results for “mars rover” from six platforms in one dark grid, with the platform sidebar, type filters and sorts" width="900" />
 
 </div>
 
@@ -38,6 +38,8 @@ YouTube · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · 
   - text-only posts show their own text.
 - **Heat score.** Each story gets a 0–100 heat score from engagement per hour and its growth since the last refresh. The fastest risers get a **Rising** badge.
 - **Search anything, including questions.** Searches every platform live and keeps paging as you scroll: "one piece" returns over 1,500 results across the first six pages, and "why is rice price rising" finds stories on six platforms. Question words are ignored; results must contain the topic's words, best matches come first, and when nothing has every keyword the search gives up generic words like "make" or "best" before topic words.
+- **Find your way.** A sidebar picks one platform, the **All / Videos / Posts** filter picks the kind of story, and **My topics** builds a feed from the interests you choose. A card's menu hides its author or platform.
+- **Suggestions and recent searches.** Titles already collected are suggested as you type; an empty search box lists your recent searches (kept in your browser, with a Clear button).
 - **Shareable searches.** The query lives in the address bar (`?q=`), so a search can be bookmarked or sent to someone.
 - **Fast.** The first search results show in about 1.5 s while slow platforms (X) finish; the next page is prepared while you read. A full feed page never waits for a slow platform, and the server saves its stories (to `server/.cache/pool.json` every 2 minutes, or to Postgres every 10 minutes when `DATABASE_URL` is set), so a restart serves the feed at once.
 - **Every sort, everywhere.** All five sorts work in the feed and in search. Latest search merges every platform's results newest to oldest across every page, so scrolling never jumps back to newer posts; Rising, Top today and Most discussed reorder each page of the best-match results.
@@ -207,8 +209,10 @@ The interests and their news outlets live in [`server/src/sources/interests.ts`]
 
 | Endpoint | Returns |
 |---|---|
-| `GET /api/feed?platform=&offset=&limit=&seed=&sort=` | A page of the feed. `platform` is `all` or one platform; `limit` is at most 60; `sort` is `hot`, `rising`, `top`, `discussed` or `latest` |
-| `GET /api/search?q=&platform=&page=&sort=&fast=` | Search results in any of the five sorts, limited to 30 requests per minute per client. `fast=1` answers within about 1.5 s with what the quick platforms found (`partial: true`, slow ones in `pending`); ask again without it for the full page. The next page is built in the background |
+| `GET /api/feed?platform=&offset=&limit=&seed=&sort=&kind=` | A page of the feed. `platform` is `all` or one platform; `limit` is at most 60; `sort` is `hot`, `rising`, `top`, `discussed` or `latest`; `kind` is `video` or `post` |
+| `GET /api/search?q=&platform=&page=&sort=&fast=` | Search results in any of the five sorts, limited to 120 requests per minute per client. `fast=1` answers within about 1.5 s with what the quick platforms found (`partial: true`, slow ones in `pending`); ask again without it for the full page. The next page is built in the background |
+| `GET /api/suggest?q=&platform=` | Titles from the collected stories that match what is typed |
+| `GET /api/story?platform=&url=&discussion=` | One story's full text, linked article and comments |
 | `GET /api/status` | Each platform's story count, last update and error |
 | `GET /api/stream` | Server-Sent Events: `status` and `new` |
 
@@ -240,11 +244,11 @@ To get the X values: sign in at x.com (a spare account is safer), open DevTools 
 
 ## Browser extension (X, Instagram, Facebook, Quora and Reddit)
 
-X, Instagram, Facebook, Quora and Reddit ban accounts that read for many people. So the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that reads all five in each reader's own browser, with that reader's own logins. The server keeps serving every other platform,.
+X, Instagram, Facebook, Quora and Reddit ban accounts that read for many people. So the [`extension/`](extension) folder holds a small Chrome/Chromium extension (Manifest V3) that reads all five in each reader's own browser, with that reader's own logins. The server keeps serving every other platform.
 
 What it adds when installed:
 
-- **X:** the reader's "For you" timeline, then the newest posts of the 15 interest Lists. Needs a login at x.com in that browser.
+- **X:** the reader's "For you" timeline, then the newest posts of the 15 interest Lists, and X's own search (Top, then Latest when Top runs out). Needs a login at x.com in that browser.
 - **Facebook:** the reader's own Facebook feed and search. Needs a login at facebook.com in that browser.
 - **Quora:** the reader's own home feed and answer search. Needs a login at quora.com in that browser.
 - **Reddit:** the reader's own home feed and post search. Needs a login at reddit.com in that browser.
@@ -269,18 +273,19 @@ How it keeps accounts safe:
 - Read-only: it never posts, likes or follows. The page can send only a platform, a sort and the platform's own paging token, never a URL.
 - One request at a time per platform, at least 2 s apart, and only while the site is open.
 - When a platform refuses the login or shows a security check, the extension stops asking it: 30 minutes for X, Instagram and Facebook, 5 minutes for Quora and Reddit.
-- Answers are reused: each feed's first page for 1 minute, searches for 2 minutes (X searches are not kept).
-- **Safeguard** (the shield switch in the header, on by default) adds more. Off, only the rules above apply.
+- Answers are reused: each feed's first page for 1 minute, searches for 2 minutes. Saved X, Instagram and Facebook answers belong to the account that read them (a short hash of its session cookie), so they are not shown after you log out or switch accounts. Quora and Reddit drop theirs when they next see you are signed out.
+- **Safeguard** (in the settings menu in the header, on by default) adds more. Off, only the rules above apply.
   - At most 100 requests an hour to X, 60 each to Facebook, Quora and Reddit, 30 to Instagram. These are careful guesses, not limits the platforms publish.
   - Feeds are reused for 10 minutes and searches for 30.
   - Each refusal pauses the platform for longer: 30 minutes, 6 hours, then 24 hours; three quiet days start over.
   - A rate limit (429) rests the platform for 15 minutes instead of being asked again.
   - While a platform rests, its last saved posts are shown instead of an error, until the browser closes.
-- It reads only the `ct0` (x.com) and `csrftoken` / `sessionid` (instagram.com) cookies, to check the reader is logged in and to send the CSRF token back to that same site, as its own web app does. Nothing is stored or sent anywhere else. A session rule sets the `Origin` and `Referer` of the extension's own requests to x.com and instagram.com.
+- Cookies: it reads `ct0` and `auth_token` (x.com), `csrftoken` and `sessionid` (instagram.com), and `c_user` and `xs` (facebook.com), to check the reader is logged in and to do what each site's own web app does. No cookie value is stored or given to the Active News page; they go only back to their own site. Quora and Reddit cookies are never read. A session rule sets the `Origin` and `Referer` of the extension's own requests to x.com, instagram.com, facebook.com and quora.com.
+- Opening a post from these five platforms does not send its link to the Active News server, unless the post links to an outside article.
 
 This lowers the risk of a lock or ban; it cannot rule it out.
 
-A content script bridges the page and the extension with `window.postMessage` (same origin only), so the page needs no extension ID; it marks the page with `data-active-news-extension="1"` on `<html>`. Allowed sites are `http://localhost:3000` and `https://active-news.vercel.app` (`content_scripts.matches` in [`manifest.json`](extension/manifest.json)): add your own domain there. X requests are signed with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id), bundled with linkedom into `extension/vendor/x-signer.js` by `npm run build:extension`. The mappers mirror the server's parsers; `npm test` runs their tests.
+A content script bridges the page and the extension with `window.postMessage` (same origin only), so the page needs no extension ID; it marks the page with `data-active-news-extension="1"` on `<html>`. Allowed sites are `http://localhost:3000` and `https://active-news.vercel.app` (`content_scripts.matches` in [`manifest.json`](extension/manifest.json)): add your own domain there. Any page served from an allowed site can ask the extension for your feeds, so list only sites you control (and remove `localhost:3000` if you do not run Active News locally). X requests are signed with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id), bundled with linkedom into `extension/vendor/x-signer.js` by `npm run build:extension`. The mappers mirror the server's parsers; `npm test` runs their tests.
 
 ## Deploy
 
@@ -310,7 +315,7 @@ The site runs on Vercel and the API on Render, optionally with the story pool in
 - **Shared services.** The 4chan archives are run by volunteers; the server limits how often it calls them, and they sometimes answer slowly.
 - **YouTube** results lean toward your IP's region and language.
 - **Phones** cannot install the extension, so they see no X, Instagram, Facebook, Quora or Reddit.
-- **No accounts.** The API is read-only and has no authentication; search is limited to 30 requests a minute per visitor. Locally it binds to 127.0.0.1.
+- **No accounts.** The API is read-only and has no authentication; search is limited to 120 requests a minute per visitor. Locally it binds to 127.0.0.1.
 
 ## Contributing
 
