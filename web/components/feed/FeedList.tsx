@@ -7,7 +7,7 @@ import { EXTENSION_ONLY, extensionExtras, extensionFeedPage, extensionNewFaceboo
 import { safeUrl } from "@/lib/format";
 import { isShown, useHidden } from "@/lib/hidden";
 import { loadSeen, recordSeen } from "@/lib/seen";
-import { PLATFORM_LABEL, kindOf, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
+import { PLATFORM_LABEL, kindOf, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, fixHint } from "@/lib/types";
 
 import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
@@ -176,7 +176,10 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
       const limit = capped ? MAX_KIND_PAGES : shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
       for (let attempt = 0; ; attempt += 1) {
         if (attempt === limit) {
-          if (!shownAny.current || capped) setHasMore(false); // all seen: show "caught up" with its "Show them" button
+          if (!shownAny.current || capped) {
+            ended.current = true;
+            setHasMore(false);
+          } // all seen: show "caught up" with its "Show them" button
           break;
         }
         const page = viaExtension
@@ -324,19 +327,6 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
 
   return (
     <>
-      {isSearch && searchErrors.length > 0 && (
-        <details className="mb-6 rounded-xl border border-white/10 bg-white/5 px-4 py-3 text-sm text-zinc-300">
-          <summary>Not searched: {searchErrors.map((e) => PLATFORM_LABEL[e.platform]).join(", ")}</summary>
-          <ul>
-            {searchErrors.map((e) => (
-              <li key={e.platform}>
-                <strong>{PLATFORM_LABEL[e.platform]}:</strong> {e.error}
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
-
       {initialLoading && (
         <div className={GRID} aria-busy="true" aria-label="Loading stories">
           {/* few enough to stay within the load trigger's 1200px reach on a phone, where each is ~350px tall */}
@@ -349,6 +339,18 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
       {items.length > 0 && (
         <>
           <h2 className={isSearch ? "mb-4 text-xl font-semibold text-white" : "sr-only"}>{heading}</h2>
+          {isSearch && searchErrors.length > 0 && (
+            <details className="-mt-2 mb-4 text-sm text-zinc-500">
+              <summary className="cursor-pointer hover:text-zinc-300">Not searched: {searchErrors.map((e) => PLATFORM_LABEL[e.platform]).join(", ")}</summary>
+              <ul className="mt-1">
+                {searchErrors.map((e) => (
+                  <li key={e.platform}>
+                    <strong>{PLATFORM_LABEL[e.platform]}:</strong> {fixHint(e.error) ?? e.error}
+                  </li>
+                ))}
+              </ul>
+            </details>
+          )}
           {liveNew.length > 0 && (
             <button type="button" onClick={showLiveNew} className={`mb-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
               ↑ {liveNew.length} new from {filter === "all" ? "" : PLATFORM_LABEL[filter]}
@@ -403,7 +405,7 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
             </button>
           </p>
         ) : (
-          <p>{shownCount === 0 ? (kind ? `No ${kind}s here yet.` : isSearch ? "No stories match that search yet." : "No stories yet. The server checks again in a few minutes.") : "That is everything for now. New stories appear at the top as they arrive."}</p>
+          <p>{shownCount === 0 ? (kind ? `No ${kind}s here yet.` : isSearch ? "No stories match that search yet." : "No stories yet. The server checks again in a few minutes.") : isSearch ? "End of results." : "That is everything for now. New stories appear at the top as they arrive."}</p>
         )}
       </div>
     </>

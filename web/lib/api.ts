@@ -50,6 +50,8 @@ export async function searchNews(query: string, filter: Filter, page: number, so
     try {
       return await extensionXSearch(query, page, sort);
     } catch (err) {
+      // later pages have no server equivalent: its empty answer would read as the end of the results
+      if (page > 0) throw err;
       const why = err instanceof Error ? err.message : String(err);
       console.warn(`[extension] X search failed, using the server: ${why}`);
       const result = await server();

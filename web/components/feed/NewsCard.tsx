@@ -52,7 +52,7 @@ function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
   const [imageFailed, setImageFailed] = useState(false); // hotlink-protected images: fall back to the text view
   const thumb = imageFailed ? undefined : safeUrl(item.thumbnail);
   const comments = item.platform === "news" ? 0 : (item.metrics.comments ?? 0); // news sites have no comments
-  const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } });
+  const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } }).split(" · ")[0]; // views, else points: one line
   const host = hostOf(item, href);
   const story = storyHref(item);
 
@@ -89,8 +89,8 @@ function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
 
       <div>
         <div className="flex gap-3">
-          <h3 className="min-w-0 flex-1 line-clamp-2 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
-            <a href={story} onClick={(e) => openStory(item, e)} className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
+          <h3 className="min-w-0 flex-1 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
+            <a href={story} onClick={(e) => openStory(item, e)} className="line-clamp-2 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
               {item.title}
             </a>
           </h3>

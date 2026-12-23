@@ -59,6 +59,7 @@ test("X_LISTS matches the server's interests", () => {
 test("search: Top or Latest by sort, a cursor for the next page, and its own timeline path", () => {
   assert.deepEqual(parseSearchCursor(null), { cursor: null });
   assert.deepEqual(parseSearchCursor("c:DAAB-c_1="), { cursor: "DAAB-c_1=" });
+  assert.equal(parseSearchCursor(`c:${"A".repeat(3000)}`).cursor.length, 3000); // cursors grow with every page
   for (const bad of ["c:", "c:a b", "h:1:x", "x", 4]) assert.equal(parseSearchCursor(bad), undefined, String(bad));
   const top = searchRequest("ai", null, "hot");
   assert.equal(top.op, "SearchTimeline");

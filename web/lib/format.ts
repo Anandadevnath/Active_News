@@ -15,7 +15,10 @@ export function timeAgo(iso: string | null, now: number | null): string | null {
     if (value < size) return `${value}${unit} ago`;
     value = Math.floor(value / size);
   }
-  return `${value}w ago`;
+  // `value` is in weeks here
+  const days = Math.floor((now - t) / 86_400_000);
+  if (days < 30) return `${value}w ago`;
+  return days < 365 ? `${Math.floor(days / 30)}mo ago` : `${Math.floor(days / 365)}y ago`;
 }
 
 export function compact(n: number): string {

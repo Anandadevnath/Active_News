@@ -1,5 +1,5 @@
 import { filterByQuery, keywords } from "../feed.js";
-import { clip, headline, stripHtml, videoFor, youtubeThumb } from "../media.js";
+import { clip, headline, stripHtml, videoFor, withoutLinks, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, stepOf } from "./interests.js";
@@ -51,10 +51,12 @@ export function parseMastoStatus(status: MastoStatus): RawItem | null {
   const s = status.reblog ?? status;
   if (s.sensitive || s.spoiler_text) return null; // marked sensitive or behind a content warning
   if (isAdult(status) || isAdult(s)) return null; // adult posts not marked sensitive
-  const text = stripHtml(s.content);
+  // links and hashtags are split into inline tags: drop those without adding the spaces stripHtml would
+  const text = stripHtml(s.content?.replace(/<\/?(a|span)\b[^>]*>/gi, ""));
+  const words = withoutLinks(text);
   const link = https(s.card?.url);
   const postUrl = https(s.url) ?? https(s.uri);
-  const title = headline(text) || clip(s.card?.title, 140);
+  const title = headline(words) || clip(s.card?.title, 140);
   if (!title || !postUrl) return null;
   const media = s.media_attachments[0];
   const clip_ = media && (media.type === "video" || media.type === "gifv") ? https(media.url) : null;
@@ -65,7 +67,7 @@ export function parseMastoStatus(status: MastoStatus): RawItem | null {
     title,
     url: link ?? postUrl,
     author: s.account.display_name || s.account.acct,
-    description: link ? clip(s.card?.title) : title !== clip(text) ? clip(text) : "", // a long post: the rest of its text
+    description: link ? clip(s.card?.title) : title !== clip(words) ? clip(words) : "", // a long post: the rest of its text
     publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
     discussionUrl: postUrl,
     video,

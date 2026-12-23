@@ -113,7 +113,7 @@ export function parseTimeline(instructions) {
   return { items, next: items.length > 0 ? next : null };
 }
 
-const X_CURSOR_RE = /^\S{1,1000}$/; // X's own opaque token: it only goes into the JSON variables
+const X_CURSOR_RE = /^\S{1,8000}$/; // X's own opaque token, longer with every page: it only goes into the JSON variables
 
 /**
  * The feed position the page hands back: null = the top of "For you"; `h:<page>:<X cursor>` = a later page of it;

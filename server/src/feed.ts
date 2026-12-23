@@ -158,3 +158,7 @@ export function containsPhrase(text: string, phrase: string): boolean {
   const words = phrase.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
   return words.length > 0 && new RegExp(`(^|\\W)${words.join("[^\\p{L}\\p{N}.!?]+")}(\\W|$)`, "iu").test(text);
 }
+
+export function isAuthor(author: string, query: string): boolean {
+  return author.replace(/^@/, "").trim().toLowerCase() === query.trim().toLowerCase();
+}

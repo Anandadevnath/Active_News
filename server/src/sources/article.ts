@@ -48,7 +48,7 @@ function headOf(html: string): string {
 export async function withArticleMeta(item: RawItem): Promise<RawItem> {
   const needsText = !item.description;
   const needsImage = !item.thumbnail && !item.video;
-  if ((!needsText && !needsImage) || item.url === item.discussionUrl) return item;
+  if ((!needsText && !needsImage) || item.url === item.discussionUrl || !URL.canParse(item.url)) return item; // one bad link must not fail the page
   const host = new URL(item.url).hostname;
   if (BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return item;
   try {

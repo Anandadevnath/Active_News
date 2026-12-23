@@ -91,17 +91,28 @@ export async function extensionInstagramSearch(query: string, page = 0): Promise
   return { items, hasMore: after !== null, errors: [] };
 }
 
-const xAfters = new Map<string, (string | null)[]>(); // query+sort -> the extension's cursor for each page
+type XPage = { sort: Sort; after: string | null };
+const xPages = new Map<string, XPage[]>(); // query+sort -> where each page starts
 
-/** A topic searched on X with the reader's own login (Top, or Latest for newest first), paged by X's cursor. */
+/** A topic searched on X with the reader's own login (Top, or Latest for newest first), paged by X's cursor. When Top runs out, Latest carries on. */
 export async function extensionXSearch(query: string, page: number, sort: Sort): Promise<SearchPage> {
   const key = `${sort}\u0000${query}`;
-  const afters = page === 0 ? [null] : xAfters.get(key);
-  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
-  const { items, after } = await askExtension("x", { type: "active-news:search", query, sort, after: afters[page]! }, FEED_TIMEOUT_MS.x);
-  afters[page + 1] = after;
-  xAfters.set(key, afters);
-  return { items, hasMore: after !== null, errors: [] };
+  const pages = page === 0 ? [{ sort, after: null }] : xPages.get(key);
+  const at = pages?.[page];
+  if (!pages || !at) throw new Error(`page ${page} was not reached through the extension`);
+  const ask = ({ sort, after }: XPage) => askExtension("x", { type: "active-news:search", query, sort, after }, FEED_TIMEOUT_MS.x);
+  let { items, after } = await ask(at);
+  let next: XPage | null = after === null ? null : { sort: at.sort, after };
+  if (!next && at.sort !== "latest") {
+    next = { sort: "latest", after: null };
+    if (items.length === 0) {
+      ({ items, after } = await ask(next));
+      next = after === null ? null : { sort: "latest", after };
+    }
+  }
+  if (next) pages[page + 1] = next;
+  xPages.set(key, pages);
+  return { items, hasMore: next !== null, errors: [] };
 }
 
 /** The reader's newest X posts, read anew (not from the extension's cache). */

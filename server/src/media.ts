@@ -89,3 +89,8 @@ export function youtubeThumb(video: Video | null): string | null {
 export function epochIso(seconds: number | null | undefined): string | null {
   return seconds ? new Date(seconds * 1000).toISOString() : null;
 }
+
+/** A post's words without its links, for a title; the text as it is when it is only links. */
+export function withoutLinks(text: string): string {
+  return text.replace(/https?:\/\/\S+/g, " ").replace(/\s+/g, " ").trim() || text;
+}

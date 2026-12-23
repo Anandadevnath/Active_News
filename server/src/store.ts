@@ -13,7 +13,8 @@ const MAX_LOAD_ROUNDS = 3; // deeper pages per platform per feed request
 const SNAPSHOT_MAX = 3_000; // stories per platform kept across restarts (best ranked first)
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60_000; // older stories beat an empty "offline" tab while the live refresh runs; older than a day is ignored
 const EMPTY_RETRY_MS = 30_000; // a platform with nothing to show retries this soon after a failed refresh, not its full interval
-const SNAPSHOT_VERSION = 6; // bump when RawItem changes shape, so old files are ignored
+const SUGGEST_MAX_TITLE = 80;
+const SNAPSHOT_VERSION = 7; // bump when RawItem changes shape, so old files are ignored
 
 /** The pool on disk, so a restart serves stories at once while the live refreshes run. */
 export interface Snapshot {
@@ -149,16 +150,20 @@ export class NewsStore extends EventEmitter {
     if (kws.length === 0) return [];
     const patterns = kws.map((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu"));
     const seen = new Set<string>();
-    const out: Suggestion[] = [];
+    // whole words lead ("ado" before "Adobe"), then titles that begin with what was typed
+    const tiers: Suggestion[][] = [[], [], [], []];
+    const typed = query.trim().toLowerCase();
+    const whole = new RegExp(`(^|[^\\p{L}\\p{N}])${typed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u");
     for (const i of this.items(filter, undefined, "hot")) {
-      if (out.length >= limit) break;
+      if (tiers[0]!.length >= limit) break;
       const title = i.title.trim();
       const key = title.toLowerCase();
-      if (!title || seen.has(key) || !patterns.every((re) => re.test(title))) continue;
+      // a long title is a whole post, not a search, and the search box takes 120 characters
+      if (!title || title.length > SUGGEST_MAX_TITLE || seen.has(key) || !patterns.every((re) => re.test(title))) continue;
       seen.add(key);
-      out.push({ title, platform: i.platform });
+      tiers[(whole.test(key) ? 0 : 2) + (key.startsWith(typed) ? 0 : 1)]!.push({ title, platform: i.platform });
     }
-    return out;
+    return tiers.flat().slice(0, limit);
   }
 
   snapshot(): Snapshot {

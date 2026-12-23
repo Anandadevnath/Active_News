@@ -1,4 +1,4 @@
-import { byHeat, dedupe, filterByQuery, namedMatch, orderOf, relevance } from "./feed.js";
+import { byHeat, dedupe, filterByQuery, isAuthor, keywords, namedMatch, orderOf, relevance } from "./feed.js";
 import { scoreItems } from "./heat.js";
 import { LatestMerge, type StreamKey, type StreamRead } from "./latest.js";
 import { SearchCache } from "./search-cache.js";
@@ -130,9 +130,12 @@ export class Searcher {
       const items = dedupe([...poolSlice, ...liveItems]);
       // titles only: long 4chan threads and posts contain a query's words scattered through unrelated text
       // ties: the query as a name ("Ado") before the same word in lower case ("without further ado")
-      const score = new Map(items.map((i) => [i.id, relevance(i.title, query) * 2 + namedMatch(i.title, query)]));
+      // the query's own channel or account ("Ado") counts as a full match and leads its ties
+      const own = new Set(items.filter((i) => isAuthor(i.author, query)).map((i) => i.id));
+      const full = keywords(query).length;
+      const score = new Map(items.map((i) => [i.id, (own.has(i.id) ? full : relevance(i.title, query)) * 2 + namedMatch(i.title, query)]));
       return {
-        items: items.sort((a, b) => score.get(b.id)! - score.get(a.id)! || byHeat(a, b)),
+        items: items.sort((a, b) => score.get(b.id)! - score.get(a.id)! || Number(own.has(b.id)) - Number(own.has(a.id)) || byHeat(a, b)),
         hasMore: pool.length > (page + 1) * POOL_PAGE || liveItems.length > 0,
         errors: arrived.filter((r) => r.error).map((r) => ({ platform: r.platform, error: r.error! })),
       };
