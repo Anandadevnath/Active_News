@@ -1,7 +1,7 @@
 // X requests with the reader's own x.com login, sent the way X's web app sends them. Read-only: nothing is
 // posted, liked or followed. Request shapes mirror server/src/sources/x.ts.
 
-import { cached, cookie, guard, pause, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, cookie, guard, keepFor, pause, restIfLimited, safeguardOn, sleep, spacedQueue } from "./guard.js";
 import { ClientTransaction, parseHTML } from "./vendor/x-signer.js";
 import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, searchRequest, timelineItems, timelineOf } from "./x.js";
 
@@ -50,7 +50,7 @@ async function graphql(op, variables) {
       const { id, features } = await operation(op, refresh);
       const path = `/i/api/graphql/${id}/${op}`;
       const params = new URLSearchParams({ variables: JSON.stringify(variables), features: JSON.stringify(features) });
-      return fetch(`https://x.com${path}?${params}`, {
+      const res = await fetch(`https://x.com${path}?${params}`, {
         credentials: "include", // the browser adds the reader's x.com cookies
         headers: {
           authorization: BEARER,
@@ -62,6 +62,8 @@ async function graphql(op, variables) {
           "content-type": "application/json",
         },
       });
+      await restIfLimited("x", res.status);
+      return res;
     };
     let res = await send(false);
     if (res.status === 404) res = await send(true); // a rotated query id or stale signing keys: re-read both once
@@ -89,7 +91,7 @@ export async function xFeed({ after, fresh = false }) {
     if (!after && page.items.length === 0) throw new Error("X returned an empty timeline: open x.com and check you are logged in");
     return { items: page.items, after: nextFeedCursor(position, page.next) };
   };
-  return after ? read() : cached("x:top", TOP_CACHE_MS, read, fresh);
+  return after ? read() : cached("x:top", keepFor(TOP_CACHE_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login: X's search (Top, or Latest for newest first), paged by X's cursor. */
@@ -97,6 +99,9 @@ export async function xSearch({ query, sort, after = null }) {
   const position = parseSearchCursor(after);
   if (!position) throw new Error("bad X cursor");
   const { op, variables } = searchRequest(query, position.cursor, sort);
-  const page = timelineItems(timelineOf(op, await graphql(op, variables)));
-  return { items: page.items, after: page.next ? `c:${page.next}` : null };
+  const read = async () => {
+    const page = timelineItems(timelineOf(op, await graphql(op, variables)));
+    return { items: page.items, after: page.next ? `c:${page.next}` : null };
+  };
+  return safeguardOn() ? cached(`x:search:${JSON.stringify(variables)}`, SAFE_SEARCH_MS, read) : read();
 }

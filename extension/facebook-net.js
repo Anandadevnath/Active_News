@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, liked or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { cached, cookie, guard, pause, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, cookie, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { FEED_QUERY, GRAPHQL, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, parseCursor, searchBody, searchItems, webTokens } from "./facebook.js";
 
 const GAP_MS = 2_000;
@@ -16,12 +16,13 @@ const queue = spacedQueue(GAP_MS);
 /** One queued request, spaced. A rate limit or Facebook error is waited out and retried; a login or checkpoint is reported. */
 function request(url, init) {
   return queue(async () => {
-    await guard("facebook");
     for (let attempt = 0; ; attempt += 1) {
+      await guard("facebook");
       const res = await fetch(url, { ...init, credentials: "include" });
       if (/\/(login|checkpoint)/.test(new URL(res.url).pathname) || res.status === 401) throw new Error(LOGIN_MESSAGE);
       if (res.status === 403) await pause("facebook", 30 * 60_000, "Facebook showed a security check"); // stop asking a flagged account
       if (res.status === 403) throw new Error("Facebook showed a security check: open facebook.com and clear it");
+      await restIfLimited("facebook", res.status);
       if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
         await sleep(RETRY_WAITS_MS[attempt]);
         continue;
@@ -68,7 +69,7 @@ export async function facebookFeed({ after = null, fresh = false }) {
     const page = feedItems(await graphql(t, FEED_QUERY, feedBody(t, userId, cursor, crypto.randomUUID())));
     return { items: page.items, after: page.next };
   };
-  return cursor ? read() : cached("fb:home", HOME_FIRST_PAGE_MS, read, fresh);
+  return cursor ? read() : cached("fb:home", keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login: Facebook's own post search, paged by its cursor. */
@@ -78,7 +79,7 @@ export async function facebookSearch({ query, after = null }) {
   const { userId, t } = await session();
   const topic = String(query).trim();
   const sessionId = await cached(`fb:sid:${topic.toLowerCase()}`, 30 * 60_000, async () => crypto.randomUUID()); // one search session across a topic's pages
-  return cached(`fb:search:${topic.toLowerCase()}:${cursor ?? ""}`, SEARCH_MS, async () => {
+  return cached(`fb:search:${topic.toLowerCase()}:${cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const page = searchItems(await graphql(t, SEARCH_QUERY, searchBody(t, userId, topic, cursor, sessionId)));
     return { items: page.items, after: page.next };
   });

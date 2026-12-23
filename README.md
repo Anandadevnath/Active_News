@@ -267,10 +267,15 @@ After changing the extension, run `npm run pack:extension` so the site serves th
 How it keeps accounts safe:
 
 - Read-only: it never posts, likes or follows. The page can send only a platform, a sort and the platform's own paging token, never a URL.
-- One request at a time per platform (X 2 s, Instagram 3 s), and only while the site is open.
-- Per-browser limits that survive the browser restarting the extension: X at most 10 reads a minute and 30 per 15 minutes (X allows 500); Instagram at most 3 per 5 minutes and 20 an hour.
-- When a platform refuses the login, asks for a security check or answers 429, the extension stops asking it: X for 1 hour (or until its rate limit resets), Instagram for 6 hours.
-- Answers are reused: X's top page for 1 minute, each Instagram account's newest page for 20 minutes.
+- One request at a time per platform, at least 2 s apart, and only while the site is open.
+- When a platform refuses the login or shows a security check, the extension stops asking it: 30 minutes for X, Instagram and Facebook, 5 minutes for Quora and Reddit.
+- Answers are reused: each feed's first page for 1 minute, searches for 2 minutes (X searches are not kept).
+- **Safeguard** (the shield switch in the header, on by default) adds more. Off, only the rules above apply.
+  - At most 100 requests an hour to X, 60 each to Facebook, Quora and Reddit, 30 to Instagram. These are careful guesses, not limits the platforms publish.
+  - Feeds are reused for 10 minutes and searches for 30.
+  - Each refusal pauses the platform for longer: 30 minutes, 6 hours, then 24 hours; three quiet days start over.
+  - A rate limit (429) rests the platform for 15 minutes instead of being asked again.
+  - While a platform rests, its last saved posts are shown instead of an error, until the browser closes.
 - It reads only the `ct0` (x.com) and `csrftoken` / `sessionid` (instagram.com) cookies, to check the reader is logged in and to send the CSRF token back to that same site, as its own web app does. Nothing is stored or sent anywhere else. A session rule sets the `Origin` and `Referer` of the extension's own requests to x.com and instagram.com.
 
 This lowers the risk of a lock or ban; it cannot rule it out.

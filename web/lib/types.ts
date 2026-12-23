@@ -140,3 +140,11 @@ export function fixHint(error: string): string | null {
   if (error.includes("X rate limit")) return "X is throttling this session. It retries on its own in a few minutes.";
   return null;
 }
+
+export const KINDS = ["video", "post"] as const;
+export type Kind = (typeof KINDS)[number];
+
+/** Video: anything that plays, plus reels and Shorts told by their link (server Instagram reels carry no video file). Post: the rest. */
+export function kindOf(item: { url: string; video: unknown }): Kind {
+  return item.video || /^https:\/\/[^/]*(youtube|instagram|facebook)\.com\/(?:[^?#]*\/)?(shorts|reels?)\//.test(item.url) ? "video" : "post";
+}

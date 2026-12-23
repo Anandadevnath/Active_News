@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, upvoted or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { cached, guard, pause, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { FEED_QUERY, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, formKey, graphqlUrl, isSignInPage, parseFeedCursor, parseSearchCursor, searchBody, searchItems } from "./quora.js";
 
 const GAP_MS = 2_000;
@@ -16,8 +16,8 @@ const queue = spacedQueue(GAP_MS);
 /** One queued request, spaced. A rate limit or Quora error is waited out and retried; a login or security check is reported. */
 function request(url, init) {
   return queue(async () => {
-    await guard("quora");
     for (let attempt = 0; ; attempt += 1) {
+      await guard("quora");
       const res = await fetch(url, { ...init, credentials: "include", redirect: "manual" });
       // signed out, Quora redirects to the network's language site (bn.quora.com)
       if (res.type === "opaqueredirect" || res.status === 401) throw new Error(LOGIN_MESSAGE);
@@ -26,6 +26,7 @@ function request(url, init) {
         await pause("quora", 5 * 60_000, "Quora showed a security check"); // short: opening quora.com once clears it
         throw new Error("Quora showed a security check: open quora.com and clear it");
       }
+      await restIfLimited("quora", res.status);
       if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
         await sleep(RETRY_WAITS_MS[attempt]);
         continue;
@@ -60,7 +61,7 @@ export async function quoraFeed({ after = null, fresh = false }) {
     const page = feedItems(await graphql(FEED_QUERY, feedBody(at)), at.shown);
     return { items: page.items, after: page.next };
   };
-  return at.cursor ? read() : cached("quora:home", HOME_FIRST_PAGE_MS, read, fresh);
+  return at.cursor ? read() : cached("quora:home", keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login: Quora's own answer search, paged by its cursor. */
@@ -68,7 +69,7 @@ export async function quoraSearch({ query, after = null }) {
   const cursor = parseSearchCursor(after);
   if (cursor === undefined) throw new Error("bad Quora cursor");
   const topic = String(query).trim();
-  return cached(`quora:search:${topic.toLowerCase()}:${cursor ?? ""}`, SEARCH_MS, async () => {
+  return cached(`quora:search:${topic.toLowerCase()}:${cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const page = searchItems(await graphql(SEARCH_QUERY, searchBody(topic, cursor)));
     return { items: page.items, after: page.next };
   });

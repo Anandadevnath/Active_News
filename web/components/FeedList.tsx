@@ -6,7 +6,7 @@ import { getFeed, newSeed, searchNews } from "@/lib/api";
 import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, hasExtension, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { loadSeen, recordSeen } from "@/lib/seen";
-import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
+import { PLATFORM_LABEL, kindOf, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
 
 import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
@@ -38,12 +38,15 @@ function SkeletonCard() {
 const MAX_EMPTY_PAGES = 5; // stop auto-skipping after this many pages of already-seen stories
 // an empty screen keeps skipping seen stories much longer, so it never sits on loading cards; past this it says so
 const MAX_FIRST_SCREEN_PAGES = 60;
+// a kind filter on searches or the reader's own accounts reads only this many pages for one screen, never a burst
+const MAX_KIND_PAGES = 3;
 const SEEN_FLUSH_MS = 3000;
 const SEEN_VISIBLE_RATIO = 0.6;
 
 interface FeedListProps {
   filter: Filter;
   sort: Sort;
+  kind?: Kind; // only videos or posts
   query: string; // empty = live feed, otherwise search
   browserOnly: readonly Platform[]; // platforms only the extension reads (the server does not have them)
   topics?: string[]; // custom feed: search each of these and interleave, instead of `query`
@@ -59,7 +62,7 @@ interface FeedListProps {
  * seen (snapshot taken on mount, so a reload starts with fresh stories). Search mode pages /api/search.
  * Remount (change `key`) to start over.
  */
-export function FeedList({ filter, sort, query, browserOnly, topics, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
+export function FeedList({ filter, sort, kind, query, browserOnly, topics, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
   const [items, setItems] = useState<NewsItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -82,12 +85,13 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
   const shelfDecided = useRef(false);
   const shownAny = useRef(false); // a story is on screen: later loads give up on seen pages sooner
   const isSearch = query.length > 0;
+  const ofKind = useCallback((list: NewsItem[]) => (kind ? list.filter((i) => kindOf(i) === kind) : list), [kind]);
 
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
   const firstSearchPage = useCallback(async () => {
     let full = await searchNews(query, filter, 0, sort, true);
     if (full.partial) {
-      setItems(full.items);
+      setItems(ofKind(full.items));
       setPending(full.pending ?? []);
       full = await searchNews(query, filter, 0, sort);
     }
@@ -96,7 +100,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     setPending([]);
     setItems([]); // batched with the full page's items below, so the quick ones never blink out
     return full;
-  }, [query, filter, sort]);
+  }, [query, filter, sort, ofKind]);
 
   /** Custom feed page: one search per picked topic, results interleaved so no topic floods the rest. */
   const searchTopics = useCallback(
@@ -122,7 +126,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
       // first page: show what the quick platforms found within ~1.5s, then swap in the full page
       let m = await merge(page === 0);
       if (page === 0 && m.partial) {
-        setItems(m.items);
+        setItems(ofKind(m.items));
         setPending(m.pending);
         m = await merge(false);
         setPending([]);
@@ -130,13 +134,13 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
       }
       return { items: m.items, hasMore: m.ok.some((r) => r.hasMore), errors: [...new Map(m.ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] }; // one error per platform
     },
-    [topics, filter, sort],
+    [topics, filter, sort, ofKind],
   );
 
   /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
   const mixInExtras = useCallback(
     async (shown: NewsItem[]) => {
-      const extras = (await extensionExtras(seed.current!, sort, browserOnly)).filter(
+      const extras = ofKind(await extensionExtras(seed.current!, sort, browserOnly)).filter(
         (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
       );
       const anchors = shown;
@@ -151,7 +155,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
         return out;
       });
     },
-    [sort, browserOnly],
+    [sort, browserOnly, ofKind],
   );
 
   const loadMore = useCallback(async () => {
@@ -164,16 +168,17 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     seed.current ??= newSeed();
     if (!isSearch) prefetchLive(filter, seed.current, sort); // live posts load while the server page does
     try {
-      const limit = shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
+      const capped = kind && (isSearch || viaExtension);
+      const limit = capped ? MAX_KIND_PAGES : shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
       for (let attempt = 0; ; attempt += 1) {
         if (attempt === limit) {
-          if (!shownAny.current) setHasMore(false); // all seen: show "caught up" with its "Show them" button
+          if (!shownAny.current || capped) setHasMore(false); // all seen: show "caught up" with its "Show them" button
           break;
         }
         const page = viaExtension
           ? await extensionFeedPage(filter, seed.current, sort, PAGE_SIZE)
           : !isSearch
-          ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort)
+          ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort, undefined, kind)
           : topics
             ? await searchTopics(cursor.current)
             : cursor.current === 0
@@ -182,7 +187,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
         cursor.current += isSearch ? 1 : page.items.length;
         if ("errors" in page && attempt === 0 && cursor.current === 1) setSearchErrors(page.errors);
         // check and record in one step, so a repeat inside a page or from an overlapping load is dropped too
-        const unique = page.items.filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id)));
+        const unique = ofKind(page.items).filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id)));
         const visible = unique.filter((i) => !hidden.current!.has(i.id));
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
@@ -203,7 +208,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, browserOnly]);
+  }, [filter, sort, kind, ofKind, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, browserOnly]);
 
   // The Instagram tab checks the reader's feed every 3 minutes and offers what is new, like the site's "N new" button.
   useEffect(() => {
@@ -216,13 +221,13 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
       if (document.visibilityState !== "visible" || Date.now() - lastUse > 15 * 60_000) return;
       (filter === "x" ? extensionNewX : filter === "facebook" ? extensionNewFacebook : filter === "quora" ? extensionNewQuora : filter === "reddit" ? extensionNewReddit : extensionNewInstagram)()
         .then((latest) => {
-          const fresh = latest.filter((i) => !ids.current.has(i.id));
+          const fresh = ofKind(latest).filter((i) => !ids.current.has(i.id));
           if (fresh.length > 0) setLiveNew(fresh);
         })
         .catch(() => {}); // a failed check is retried a minute later; the visible feed is untouched
     }, 3 * 60_000);
     return () => (clearInterval(timer), events.forEach((e) => window.removeEventListener(e, touch)));
-  }, [isSearch, filter, browserOnly]);
+  }, [isSearch, filter, browserOnly, ofKind]);
 
   const showLiveNew = () => {
     liveNew.forEach((i) => ids.current.add(i.id));
@@ -391,7 +396,7 @@ export function FeedList({ filter, sort, query, browserOnly, topics, heading, in
             </button>
           </p>
         ) : (
-          <p>{items.length === 0 ? (isSearch ? "No stories match that search yet." : "No stories yet. The server checks again in a few minutes.") : "That is everything for now. New stories appear at the top as they arrive."}</p>
+          <p>{items.length === 0 ? (kind ? `No ${kind}s here yet.` : isSearch ? "No stories match that search yet." : "No stories yet. The server checks again in a few minutes.") : "That is everything for now. New stories appear at the top as they arrive."}</p>
         )}
       </div>
     </>

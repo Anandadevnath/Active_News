@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore } from "react";
 
+import { safeguardOn } from "./safeguard";
 import type { FeedPage, Filter, NewsItem, Platform, SearchPage, Sort, SourceStatus } from "./types";
 
 // The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook, Quora and Reddit with the reader's own
@@ -69,7 +70,7 @@ function askExtension(platform: LivePlatform, request: Record<string, unknown>, 
       else resolve({ items: msg.items.filter((i) => isItemOf(platform, i)), after: typeof msg.after === "string" ? msg.after : null });
     }
     window.addEventListener("message", onMessage);
-    window.postMessage({ ...request, platform, id }, window.location.origin);
+    window.postMessage({ ...request, platform, id, safeguard: safeguardOn() }, window.location.origin);
   });
 }
 

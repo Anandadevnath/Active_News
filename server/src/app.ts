@@ -4,7 +4,7 @@ import express, { type Express, type Request, type RequestHandler } from "expres
 import type { Searcher } from "./search.js";
 import { loadStory } from "./story.js";
 import type { NewsStore } from "./store.js";
-import { PLATFORMS, SORTS, type Filter, type NewsItem, type Platform, type Sort, type SourceStatus } from "./types.js";
+import { KINDS, PLATFORMS, SORTS, type Filter, type Kind, type NewsItem, type Platform, type Sort, type SourceStatus } from "./types.js";
 
 const HEARTBEAT_MS = 25_000;
 const MAX_OFFSET = 1_000_000;
@@ -29,6 +29,11 @@ function parseSort(value: unknown): Sort {
   if (value === undefined) return "hot";
   if (SORTS.includes(value as Sort)) return value as Sort;
   throw new BadRequest(`sort must be one of: ${SORTS.join(", ")}`);
+}
+
+function parseKind(value: unknown): Kind | undefined {
+  if (value === undefined || KINDS.includes(value as Kind)) return value as Kind | undefined;
+  throw new BadRequest(`kind must be one of: ${KINDS.join(", ")}`);
 }
 
 function parseInt(value: unknown, name: string, fallback: number, max: number, min = 0): number {
@@ -119,6 +124,7 @@ export function createApp(store: NewsStore, searcher: Searcher, webOrigin: strin
         parseInt(req.query.limit, "limit", 30, MAX_LIMIT, 1),
         req.query.seed === undefined ? undefined : parseInt(req.query.seed, "seed", 0, MAX_SEED),
         parseSort(req.query.sort),
+        parseKind(req.query.kind),
       ),
     ),
   );

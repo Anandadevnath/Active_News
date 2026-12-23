@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, voted or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { cached, guard, pause, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { feedItems, feedUrl, isLoggedIn, isSecurityCheck, searchItems, searchUrl } from "./reddit.js";
 
 const GAP_MS = 2_000;
@@ -15,10 +15,11 @@ const queue = spacedQueue(GAP_MS);
 /** One queued page, spaced. A rate limit or Reddit error is waited out and retried; a login or security check is reported. */
 function readPage(url) {
   return queue(async () => {
-    await guard("reddit");
     for (let attempt = 0; ; attempt += 1) {
+      await guard("reddit");
       // the browser adds the reader's own reddit.com cookies; the extension never reads them
       const res = await fetch(url, { credentials: "include", headers: { accept: "text/html" } });
+      await restIfLimited("reddit", res.status);
       if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
         await sleep(RETRY_WAITS_MS[attempt]);
         continue;
@@ -45,14 +46,14 @@ export async function redditFeed({ after = null, fresh = false }) {
     if (!after && page.items.length === 0 && !page.next) throw new Error("Reddit sent no posts: its page may have changed");
     return { items: page.items, after: page.next };
   };
-  return after ? read() : cached("reddit:home", HOME_FIRST_PAGE_MS, read, fresh);
+  return after ? read() : cached("reddit:home", keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login: Reddit's own post search, by relevance or newest first. */
 export async function redditSearch({ query, sort, after = null }) {
   const url = searchUrl(query, sort, after);
   if (!url) throw new Error("bad Reddit cursor");
-  return cached(`reddit:search:${url}`, SEARCH_MS, async () => {
+  return cached(`reddit:search:${url}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const page = searchItems(await readPage(url));
     return { items: page.items, after: page.next };
   });

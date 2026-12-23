@@ -6,14 +6,16 @@ import { suggestNews } from "@/lib/api";
 import { EXTENSION_ONLY, useHasExtension, withExtensionPlatforms } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { useOpenStory } from "@/lib/story";
-import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Platform, type Sort, type Suggestion } from "@/lib/types";
+import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Kind, type Platform, type Sort, type Suggestion } from "@/lib/types";
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
 import { useNow } from "@/lib/useNow";
 
 import { ExtensionGate } from "./ExtensionGate";
 import { FeedList } from "./FeedList";
 import { ArrowUpIcon, CloseIcon, LogoMark, MenuIcon, SearchIcon } from "./icons";
+import { KindTabs } from "./KindTabs";
 import { FOCUS } from "./platformStyle";
+import { SafeguardToggle } from "./SafeguardToggle";
 import { Sidebar } from "./Sidebar";
 import { StoryView } from "./StoryView";
 
@@ -51,6 +53,7 @@ const SEARCH_HEADING: Record<Sort, string> = { hot: "Results", latest: "Newest r
 export function Feed() {
   const [filter, setFilter] = useState<Filter>("all");
   const [sort, setSort] = useState<Sort>("hot");
+  const [kind, setKind] = useState<Kind>();
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const [picked, setPicked] = useState<string[]>([]); // topics saved for the custom feed
@@ -224,6 +227,7 @@ export function Feed() {
   const closeDrawer = () => drawer.current?.close();
   const goHome = () => {
     setFilter("all");
+    setKind(undefined);
     clearSearch();
     closeDrawer();
   };
@@ -250,7 +254,7 @@ export function Feed() {
   const guide = (mini: boolean) => (
     <Sidebar
       mini={mini}
-      isHome={filter === "all" && !query}
+      isHome={filter === "all" && !query && !kind}
       customActive={customActive}
       filter={filter}
       sort={sort}
@@ -268,6 +272,11 @@ export function Feed() {
       }}
     />
   );
+
+  const pickKind = (next: Kind | undefined) => {
+    setKind(next);
+    window.scrollTo({ top: 0 });
+  };
 
   return (
     <>
@@ -347,6 +356,8 @@ export function Feed() {
           )}
         </form>
 
+        <KindTabs kind={kind} onChange={pickKind} className="hidden xl:flex" />
+
         {/* in the header, not floating over the stories: it waits here until you want it */}
         {newCount > 0 && (
           <button
@@ -358,6 +369,7 @@ export function Feed() {
             {newCount} new
           </button>
         )}
+        <SafeguardToggle />
         <p className="flex shrink-0 items-center gap-2 pr-1 text-xs font-semibold tracking-wider text-zinc-300 uppercase" role="status">
           <span aria-hidden="true" className={`size-2 rounded-full ${LIVE_DOT[connection]}`} />
           <span className="sr-only sm:not-sr-only">{STATUS_TEXT[connection]}</span>
@@ -388,6 +400,8 @@ export function Feed() {
 
       <div className={`pt-14 ${guideCollapsed ? "lg:pl-18" : "lg:pl-60"}`}>
         <main id="stories" className="px-4 pt-6 pb-16 sm:px-6">
+          <KindTabs kind={kind} onChange={pickKind} className="mb-4 flex xl:hidden" />
+
           {selected?.error && (
             <div role="alert" className="mb-6 rounded-xl border border-live/30 bg-live/10 px-5 py-4 text-sm text-zinc-200">
               <strong className="text-white">{PLATFORM_LABEL[selected.platform]} could not be reached.</strong> {fixHint(selected.error) ?? ""}
@@ -400,9 +414,10 @@ export function Feed() {
           )}
 
           <FeedList
-            key={`${filter}|${sort}|${query}|${includeSeen}|${version}`}
+            key={`${filter}|${kind}|${sort}|${query}|${includeSeen}|${version}`}
             filter={filter}
             sort={sort}
+            kind={kind}
             query={query}
             browserOnly={browserOnly}
             topics={customTopics}

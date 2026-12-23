@@ -97,3 +97,11 @@ export type Filter = Platform | "all";
  */
 export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
 export type Sort = (typeof SORTS)[number];
+
+export const KINDS = ["video", "post"] as const;
+export type Kind = (typeof KINDS)[number];
+
+/** Video: anything that plays, plus reels and Shorts told by their link (server Instagram reels carry no video file). Post: the rest. */
+export function kindOf(item: { url: string; video: unknown }): Kind {
+  return item.video || /^https:\/\/[^/]*(youtube|instagram|facebook)\.com\/(?:[^?#]*\/)?(shorts|reels?)\//.test(item.url) ? "video" : "post";
+}

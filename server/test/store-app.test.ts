@@ -400,6 +400,7 @@ describe("HTTP API", () => {
     expect(body.hasMore).toBe(true);
     expect((await fetch(`${base}/api/feed?platform=myspace`)).status).toBe(400);
     expect((await fetch(`${base}/api/feed?limit=999`)).status).toBe(400);
+    expect((await fetch(`${base}/api/feed?kind=podcast`)).status).toBe(400);
     expect((await fetch(`${base}/api/search?q=`)).status).toBe(400);
     expect((await fetch(`${base}/api/search?q=a&sort=bad`)).status).toBe(400);
     expect((await fetch(`${base}/nope`)).status).toBe(404);
@@ -500,5 +501,19 @@ describe("Top, discussed and rising sorts", () => {
     expect(await urls("discussed")).toEqual(["https://chatty", "https://fresh", "https://old-big"]);
     expect(await urls("top")).toEqual(["https://chatty", "https://fresh", "https://old-big"]); // 48 h old drops behind today's
     expect((await urls("rising"))[0]).toBe("https://fresh");
+  });
+});
+
+describe("feed by kind", () => {
+  it("returns only that kind and does not read deeper where a platform has none of it", async () => {
+    const news = pagedSource(3, 5, "news");
+    const reels: SourceDef = { intervalMs: 1000, fetch: async () => ({ items: [item("https://www.instagram.com/reel/a/", 1, "instagram")], next: null }) };
+    const store = new NewsStore({ news, instagram: reels });
+    await store.refresh("news");
+    await store.refresh("instagram");
+    const page = await store.feed("all", 0, 30, 1, "hot", "video");
+    expect(page.items.map((i) => i.url)).toEqual(["https://www.instagram.com/reel/a/"]);
+    expect(page.hasMore).toBe(false);
+    expect(news.calls).toEqual([null]);
   });
 });

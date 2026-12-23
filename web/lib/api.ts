@@ -1,5 +1,5 @@
 import { extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
-import type { FeedPage, Filter, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
+import type { FeedPage, Filter, Kind, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -18,10 +18,10 @@ async function getJson<T extends { items: unknown }>(path: string, params: Recor
 }
 
 /** `seed` picks this visit's order; keep it for every page of one visit so paging stays consistent. */
-export function getFeed(filter: Filter, offset: number, limit: number, seed: number, sort: Sort, signal?: AbortSignal): Promise<FeedPage> {
+export function getFeed(filter: Filter, offset: number, limit: number, seed: number, sort: Sort, signal?: AbortSignal, kind?: Kind): Promise<FeedPage> {
   return getJson<FeedPage>(
     "/api/feed",
-    { platform: filter, offset: String(offset), limit: String(limit), seed: String(seed), sort },
+    { platform: filter, offset: String(offset), limit: String(limit), seed: String(seed), sort, ...(kind ? { kind } : {}) },
     signal,
   );
 }

@@ -1,7 +1,7 @@
 // Instagram requests with the reader's own instagram.com login, sent the way Instagram's web app sends them.
 // Read-only: nothing is posted, liked or followed. Request shapes mirror server/src/sources/instagram.ts.
 
-import { cached, cookie, guard, pause, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, cookie, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { GRAPHQL, HOME_QUERY, HOME_URL, IG_APP_ID, INSTAGRAM_ACCOUNTS, PROFILE_POSTS_QUERY, SEARCH_QUERY, WEB, feedItems, homeBody, homeItems, nextFeedCursor, onTopic, parseFeedCursor, keywordItems, keywordRequest, parseHomeCursor, parseKeywordCursor, parseSearchCursor, profileBody, searchAccounts, searchBody, webTokens } from "./instagram.js";
 
 const GAP_MS = 2_000; // Instagram answers bursts with a checkpoint: one request at a time, spaced
@@ -17,12 +17,13 @@ const RETRY_WAITS_MS = [20_000, 60_000, 180_000]; // after a rate limit or a ser
 /** One queued request, spaced. A rate limit or Instagram error is waited out and retried (the reader just sees loading); a login or checkpoint is reported. */
 function request(url, init) {
   return queue(async () => {
-    await guard("instagram");
     for (let attempt = 0; ; attempt += 1) {
+      await guard("instagram");
       const res = await fetch(url, { ...init, credentials: "include", headers: { "x-ig-app-id": IG_APP_ID, ...init.headers } });
       if (res.url.includes("/accounts/login") || res.status === 401) throw new Error(LOGIN_MESSAGE);
       if (res.status === 403) await pause("instagram", 30 * 60_000, "Instagram showed a security check"); // stop asking a flagged account
       if (res.status === 403) throw new Error("Instagram showed a security check: open instagram.com and clear it");
+      await restIfLimited("instagram", res.status);
       if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
         await sleep(RETRY_WAITS_MS[attempt]);
         continue;
@@ -66,7 +67,7 @@ async function homeFeed(csrf, home, fresh) {
     }
     return homeItems(data);
   };
-  const page = home.after ? await read() : await cached("ig:home", HOME_FIRST_PAGE_MS, read, fresh);
+  const page = home.after ? await read() : await cached("ig:home", keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
   return { items: page.items, after: page.next };
 }
 
@@ -127,8 +128,8 @@ const SEARCH_STEP = 2; // accounts read per page of the fallback search
 
 /** Fallback when Instagram's post search fails (a changed query): the topic's top accounts, two per page. */
 async function accountSearch(csrf, t, topic, start) {
-  const accounts = await cached(`ig:accounts:${topic}`, SEARCH_MS, async () => searchAccounts(await graphql(csrf, t, SEARCH_QUERY, searchBody(t, topic, crypto.randomUUID()))));
-  const items = await cached(`ig:search:${topic}:${start}`, SEARCH_MS, async () => {
+  const accounts = await cached(`ig:accounts:${topic}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => searchAccounts(await graphql(csrf, t, SEARCH_QUERY, searchBody(t, topic, crypto.randomUUID()))));
+  const items = await cached(`ig:search:${topic}:${start}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const found = new Map();
     for (const { username, verified } of accounts.slice(start, start + SEARCH_STEP)) {
       const page = feedItems(await graphql(csrf, t, PROFILE_POSTS_QUERY, profileBody(t, username, null)));
@@ -154,7 +155,7 @@ export async function instagramSearch({ query, after = null }) {
   if (!position) throw new Error("bad Instagram cursor");
   const sessionId = await cached(`ig:sid:${topic.toLowerCase()}`, 30 * 60_000, async () => crypto.randomUUID()); // one search session across a topic's pages
   try {
-    const page = await cached(`ig:kw:${topic.toLowerCase()}:${position.after ?? ""}`, SEARCH_MS, async () => {
+    const page = await cached(`ig:kw:${topic.toLowerCase()}:${position.after ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
       const { friendly, body } = keywordRequest(t, topic, position.after, sessionId);
       return keywordItems(await graphql(csrf, t, friendly, body));
     });

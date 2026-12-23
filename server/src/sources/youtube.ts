@@ -12,6 +12,7 @@ type UploadDate = NonNullable<SearchFilters["upload_date"]>;
 
 const HOT: SearchFilters = { type: "video", upload_date: "today", prioritize: "popularity" }; // uploaded today, most watched
 const LATEST: SearchFilters = { type: "video", upload_date: "today", prioritize: "relevance" };
+const SHORTS: SearchFilters = { type: "shorts" }; // YouTube returns ordinary videos if a date filter is added
 const ANY_TIME: SearchFilters = { type: "video" }; // search like YouTube itself: relevance, any upload date
 const FEED_TTL_MS = 60 * 60_000; // keep deep feed positions an hour, so scrolling never restarts a stream
 const REFRESH_STREAMS = 4; // streams re-read per live refresh, taking turns
@@ -76,7 +77,13 @@ interface YtVideo {
   view_count?: { toString(): string };
   published?: { toString(): string };
   description_snippet?: { toString(): string };
+  // Shorts come in their own shape (ShortsLockupView): no id or author; views and age only in the spoken label
+  accessibility_text?: string;
+  overlay_metadata?: { primary_text?: { toString(): string } };
+  on_tap_endpoint?: { metadata?: { url?: string } };
 }
+
+const SCALE: Record<string, number> = { thousand: 1e3, million: 1e6, billion: 1e9 };
 
 interface YtSearch {
   videos: YtVideo[];
@@ -96,6 +103,17 @@ export function innertube(): Promise<Innertube> {
 const digits = (text: string | undefined) => Number((text ?? "").replace(/[^\d]/g, "")) || 0;
 
 export function videoToEntry(v: YtVideo): YtEntry {
+  const short = v.on_tap_endpoint?.metadata?.url;
+  if (short?.startsWith("/shorts/")) {
+    // anchored to the end: a title may itself say "1 million views"
+    const [, count = "0", scale = "", age] = /([\d.,]+) (thousand |million |billion )?views?(?:, ([^,]+ ago))? - play Short$/.exec(v.accessibility_text ?? "") ?? [];
+    return {
+      url: `https://www.youtube.com${short}`,
+      title: v.overlay_metadata?.primary_text?.toString(),
+      view_count: Math.round(Number(count.replace(/,/g, "")) * (SCALE[scale.trim()] ?? 1)),
+      published: age,
+    };
+  }
   return {
     id: v.id,
     title: v.title?.toString(),
@@ -144,12 +162,19 @@ async function ytDlpSearch(query: string, page: number, filter: "hot" | "any"): 
 const STREAMS = INTERESTS.flatMap((i) => [
   { key: `hot:${i.query}`, query: i.query, filters: HOT },
   { key: `latest:${i.query}`, query: i.query, filters: LATEST },
+  { key: `shorts:${i.query}`, query: i.query, filters: SHORTS },
 ]);
 const feedPager = new QueryPager<YtSearch>(undefined, FEED_TTL_MS);
 const searchPager = new QueryPager<YtSearch>();
 const nextRefresh = rotation(STREAMS.length, REFRESH_STREAMS);
 
+/** A Shorts search also lists ordinary videos of any age: its stream keeps the Shorts only. */
 async function streamPage(stream: (typeof STREAMS)[number], depth: number): Promise<RawItem[]> {
+  const items = await readStream(stream, depth);
+  return stream.filters === SHORTS ? items.filter((i) => i.url.includes("/shorts/")) : items;
+}
+
+async function readStream(stream: (typeof STREAMS)[number], depth: number): Promise<RawItem[]> {
   try {
     const items = await feedPager.page(stream.key, depth, (c) => searchPage(stream.query, stream.filters, c));
     if (items.length > 0 || depth > 0) return items;

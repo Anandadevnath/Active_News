@@ -1,3 +1,4 @@
+import { safeguardOn, setSafeguard } from "./guard.js";
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { facebookFeed, facebookSearch } from "./facebook-net.js";
 import { quoraFeed, quoraSearch } from "./quora-net.js";
@@ -42,16 +43,18 @@ async function search({ platform, query, sort, after }) {
 }
 
 function feed({ platform, after, fresh }) {
-  if (platform === "facebook") return facebookFeed({ after, fresh: fresh === true });
-  if (platform === "quora") return quoraFeed({ after, fresh: fresh === true });
-  if (platform === "reddit") return redditFeed({ after, fresh: fresh === true });
-  if (platform === "x") return xFeed({ after, fresh: fresh === true });
-  if (platform === "instagram") return instagramFeed({ after, fresh: fresh === true });
+  const anew = fresh === true && !safeguardOn(); // the page checks for new posts every 3 min: Safeguard answers from its saved page
+  if (platform === "facebook") return facebookFeed({ after, fresh: anew });
+  if (platform === "quora") return quoraFeed({ after, fresh: anew });
+  if (platform === "reddit") return redditFeed({ after, fresh: anew });
+  if (platform === "x") return xFeed({ after, fresh: anew });
+  if (platform === "instagram") return instagramFeed({ after, fresh: anew });
   return Promise.resolve({ error: `unsupported platform: ${platform}` });
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (sender.id !== chrome.runtime.id || (msg?.type !== "search" && msg?.type !== "feed")) return false;
+  setSafeguard(msg.safeguard === true);
   (msg.type === "feed" ? feed(msg) : search(msg)).then(sendResponse, (err) => sendResponse({ error: err instanceof Error ? err.message : String(err) }));
   return true; // answers asynchronously
 });
