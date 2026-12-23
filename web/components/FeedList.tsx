@@ -5,6 +5,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import { getFeed, newSeed, searchNews } from "@/lib/api";
 import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, hasExtension, prefetchLive } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
+import { isShown, useHidden } from "@/lib/hidden";
 import { loadSeen, recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, kindOf, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
 
@@ -24,8 +25,7 @@ function SkeletonCard() {
     <div aria-hidden="true" className="flex flex-col gap-3 motion-safe:animate-pulse">
       <div className="aspect-video w-full rounded-xl bg-white/[0.05] ring-1 ring-white/10" />
       <div className="flex gap-3">
-        <div className="mt-0.5 size-9 shrink-0 rounded-full bg-white/[0.07]" />
-        <div className="flex min-h-27 flex-1 flex-col gap-2.5 pt-1">
+        <div className="flex min-h-22 flex-1 flex-col gap-2.5 pt-1">
           <div className={`h-4 w-full ${BAR}`} />
           <div className={`h-4 w-3/4 ${BAR}`} />
           <div className={`mt-1 h-3 w-1/2 ${BAR}`} />
@@ -85,6 +85,8 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
   const shelfDecided = useRef(false);
   const shownAny = useRef(false); // a story is on screen: later loads give up on seen pages sooner
   const isSearch = query.length > 0;
+  const hiddenKeys = useHidden();
+  const shown = useCallback((i: NewsItem) => isShown(i, hiddenKeys, filter), [hiddenKeys, filter]);
   const ofKind = useCallback((list: NewsItem[]) => (kind ? list.filter((i) => kindOf(i) === kind) : list), [kind]);
 
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
@@ -140,7 +142,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
   /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
   const mixInExtras = useCallback(
     async (shown: NewsItem[]) => {
-      const extras = ofKind(await extensionExtras(seed.current!, sort, browserOnly)).filter(
+      const extras = ofKind(await extensionExtras(seed.current!, sort, browserOnly.filter((p) => !hiddenKeys.includes(p)))).filter(
         (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
       );
       const anchors = shown;
@@ -155,7 +157,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
         return out;
       });
     },
-    [sort, browserOnly, ofKind],
+    [sort, browserOnly, ofKind, hiddenKeys],
   );
 
   const loadMore = useCallback(async () => {
@@ -166,9 +168,9 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     const viaExtension = !isSearch && (filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora" || filter === "reddit") && browserOnly.includes(filter) && hasExtension();
     hidden.current ??= includeSeen || isSearch || viaExtension ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
-    if (!isSearch) prefetchLive(filter, seed.current, sort); // live posts load while the server page does
+    if (!isSearch) prefetchLive(filter, seed.current, sort, hiddenKeys); // live posts load while the server page does
     try {
-      const capped = kind && (isSearch || viaExtension);
+      const capped = (kind || hiddenKeys.length > 0) && (isSearch || viaExtension);
       const limit = capped ? MAX_KIND_PAGES : shownAny.current ? MAX_EMPTY_PAGES : MAX_FIRST_SCREEN_PAGES;
       for (let attempt = 0; ; attempt += 1) {
         if (attempt === limit) {
@@ -195,12 +197,12 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
         if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
-          const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail));
+          const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail) && shown(i));
           if (rising.length >= SHELF_MIN) setShelf(rising.slice(0, SHELF_MAX));
         }
         setHasMore(page.hasMore && page.items.length > 0);
         setError(null);
-        if (visible.length > 0 || !page.hasMore || page.items.length === 0) break;
+        if (visible.some(shown) || !page.hasMore || page.items.length === 0) break;
       }
     } catch (err) {
       setPending([]);
@@ -208,7 +210,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, kind, ofKind, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, browserOnly]);
+  }, [filter, sort, kind, ofKind, shown, hiddenKeys, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, browserOnly]);
 
   // The Instagram tab checks the reader's feed every 3 minutes and offers what is new, like the site's "N new" button.
   useEffect(() => {
@@ -245,6 +247,8 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     return () => (document.removeEventListener("visibilitychange", retry), window.removeEventListener("focus", retry));
   }, [error, loadMore]);
 
+  const shownCount = useMemo(() => items.filter(shown).length, [items, shown]);
+
   // Load the next page whenever the bottom sentinel comes near the viewport.
   useEffect(() => {
     const el = sentinel.current;
@@ -260,7 +264,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     );
     observer.observe(el);
     return () => observer.disconnect();
-  }, [loadMore, hasMore, error, items.length]);
+  }, [loadMore, hasMore, error, shownCount]); // not items.length: a page of hidden posts must not ask for another by itself
 
   // Remember which stories have actually been on screen.
   useEffect(() => {
@@ -310,7 +314,8 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
   }, []);
 
   const shelfIds = useMemo(() => new Set(shelf.map((i) => i.id)), [shelf]);
-  const gridItems = shelf.length > 0 ? items.filter((i) => !shelfIds.has(i.id)) : items;
+  const shelfShown = shelf.filter(shown);
+  const gridItems = items.filter((i) => !shelfIds.has(i.id) && shown(i));
   const shelfAfter = Math.min(cols, gridItems.length) - 1;
 
   const initialLoading = items.length === 0 && hasMore && !error;
@@ -349,15 +354,16 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
             </button>
           )}
           {pending.length > 0 && (
-            <p className="-mt-2 mb-4 text-sm text-zinc-300 motion-safe:animate-pulse" aria-live="polite">
-              Still searching {pending.map((p) => PLATFORM_LABEL[p]).join(", ")}…
+            <p className="-mt-2 mb-4 text-sm text-zinc-300" aria-live="polite">
+              <span aria-hidden="true" className="mr-2 inline-block size-3 rounded-full border-2 border-zinc-500 border-t-transparent align-[-1px] motion-safe:animate-spin" />
+              {pending.length} {pending.length === 1 ? "source" : "sources"} loading
             </p>
           )}
           <div ref={gridRef} className={GRID}>
             {gridItems.map((item, i) => (
               <Fragment key={item.id}>
-                <NewsCard item={item} now={now} fresh={false} cardRef={observeCard} onPlayingChange={onPlayingChange} />
-                {i === shelfAfter && shelf.length > 0 && <RisingShelf items={shelf} now={now} />}
+                <NewsCard item={item} now={now} fresh={false} ownTab={filter === item.platform} cardRef={observeCard} onPlayingChange={onPlayingChange} />
+                {i === shelfAfter && shelfShown.length > 0 && <RisingShelf items={shelfShown} now={now} />}
               </Fragment>
             ))}
           </div>
@@ -396,7 +402,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
             </button>
           </p>
         ) : (
-          <p>{items.length === 0 ? (kind ? `No ${kind}s here yet.` : isSearch ? "No stories match that search yet." : "No stories yet. The server checks again in a few minutes.") : "That is everything for now. New stories appear at the top as they arrive."}</p>
+          <p>{shownCount === 0 ? (kind ? `No ${kind}s here yet.` : isSearch ? "No stories match that search yet." : "No stories yet. The server checks again in a few minutes.") : "That is everything for now. New stories appear at the top as they arrive."}</p>
         )}
       </div>
     </>

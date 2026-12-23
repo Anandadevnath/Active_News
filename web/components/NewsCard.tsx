@@ -6,8 +6,9 @@ import { compact, safeUrl, timeAgo } from "@/lib/format";
 import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
-import { ChatIcon, ExternalIcon, TrendingIcon } from "./icons";
-import { ACCENT, FOCUS } from "./platformStyle";
+import { CardMenu } from "./CardMenu";
+import { ExternalIcon, TrendingIcon } from "./icons";
+import { ACCENT } from "./platformStyle";
 import { PlatformLogo } from "./PlatformLogo";
 import { MEDIA, Thumb, VideoPlayer } from "./VideoPlayer";
 
@@ -15,6 +16,8 @@ interface NewsCardProps {
   item: NewsItem;
   now: number | null;
   fresh: boolean;
+  /** The card is on its platform's own tab. */
+  ownTab: boolean;
   /** Called with the card element, e.g. to track which stories were on screen. */
   cardRef?: (el: HTMLElement | null) => void | (() => void);
   onPlayingChange: (id: string, playing: boolean) => void;
@@ -46,12 +49,13 @@ export function PlatformAvatar({ item, className }: { item: NewsItem; className:
   );
 }
 
-function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardProps) {
+function NewsCardImpl({ item, now, fresh, ownTab, cardRef, onPlayingChange }: NewsCardProps) {
   const href = safeUrl(item.url);
   const age = timeAgo(item.publishedAt, now);
   const [imageFailed, setImageFailed] = useState(false); // hotlink-protected images: fall back to the text view
   const thumb = imageFailed ? undefined : safeUrl(item.thumbnail);
-  const metrics = metricsText(item);
+  const comments = item.platform === "news" ? 0 : (item.metrics.comments ?? 0); // news sites have no comments
+  const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } }); // comments are their own link below
   const host = hostOf(item, href);
   const story = storyHref(item);
 
@@ -86,50 +90,40 @@ function NewsCardImpl({ item, now, fresh, cardRef, onPlayingChange }: NewsCardPr
         </a>
       )}
 
-      <div className="flex gap-3">
-        <PlatformAvatar item={item} className="mt-0.5 size-10" />
-        <div className="min-w-0 flex-1">
-          <h3 className="line-clamp-2 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
+      <div>
+        <div className="flex gap-3">
+          <h3 className="min-w-0 flex-1 line-clamp-2 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
             <a href={story} onClick={(e) => openStory(item, e)} className="rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
               {item.title}
             </a>
           </h3>
+          <CardMenu item={item} ownTab={ownTab} />
+        </div>
           <p className="mt-1 truncate text-[13px] text-zinc-400">{item.author || host || PLATFORM_LABEL[item.platform]}</p>
-          <p className="flex items-center gap-1.5 truncate text-[13px] whitespace-nowrap text-zinc-400">
+          <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-400">
             <span className={`font-medium ${ACCENT[item.platform].text}`}>{PLATFORM_LABEL[item.platform]}</span>
-            {metrics && <span className="truncate">· {metrics}</span>}
+            {metrics && <span>· {metrics}</span>}
+            {comments > 0 && (
+              <a href={`${story}#comments`} onClick={(e) => openStory(item, e, "#comments")} className="shrink-0 rounded-sm underline-offset-4 hover:text-white hover:underline">
+                · {compact(comments)} {item.platform === "4chan" ? "replies" : "comments"}
+              </a>
+            )}
             {age && (
               <time className="shrink-0" dateTime={item.publishedAt ?? undefined}>
                 · {age}
               </time>
             )}
           </p>
-          <p className="mt-1.5 flex h-4 items-center gap-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-            {item.rising && (
-              <span className="flex items-center gap-1 text-rising">
-                <TrendingIcon className="size-3.5" /> Rising
-              </span>
-            )}
-            {fresh && <span className="rounded bg-live px-1.5 py-px text-white">New</span>}
-            <span
-              className="h-1 w-12 overflow-hidden rounded-full bg-white/10"
-              title={`Heat ${item.heat}/100: how fast this is being discussed compared with the rest of ${PLATFORM_LABEL[item.platform]}`}
-            >
-              <span className="block h-full rounded-full bg-linear-to-r from-amber-400 to-live" style={{ inlineSize: `${item.heat}%` }} />
-            </span>
-          </p>
-        </div>
-        {item.platform !== "news" && ( // news sites have no comments
-          <a
-            href={`${story}#comments`}
-            onClick={(e) => openStory(item, e, "#comments")}
-            aria-label={`Discussion: ${item.title}`}
-            title="Read the discussion"
-            className={`-mr-2 grid size-9 shrink-0 place-items-center rounded-full text-zinc-400 transition-colors hover:bg-white/10 hover:text-white ${FOCUS}`}
-          >
-            <ChatIcon className="size-5" />
-          </a>
-        )}
+          {(item.rising || fresh) && (
+            <p className="mt-1.5 flex h-4 items-center gap-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
+              {item.rising && (
+                <span className="flex items-center gap-1 text-rising">
+                  <TrendingIcon className="size-3.5" /> Rising
+                </span>
+              )}
+              {fresh && <span className="rounded bg-live px-1.5 py-px text-white">New</span>}
+            </p>
+          )}
       </div>
     </article>
   );

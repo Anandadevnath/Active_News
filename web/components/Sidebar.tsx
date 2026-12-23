@@ -1,31 +1,14 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { readInBrowser } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
-import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus, type Sort } from "@/lib/types";
+import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus } from "@/lib/types";
 
-import { ArrowUpIcon, ChatIcon, ClockIcon, FlameIcon, HomeIcon, SlidersIcon, TrendingIcon } from "./icons";
+import { HomeIcon, SlidersIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
 import { PlatformLogo } from "./PlatformLogo";
 
-type State = "wait" | "busy" | "down" | "ok";
-
-const DOT: Record<State, string> = {
-  wait: "bg-zinc-500",
-  busy: "bg-amber-400 motion-safe:animate-pulse",
-  down: "bg-live",
-  ok: "bg-emerald-400",
-};
-
-const stateOf = (s: SourceStatus | undefined): State => (!s ? "wait" : s.refreshing ? "busy" : s.error && s.count === 0 ? "down" : "ok");
-
-const SORT_OPTIONS: { sort: Sort; label: string; title: string; Icon: typeof FlameIcon }[] = [
-  { sort: "hot", label: "Hot", title: "Most talked about right now", Icon: FlameIcon },
-  { sort: "rising", label: "Rising", title: "Gaining attention fastest", Icon: TrendingIcon },
-  { sort: "top", label: "Top today", title: "Most liked in the last 24 hours", Icon: ArrowUpIcon },
-  { sort: "discussed", label: "Most discussed", title: "Most comments and replies", Icon: ChatIcon },
-  { sort: "latest", label: "Latest", title: "Newest posts first", Icon: ClockIcon },
-];
+const PLATFORMS_SHOWN = 6; // the rest wait behind "Show more"
 
 const ROW = `flex h-10 w-full items-center gap-4 rounded-md px-3 text-left text-sm text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:font-semibold aria-pressed:text-white ${FOCUS}`;
 const MINI_ROW = `flex w-full flex-col items-center gap-1.5 rounded-md px-1 py-3.5 text-[10px] leading-none text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white ${FOCUS}`;
@@ -35,20 +18,18 @@ interface SidebarProps {
   isHome: boolean;
   customActive: boolean;
   filter: Filter;
-  sort: Sort;
   statuses: Partial<Record<Platform, SourceStatus>>;
   now: number | null;
   onHome: () => void;
   onCustom: () => void;
-  onSort: (sort: Sort) => void;
   onFilter: (platform: Platform) => void;
 }
 
-function Avatar({ platform, state }: { platform: Platform; state: State }) {
+function Avatar({ platform, down }: { platform: Platform; down: boolean }) {
   return (
     <span aria-hidden="true" className="relative grid size-7 shrink-0 place-items-center rounded-full bg-black text-white ring-1 ring-white/20">
       <PlatformLogo platform={platform} className="size-[55%]" />
-      <span className={`absolute -right-0.5 -bottom-0.5 size-2 rounded-full ring-2 ring-ink ${DOT[state]}`} />
+      {down && <span className="absolute -right-0.5 -bottom-0.5 size-2 rounded-full bg-live ring-2 ring-ink" />}
     </span>
   );
 }
@@ -62,10 +43,15 @@ function Group({ title, mini, children }: { title?: string; mini: boolean; child
   );
 }
 
-/** YouTube-style guide: Home, sort, then platforms in place of subscriptions. `mini` is the narrow icon rail. */
-export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, now, onHome, onCustom, onSort, onFilter }: SidebarProps) {
+/** YouTube-style guide: Home, sort, then platforms in place of subscriptions. Only a failing one is marked. `mini` is the narrow icon rail. */
+export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onHome, onCustom, onFilter }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
   const icon = "size-6 shrink-0";
+  const [all, setAll] = useState(false);
+  const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
+  const known = PLATFORMS.filter((p) => statuses[p]);
+  // the selected and the failing platforms never hide behind "Show more"
+  const listed = all ? known : known.filter((p, i) => i < PLATFORMS_SHOWN || p === filter || down(p));
   return (
     <nav aria-label="Guide" className="pb-6">
       <Group mini={mini}>
@@ -84,39 +70,35 @@ export function Sidebar({ mini, isHome, customActive, filter, sort, statuses, no
           </button>
         </li>
       </Group>
-      <Group title="Sort by" mini={mini}>
-        {SORT_OPTIONS.map(({ sort: s, label, title, Icon }) => (
-          <li key={s}>
-            <button type="button" className={row} aria-pressed={sort === s} onClick={() => onSort(s)} title={title}>
-              <Icon className={icon} />
-              {label}
-            </button>
-          </li>
-        ))}
-      </Group>
       <Group title="Platforms" mini={mini}>
-        {PLATFORMS.filter((p) => statuses[p]).map((p) => {
+        {listed.map((p) => {
           // the server only reports platforms it can read, so an unconfigured one (Instagram without cookies) stays out
           const s = statuses[p];
-          const state = stateOf(s);
           const browser = readInBrowser(s);
           const detail = browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading"));
           return (
             <li key={p}>
               <button type="button" className={row} aria-pressed={filter === p} onClick={() => onFilter(p)} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
-                <Avatar platform={p} state={state} />
+                <Avatar platform={p} down={down(p)} />
                 {mini ? (
                   <span className="max-w-full truncate">{PLATFORM_LABEL[p].split(" ")[0]}</span>
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
-                    {state === "down" && <span className="text-xs font-normal text-live">retrying</span>}
+                    {down(p) && <span className="text-xs font-normal text-live">retrying</span>}
                   </>
                 )}
               </button>
             </li>
           );
         })}
+        {known.length > PLATFORMS_SHOWN && (
+          <li>
+            <button type="button" className={`${row} text-zinc-400`} aria-expanded={all} onClick={() => setAll((v) => !v)}>
+              {all ? "Show less" : "Show more"}
+            </button>
+          </li>
+        )}
       </Group>
     </nav>
   );

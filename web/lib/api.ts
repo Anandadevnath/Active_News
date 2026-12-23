@@ -1,4 +1,5 @@
 import { extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
+import { hiddenKeys } from "./hidden";
 import type { FeedPage, Filter, Kind, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -84,7 +85,17 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   }
   // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)
   if (filter === "all" && viaExtension && !fast) {
-    const [found, insta, tweets, fb, quora, reddit] = await Promise.allSettled([server(), extensionInstagramSearch(query), extensionXSearch(query, 0, sort), extensionFacebookSearch(query), extensionQuoraSearch(query), extensionRedditSearch(query, 0, sort)]);
+    // a hidden source is not searched: no reading an account to throw the posts away
+    const hidden = hiddenKeys();
+    const read = (platform: Platform, search: () => Promise<SearchPage>): Promise<SearchPage> => (hidden.includes(platform) ? Promise.resolve({ items: [], hasMore: false, errors: [] }) : search());
+    const [found, insta, tweets, fb, quora, reddit] = await Promise.allSettled([
+      server(),
+      read("instagram", () => extensionInstagramSearch(query)),
+      read("x", () => extensionXSearch(query, 0, sort)),
+      read("facebook", () => extensionFacebookSearch(query)),
+      read("quora", () => extensionQuoraSearch(query)),
+      read("reddit", () => extensionRedditSearch(query, 0, sort)),
+    ]);
     if (found.status === "rejected") throw found.reason;
     const errors = [...found.value.errors];
     let items = found.value.items;

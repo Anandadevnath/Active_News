@@ -198,9 +198,10 @@ function loadLive(live: LiveFeed): Promise<void> {
 const livePlatforms = (filter: Filter): LivePlatform[] => (filter === "all" ? ["x", "instagram", "facebook", "quora", "reddit"] : filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora" || filter === "reddit" ? [filter] : []);
 
 /** Starts reading the live platforms of this feed while the server page loads, so neither waits for the other. */
-export function prefetchLive(filter: Filter, seed: number, sort: Sort): void {
+export function prefetchLive(filter: Filter, seed: number, sort: Sort, hidden: readonly string[] = []): void {
   if (!hasExtension()) return;
   for (const platform of livePlatforms(filter)) {
+    if (filter === "all" && hidden.includes(platform)) continue; // no reading an account to throw it away
     const live = liveFor(platform, seed, sort);
     if (!live.done && live.queue.length < LIVE_AHEAD[platform]) void loadLive(live);
   }
