@@ -1,9 +1,9 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, hasExtension, prefetchLive } from "@/lib/extension";
+import { EXTENSION_ONLY, extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, hasExtension, prefetchLive, type LivePlatform } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { isShown, useHidden } from "@/lib/hidden";
 import { loadSeen, recordSeen } from "@/lib/seen";
@@ -18,6 +18,9 @@ const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] ite
 const BAR = "rounded-full bg-white/[0.07]";
 const SHELF_MIN = 4; // fewer rising stories with pictures than this: no shelf
 const SHELF_MAX = 12;
+
+/** A platform only the extension reads, with the reader's own login. */
+const isExtensionTab = (filter: Filter): filter is LivePlatform => (EXTENSION_ONLY as readonly Filter[]).includes(filter);
 
 /** Placeholder with the same slots and sizes as NewsCard, so nothing jumps when stories arrive. */
 function SkeletonCard() {
@@ -48,7 +51,6 @@ interface FeedListProps {
   sort: Sort;
   kind?: Kind;
   query: string; // empty = live feed, otherwise search
-  browserOnly: readonly Platform[]; // platforms only the extension reads (the server does not have them)
   topics?: string[]; // custom feed: search each of these and interleave, instead of `query`
   heading: string;
   includeSeen: boolean;
@@ -61,7 +63,7 @@ interface FeedListProps {
  * seen (snapshot taken on mount, so a reload starts with fresh stories). Search mode pages /api/search.
  * Remount (change `key`) to start over.
  */
-export function FeedList({ filter, sort, kind, query, browserOnly, topics, heading, includeSeen, now, onShowSeen }: FeedListProps) {
+function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen, now, onShowSeen }: FeedListProps) {
   const [items, setItems] = useState<NewsItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -75,6 +77,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
   const cursor = useRef(0); // feed: server offset; search: page index
   const seed = useRef<number | null>(null); // one order per visit; set on first load
   const busy = useRef(false);
+  const ended = useRef(false); // set at once, unlike hasMore: a call made before the re-render must not start over
   const ids = useRef(new Set<string>());
   const hidden = useRef<Set<string> | null>(null);
   const pendingSeen = useRef(new Set<string>());
@@ -141,7 +144,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
   /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
   const mixInExtras = useCallback(
     async (shown: NewsItem[]) => {
-      const extras = ofKind(await extensionExtras(seed.current!, sort, browserOnly.filter((p) => !hiddenKeys.includes(p)))).filter(
+      const extras = ofKind(await extensionExtras(seed.current!, sort, EXTENSION_ONLY.filter((p) => !hiddenKeys.includes(p)))).filter(
         (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
       );
       const anchors = shown;
@@ -156,15 +159,15 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
         return out;
       });
     },
-    [sort, browserOnly, ofKind, hiddenKeys],
+    [sort, ofKind, hiddenKeys],
   );
 
   const loadMore = useCallback(async () => {
-    if (busy.current) return;
+    if (busy.current || ended.current) return;
     busy.current = true;
     // X and Instagram are read only through the extension, with the reader's own logins: seen posts are not skipped
     // there, since skipping would read page after page of the reader's account in one burst
-    const viaExtension = !isSearch && (filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora" || filter === "reddit") && browserOnly.includes(filter) && hasExtension();
+    const viaExtension = !isSearch && isExtensionTab(filter) && hasExtension();
     hidden.current ??= includeSeen || isSearch || viaExtension ? new Set() : new Set(loadSeen().keys());
     seed.current ??= newSeed();
     if (!isSearch) prefetchLive(filter, seed.current, sort, hiddenKeys); // live posts load while the server page does
@@ -199,7 +202,8 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
           const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail) && shown(i));
           if (rising.length >= SHELF_MIN) setShelf(rising.slice(0, SHELF_MAX));
         }
-        setHasMore(page.hasMore && page.items.length > 0);
+        ended.current = !page.hasMore || page.items.length === 0;
+        setHasMore(!ended.current);
         setError(null);
         if (visible.some(shown) || !page.hasMore || page.items.length === 0) break;
       }
@@ -209,11 +213,11 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, kind, ofKind, shown, hiddenKeys, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, browserOnly]);
+  }, [filter, sort, kind, ofKind, shown, hiddenKeys, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras]);
 
   // The Instagram tab checks the reader's feed every 3 minutes and offers what is new, like the site's "N new" button.
   useEffect(() => {
-    if (isSearch || (filter !== "instagram" && filter !== "x" && filter !== "facebook" && filter !== "quora" && filter !== "reddit") || !browserOnly.includes(filter) || !hasExtension()) return;
+    if (isSearch || !isExtensionTab(filter) || !hasExtension()) return;
     let lastUse = Date.now(); // no use for 15 minutes: stop checking until the reader comes back
     const touch = () => (lastUse = Date.now());
     const events = ["pointerdown", "keydown", "scroll", "wheel", "touchstart"] as const;
@@ -228,7 +232,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
         .catch(() => {}); // a failed check is retried a minute later; the visible feed is untouched
     }, 3 * 60_000);
     return () => (clearInterval(timer), events.forEach((e) => window.removeEventListener(e, touch)));
-  }, [isSearch, filter, browserOnly, ofKind]);
+  }, [isSearch, filter, ofKind]);
 
   const showLiveNew = () => {
     liveNew.forEach((i) => ids.current.add(i.id));
@@ -405,3 +409,6 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     </>
   );
 }
+
+// memoised: typing in the search box and status events re-render the parent, not the list
+export const FeedList = memo(FeedListImpl);

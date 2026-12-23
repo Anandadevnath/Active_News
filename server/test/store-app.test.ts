@@ -517,3 +517,15 @@ describe("feed by kind", () => {
     expect(news.calls).toEqual([null]);
   });
 });
+
+describe("feed by kind after a refresh", () => {
+  it("shows stories that arrived since the last filtered read", async () => {
+    let batch = [item("https://www.youtube.com/shorts/a")];
+    const store = new NewsStore({ hackernews: { intervalMs: 1000, fetch: async () => ({ items: batch, next: null }) } });
+    await store.refresh("hackernews");
+    expect((await store.feed("all", 0, 30, 1, "hot", "video")).total).toBe(1);
+    batch = [item("https://www.youtube.com/shorts/b")];
+    await store.refresh("hackernews");
+    expect((await store.feed("all", 0, 30, 1, "hot", "video")).total).toBe(2);
+  });
+});

@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 
 import { suggestNews } from "@/lib/api";
-import { EXTENSION_ONLY, useHasExtension, withExtensionPlatforms } from "@/lib/extension";
+import { useHasExtension, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
 import { useOpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Kind, type Platform, type Sort, type Suggestion } from "@/lib/types";
@@ -119,9 +119,9 @@ export function Feed() {
   );
   const { statuses: serverStatuses, connection } = useLiveStatus(onNew);
   const extension = useHasExtension();
-  // Instagram and X always come from the reader's own login (their feed and searches) when the extension is there, even if the server has its own
-  const browserOnly = useMemo(() => EXTENSION_ONLY.filter((p) => p === "instagram" || p === "x" || p === "facebook" || p === "quora" || p === "reddit" || !serverStatuses[p]), [serverStatuses]);
   const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
+
+  const showSeen = useCallback(() => setIncludeSeen(true), []);
 
   const runQuery = (next: string) => {
     if (sugTimer.current !== null) clearTimeout(sugTimer.current);
@@ -422,12 +422,11 @@ export function Feed() {
             sort={sort}
             kind={kind}
             query={query}
-            browserOnly={browserOnly}
             topics={customTopics}
             heading={heading}
             includeSeen={includeSeen}
             now={now}
-            onShowSeen={() => setIncludeSeen(true)}
+            onShowSeen={showSeen}
           />
         </main>
       </div>

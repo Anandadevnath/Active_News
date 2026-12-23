@@ -43,6 +43,8 @@ export class NewsStore extends EventEmitter {
   private engagement = new Map<Platform, Map<string, Seen>>();
   private loading = new Map<Platform, Promise<void>>();
   private combined: readonly NewsItem[] | null = null;
+  // keyed by the scored list itself: a rescore makes a new list, so the old entry is simply collected
+  private byKind = new WeakMap<readonly NewsItem[], Partial<Record<Kind, readonly NewsItem[]>>>();
   private fixed = new Map<string, readonly NewsItem[]>(); // each non-hot sort's list per filter, rebuilt after each rescore
   private timers: NodeJS.Timeout[] = [];
   private retries = new Map<Platform, NodeJS.Timeout>(); // at most one pending empty-platform retry each, so failing intervals do not stack chains
@@ -102,7 +104,10 @@ export class NewsStore extends EventEmitter {
   /** One platform's scored stories, only those of `kind` when given. */
   private pool(platform: Platform, kind?: Kind): readonly NewsItem[] {
     const list = this.scored.get(platform) ?? [];
-    return kind ? list.filter((i) => kindOf(i) === kind) : list;
+    if (!kind) return list;
+    let kinds = this.byKind.get(list);
+    if (!kinds) this.byKind.set(list, (kinds = {}));
+    return (kinds[kind] ??= list.filter((i) => kindOf(i) === kind));
   }
 
   /** A platform that holds stories but none of this kind (news has no videos) is not read deeper for it. */
