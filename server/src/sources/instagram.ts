@@ -228,20 +228,6 @@ interface IgMedia {
   product_type?: string | null; // "clips" for reels
 }
 
-interface IgProfile {
-  data?: {
-    user?: {
-      id?: string;
-      username?: string;
-      edge_owner_to_timeline_media?: {
-        count?: number;
-        page_info?: { end_cursor?: string | null; has_next_page?: boolean };
-        edges?: { node?: IgMedia }[];
-      };
-    } | null;
-  } | null;
-}
-
 interface IgFeedPage {
   data?: {
     xdt_api__v1__feed__user_timeline_graphql_connection?: {
@@ -308,12 +294,6 @@ export function parseIgMedia(m: IgMedia): RawItem | null {
 
 const parseAll = (posts: readonly (IgMedia | null | undefined)[]): RawItem[] =>
   posts.map((p) => (p ? parseIgMedia(p) : null)).filter((i): i is RawItem => i !== null);
-
-export function parseIgProfile(data: IgProfile): { items: RawItem[]; next: string | null } {
-  const media = data.data?.user?.edge_owner_to_timeline_media;
-  const items = parseAll((media?.edges ?? []).map((e) => e.node));
-  return { items, next: media?.page_info?.has_next_page ? (media.page_info.end_cursor ?? null) : null };
-}
 
 /** The profile tab's posts (xdt_api__v1__feed__user_timeline_graphql_connection) and its next cursor. */
 export function parseIgFeed(data: IgFeedPage): { items: RawItem[]; next: string | null } {

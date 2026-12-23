@@ -42,7 +42,7 @@ function media(board: string, t: FourchanThread): { video: Video | null; thumbna
 }
 
 /** One catalog thread as a story; null when it has neither a subject nor any text. */
-function parseThread(t: FourchanThread, board: string): RawItem | null {
+export function parseThread(t: FourchanThread, board: string): RawItem | null {
   const body = stripHtml(t.com);
   const title = threadTitle(stripHtml(t.sub), body);
   if (!title) return null;
@@ -57,17 +57,6 @@ function parseThread(t: FourchanThread, board: string): RawItem | null {
     ...media(board, t),
     metrics: { comments: t.replies ?? 0 },
   };
-}
-
-/** Catalog order is bump order, i.e. the threads people are replying to right now. */
-export function parseCatalog(pages: { threads?: FourchanThread[] }[], board: string): RawItem[] {
-  return pages
-    .flatMap((p) => p.threads ?? [])
-    .filter((t) => !t.sticky)
-    .flatMap((t) => {
-      const item = parseThread(t, board);
-      return item ? [item] : [];
-    });
 }
 
 /** Work-safe boards (4chan's ws_board flag); refreshed from boards.json once a day. */

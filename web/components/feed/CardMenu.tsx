@@ -5,7 +5,7 @@ import { useId } from "react";
 import { authorKey, setHidden } from "@/lib/hidden";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
-import { FOCUS } from "./platformStyle";
+import { FOCUS } from "@/components/platformStyle";
 
 const OPTION = `block w-full cursor-pointer truncate rounded-md px-3 py-2 text-left text-sm text-zinc-200 hover:bg-white/10 ${FOCUS}`;
 

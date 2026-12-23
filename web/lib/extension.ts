@@ -19,8 +19,8 @@ const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2, face
 interface LiveFeed {
   platform: LivePlatform;
   sort: Sort;
-  queue: NewsItem[]; // live posts not shown yet
-  after: string | null; // the extension's next page
+  queue: NewsItem[];
+  after: string | null;
   done: boolean; // the platform ran out, or the extension failed
   error: string | null;
   errorAt: number;

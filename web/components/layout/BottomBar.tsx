@@ -1,7 +1,7 @@
 "use client";
 
-import { HomeIcon, SearchIcon, SlidersIcon } from "./icons";
-import { FOCUS } from "./platformStyle";
+import { HomeIcon, SearchIcon, SlidersIcon } from "@/components/icons";
+import { FOCUS } from "@/components/platformStyle";
 
 const ITEM = `flex flex-1 cursor-pointer flex-col items-center gap-1 py-2 text-[11px] text-zinc-300 hover:text-white ${FOCUS}`;
 

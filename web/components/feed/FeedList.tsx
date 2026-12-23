@@ -11,7 +11,7 @@ import { PLATFORM_LABEL, kindOf, type Filter, type Kind, type NewsItem, type Pla
 
 import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
-import { FOCUS } from "./platformStyle";
+import { FOCUS } from "@/components/platformStyle";
 
 const PAGE_SIZE = 30;
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] items-stretch gap-x-4 gap-y-10";
@@ -46,14 +46,13 @@ const SEEN_VISIBLE_RATIO = 0.6;
 interface FeedListProps {
   filter: Filter;
   sort: Sort;
-  kind?: Kind; // only videos or posts
+  kind?: Kind;
   query: string; // empty = live feed, otherwise search
   browserOnly: readonly Platform[]; // platforms only the extension reads (the server does not have them)
   topics?: string[]; // custom feed: search each of these and interleave, instead of `query`
   heading: string;
   includeSeen: boolean;
   now: number | null;
-  onPlayingChange: (id: string, playing: boolean) => void;
   onShowSeen: () => void;
 }
 
@@ -62,7 +61,7 @@ interface FeedListProps {
  * seen (snapshot taken on mount, so a reload starts with fresh stories). Search mode pages /api/search.
  * Remount (change `key`) to start over.
  */
-export function FeedList({ filter, sort, kind, query, browserOnly, topics, heading, includeSeen, now, onPlayingChange, onShowSeen }: FeedListProps) {
+export function FeedList({ filter, sort, kind, query, browserOnly, topics, heading, includeSeen, now, onShowSeen }: FeedListProps) {
   const [items, setItems] = useState<NewsItem[]>([]);
   const [hasMore, setHasMore] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -134,7 +133,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
         setPending([]);
         setItems([]); // batched with the full page's items below
       }
-      return { items: m.items, hasMore: m.ok.some((r) => r.hasMore), errors: [...new Map(m.ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] }; // one error per platform
+      return { items: m.items, hasMore: m.ok.some((r) => r.hasMore), errors: [...new Map(m.ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] };
     },
     [topics, filter, sort, ofKind],
   );
@@ -249,7 +248,6 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
 
   const shownCount = useMemo(() => items.filter(shown).length, [items, shown]);
 
-  // Load the next page whenever the bottom sentinel comes near the viewport.
   useEffect(() => {
     const el = sentinel.current;
     if (!el || !hasMore || error) return;
@@ -266,7 +264,6 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
     return () => observer.disconnect();
   }, [loadMore, hasMore, error, shownCount]); // not items.length: a page of hidden posts must not ask for another by itself
 
-  // Remember which stories have actually been on screen.
   useEffect(() => {
     if (isSearch) return;
     const flush = () => {
@@ -362,7 +359,7 @@ export function FeedList({ filter, sort, kind, query, browserOnly, topics, headi
           <div ref={gridRef} className={GRID}>
             {gridItems.map((item, i) => (
               <Fragment key={item.id}>
-                <NewsCard item={item} now={now} fresh={false} ownTab={filter === item.platform} cardRef={observeCard} onPlayingChange={onPlayingChange} />
+                <NewsCard item={item} now={now} ownTab={filter === item.platform} cardRef={observeCard} />
                 {i === shelfAfter && shelfShown.length > 0 && <RisingShelf items={shelfShown} now={now} />}
               </Fragment>
             ))}

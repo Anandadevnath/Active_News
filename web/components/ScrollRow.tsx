@@ -7,7 +7,7 @@ import { FOCUS } from "./platformStyle";
 
 const ARROW = `absolute top-1/2 z-10 hidden size-9 -translate-y-1/2 place-items-center rounded-full border border-white/10 bg-ink/90 text-zinc-200 shadow-lg shadow-black/50 backdrop-blur-xl transition hover:bg-zinc-800 hover:text-white md:grid ${FOCUS}`;
 
-/** A sideways-scrolling row (chips, shelf) with arrow buttons for mouse users; touch and keyboard scroll it natively. */
+/** A sideways-scrolling row (the shelf) with arrow buttons for mouse users; touch and keyboard scroll it natively. */
 export function ScrollRow({ label, className, children }: { label: string; className: string; children: ReactNode }) {
   const row = useRef<HTMLDivElement>(null);
   const [edges, setEdges] = useState({ start: true, end: true });

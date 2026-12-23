@@ -1,14 +1,12 @@
-import { useState, type ReactNode } from "react";
+import type { ReactNode } from "react";
 
 import { readInBrowser } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus } from "@/lib/types";
 
-import { HomeIcon, SlidersIcon } from "./icons";
-import { FOCUS } from "./platformStyle";
-import { PlatformLogo } from "./PlatformLogo";
-
-const PLATFORMS_SHOWN = 6; // the rest wait behind "Show more"
+import { HomeIcon, SlidersIcon } from "@/components/icons";
+import { FOCUS } from "@/components/platformStyle";
+import { PlatformLogo } from "@/components/PlatformLogo";
 
 const ROW = `flex h-10 w-full items-center gap-4 rounded-md px-3 text-left text-sm text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:font-semibold aria-pressed:text-white ${FOCUS}`;
 const MINI_ROW = `flex w-full flex-col items-center gap-1.5 rounded-md px-1 py-3.5 text-[10px] leading-none text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white ${FOCUS}`;
@@ -43,15 +41,12 @@ function Group({ title, mini, children }: { title?: string; mini: boolean; child
   );
 }
 
-/** YouTube-style guide: Home, sort, then platforms in place of subscriptions. Only a failing one is marked. `mini` is the narrow icon rail. */
+/** YouTube-style guide: Home, My topics, then platforms in place of subscriptions. Only a failing one is marked. `mini` is the narrow icon rail. */
 export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onHome, onCustom, onFilter }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
   const icon = "size-6 shrink-0";
-  const [all, setAll] = useState(false);
   const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
-  const known = PLATFORMS.filter((p) => statuses[p]);
-  // the selected and the failing platforms never hide behind "Show more"
-  const listed = all ? known : known.filter((p, i) => i < PLATFORMS_SHOWN || p === filter || down(p));
+
   return (
     <nav aria-label="Guide" className="pb-6">
       <Group mini={mini}>
@@ -71,7 +66,7 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onH
         </li>
       </Group>
       <Group title="Platforms" mini={mini}>
-        {listed.map((p) => {
+        {PLATFORMS.filter((p) => statuses[p]).map((p) => {
           // the server only reports platforms it can read, so an unconfigured one (Instagram without cookies) stays out
           const s = statuses[p];
           const browser = readInBrowser(s);
@@ -92,13 +87,6 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onH
             </li>
           );
         })}
-        {known.length > PLATFORMS_SHOWN && (
-          <li>
-            <button type="button" className={`${row} text-zinc-400`} aria-expanded={all} onClick={() => setAll((v) => !v)}>
-              {all ? "Show less" : "Show more"}
-            </button>
-          </li>
-        )}
       </Group>
     </nav>
   );

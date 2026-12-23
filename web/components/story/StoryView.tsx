@@ -9,10 +9,10 @@ import { closeStory, openStory, storyHref, type OpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, type Comment, type Filter, type NewsItem, type Platform, type Story } from "@/lib/types";
 import { useNow } from "@/lib/useNow";
 
-import { ChatIcon, ChevronDownIcon, ChevronLeftIcon, ExternalIcon, LogoMark, ShareIcon, ThumbUpIcon } from "./icons";
-import { metricsText, PlatformAvatar } from "./NewsCard";
-import { ACCENT, FOCUS } from "./platformStyle";
-import { PlatformLogo } from "./PlatformLogo";
+import { ChatIcon, ChevronDownIcon, ChevronLeftIcon, ExternalIcon, LogoMark, ShareIcon, ThumbUpIcon } from "@/components/icons";
+import { metricsText, PlatformAvatar } from "@/components/feed/NewsCard";
+import { ACCENT, FOCUS } from "@/components/platformStyle";
+import { PlatformLogo } from "@/components/PlatformLogo";
 
 const COMMENTS_PAGE = 40; // top-level comments shown before "Show more"
 const UP_NEXT = 20;
@@ -300,8 +300,8 @@ export function StoryView({ open }: { open: OpenStory }) {
   const item = open.item ?? (load.state === "done" ? load.story.item : null);
   const story = load.state === "done" ? load.story : null;
   const platform = PLATFORM_LABEL[open.platform];
-  const source = safeUrl(item?.discussionUrl ?? open.discussion) ?? safeUrl(open.url); // the post on its platform
-  const link = safeUrl(open.url); // what the post links to: an article, a video, a picture
+  const source = safeUrl(item?.discussionUrl ?? open.discussion) ?? safeUrl(open.url);
+  const link = safeUrl(open.url);
   const linkHost = link !== source ? hostOf(link) : null;
   const sourceName = open.platform === "news" ? (hostOf(source) ?? platform) : platform;
   const text = story?.text ?? (item?.description || null);

@@ -22,7 +22,6 @@ export interface Story {
 
 export type Filter = Platform | "all";
 
-/** See server/src/types.ts, which this list mirrors. */
 export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
 export type Sort = (typeof SORTS)[number];
 
@@ -105,7 +104,7 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   devto: "DEV",
 };
 
-/** Topic chips above the feed: each searches every platform for its query (labels match the server's interests). */
+/** Topics for the custom feed: each searches every platform for its query (labels match the server's interests). */
 export const TOPICS: readonly { label: string; query: string }[] = [
   { label: "News", query: "news" },
   { label: "Tech", query: "technology" },

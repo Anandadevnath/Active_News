@@ -36,19 +36,6 @@ export const HomeIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const FlameIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <path d="M12 21c-3.9 0-7-2.8-7-6.6 0-2.6 1.5-4.6 3-6.1.3 1.6 1.2 2.7 2.3 3.2C10 8 11.4 5 14 3c.2 2.6 1.6 4.3 3 5.8 1.3 1.4 2 3.2 2 5.6C19 18.2 15.9 21 12 21z" />
-  </Svg>
-);
-
-export const ClockIcon = (p: IconProps) => (
-  <Svg {...p}>
-    <circle cx="12" cy="12" r="8.5" />
-    <path d="M12 7.5V12l3 2" />
-  </Svg>
-);
-
 export const ChatIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="M20 12a7.5 7.5 0 0 1-11 6.6L4 20l1.4-4.6A7.5 7.5 0 1 1 20 12z" />

@@ -64,7 +64,6 @@ export function interleave(lists: readonly (readonly NewsItem[])[]): NewsItem[] 
   return Array.from({ length: rounds }, (_, r) => lists.flatMap((l) => (l[r] ? [l[r]] : [])).sort(byHeat)).flat();
 }
 
-/** Publish time in ms; 0 when unknown. */
 export const timeOf = (i: NewsItem): number => (i.publishedAt ? Date.parse(i.publishedAt) || 0 : 0);
 
 /** Newest first; undated stories last, hottest first among equals. */
@@ -116,12 +115,6 @@ function hasWordStarts(text: string, kws: readonly string[]): boolean {
   return kws.every((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(k)}`, "iu").test(text));
 }
 
-/** Names (1-2 keywords) must appear as a whole phrase; longer queries need every keyword. */
-export function matchesQuery(text: string, query: string): boolean {
-  const kws = keywords(query);
-  return kws.length <= 2 ? containsPhrase(text, kws.join(" ")) : hasWordStarts(text, kws);
-}
-
 /** How many of the query's keywords start a word in the text: ranks search results, best match first. */
 export function relevance(text: string, query: string): number {
   return keywords(query).filter((k) => hasWordStarts(text, [k])).length;
@@ -152,17 +145,6 @@ export function filterByQuery<T>(items: readonly T[], text: (item: T) => string,
   return [];
 }
 
-/** Like filterByQuery, but keeps the looser matches too, after the closer ones, down to two keywords. */
-export function rankByQuery<T>(items: readonly T[], text: (item: T) => string, query: string): T[] {
-  const kws = keywords(query);
-  if (kws.length <= 2) return filterByQuery(items, text, query);
-  const order = dropOrder(kws);
-  const kept = new Set<T>();
-  for (let n = order.length; n >= 2; n -= 1) for (const i of items) if (hasWordStarts(text(i), order.slice(0, n))) kept.add(i);
-  return [...kept];
-}
-
-/** Merge lists keeping the first occurrence of each id. */
 export function dedupe(items: readonly NewsItem[]): NewsItem[] {
   const seen = new Set<string>();
   return items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));

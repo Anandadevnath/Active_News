@@ -40,7 +40,7 @@ export interface Page {
 
 export interface SourceStatus {
   platform: Platform;
-  count: number; // stories collected so far
+  count: number;
   error: string | null;
   updatedAt: string | null;
   refreshing: boolean;

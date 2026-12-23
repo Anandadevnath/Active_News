@@ -1,7 +1,6 @@
 import { config } from "../config.js";
 import type { RawItem } from "../types.js";
 import { clip } from "../media.js";
-import { dropOrder, keywords } from "../feed.js";
 
 const RUN_URL = "https://api.monid.ai/v1/run";
 const TIMEOUT_MS = 90_000; // monid's free searches take 25-60s
@@ -87,7 +86,6 @@ async function run<T>(endpoint: string, body: Record<string, unknown>, use: Use)
   }
 }
 
-// ---- Instagram ----
 
 interface MonidReel {
   url: string;

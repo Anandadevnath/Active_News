@@ -82,14 +82,14 @@ No database and no shared package: the workspaces meet only at the HTTP API.
 
 **Web** (`web/`)
 
-- `app/page.tsx` only renders `<Feed />`. `components/Feed.tsx` is the stateful client root (filter, sort, search, suggestions, topic chips, drawer); `FeedList.tsx` owns paging and endless scroll; `NewsCard`, `RisingShelf`, `ScrollRow`, `Sidebar`, `VideoPlayer`, `icons` and `platformStyle.ts` are presentational
+- `app/page.tsx` only renders `<Feed />`. `components/feed/Feed.tsx` is the stateful client root (filter, sort, search, suggestions, drawer); `FeedList.tsx` owns paging and endless scroll; `NewsCard`, `RisingShelf`, `ScrollRow`, `Sidebar`, `VideoPlayer`, `icons` and `platformStyle.ts` are presentational. `components/` is grouped into `feed/`, `story/`, `filters/` and `layout/`; shared pieces sit at its root
 - `lib/`: `api.ts` (every API call, `cache: "no-store"`), `types.ts` (copy of the server types), `seen.ts` (seen-story IDs in localStorage, 12 h), `useLiveStatus.ts` (the `/api/stream` SSE connection), `useNow.ts`, `format.ts`
 - `next.config.ts` turns on `cacheComponents` and `partialPrefetching`; the page is static and every request to the API is made from the client components — nothing fetches on the server (`layout.tsx` and `page.tsx` are the only server components)
 
 ## Conventions
 
 - **Imports**: the server is NodeNext ESM run straight from TypeScript by `tsx` (no build step, in Docker too), so relative imports **must** end in `.js` (`./store.js`). Web imports use the `@/` alias for the `web/` root (`@/lib/types`), no extension
-- **Hand-synced copies** (no shared package): `server/src/types.ts` ↔ `web/lib/types.ts` (`PLATFORMS`, `NewsItem`, `Sort`… — change one, mirror the other); interests in `sources/interests.ts` ↔ topic chips in `web/lib/types.ts` (`TOPICS`)
+- **Hand-synced copies** (no shared package): `server/src/types.ts` ↔ `web/lib/types.ts` (`PLATFORMS`, `NewsItem`, `Sort`… — change one, mirror the other); interests in `sources/interests.ts` ↔ `TOPICS` in `web/lib/types.ts`
 - **Network access** goes through `sources/http.ts`: `fetchText`/`fetchJson` for platform APIs; `fetchPublicText` for URLs taken from posts (https only, refuses private/loopback addresses, re-checks every redirect — the SSRF guard, don't bypass it); `runCli` (no shell) for yt-dlp. The only direct `fetch` calls are the HN live SSE stream (`hackernews.ts`) and X's GraphQL API (`x.ts`, which uses `fetchJson` only for the public query-ID document); `youtubei.js` does its own HTTP
 - **Bump `SNAPSHOT_VERSION`** in `store.ts` whenever `RawItem` changes shape, so stale `pool.json` files are ignored. That includes changes to how items are normalised (a new `Video` kind, a URL filter): the pool stores finished `RawItem`s and `restore()` merges them as-is — nothing is re-parsed on the way back in
 - **Error text is an interface**: `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Google News`, `not found`) — keep them when rewording a source's errors
@@ -113,7 +113,7 @@ No database and no shared package: the workspaces meet only at the HTTP API.
   - **Stub `global.fetch`** with `vi.stubGlobal("fetch", …)` for the code that calls `fetch` itself: `http.test.ts`, `hn-live.test.ts`, `credentials-sources.test.ts`, `x.test.ts` (which also mocks `x-client-transaction-id` and `config.js`)
   - **Fake timers** for anything clock-driven: `store-app.test.ts` (`vi.useFakeTimers()` + `advanceTimersByTimeAsync`); `hn-live.test.ts` and `search-sources.test.ts` pass `toFake: [...]` to freeze only `Date` or `setTimeout`
 - Store and API tests (`store-app.test.ts`) build `NewsStore` / `createApp` from in-memory fake `SourceDef`s — the constructor takes a partial source map, so one platform is enough
-- Parsers (`parseHnItem`, `parseCatalog`, `parsePlaylist`…) are tested with plain fixture objects: keep parsing functions exported and free of side effects
+- Parsers (`parseHnItem`, `parseThread`, `parsePlaylist`…) are tested with plain fixture objects: keep parsing functions exported and free of side effects
 - `npm run typecheck -w server` covers `test/` too (`tsconfig.json` includes it)
 
 ## Deploy

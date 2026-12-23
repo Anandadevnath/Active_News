@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { parseCatalog } from "../src/sources/fourchan.js";
+import { parseThread } from "../src/sources/fourchan.js";
 import { parseMetaDescription } from "../src/sources/article.js";
 import { parseHnItem } from "../src/sources/hackernews.js";
 import { parseEntry, relativeToIso, videoToEntry } from "../src/sources/youtube.js";
@@ -38,15 +38,9 @@ describe("hacker news", () => {
 });
 
 describe("4chan", () => {
-  it("drops stickies, turns webm into video and images into thumbnails", () => {
-    const [clipItem, imageItem] = parseCatalog(
-      [{ threads: [
-        { no: 1, sticky: 1, sub: "rules" },
-        { no: 2, sub: "Clip", com: "Big <b>news</b>", replies: 3, time: 1, tim: 99, ext: ".webm" },
-        { no: 3, com: "image only", tim: 5, ext: ".jpg" },
-      ] }],
-      "news",
-    );
+  it("turns webm into video and images into thumbnails", () => {
+    const clipItem = parseThread({ no: 2, sub: "Clip", com: "Big <b>news</b>", replies: 3, time: 1, tim: 99, ext: ".webm" }, "news");
+    const imageItem = parseThread({ no: 3, com: "image only", tim: 5, ext: ".jpg" }, "news");
     expect(clipItem).toMatchObject({ title: "Clip", description: "Big news", video: { kind: "file", url: "https://i.4cdn.org/news/99.webm" } });
     expect(imageItem).toMatchObject({ video: null, thumbnail: "https://i.4cdn.org/news/5s.jpg", description: "" });
   });
@@ -87,7 +81,8 @@ describe("article preview image", () => {
 
 describe("search matching", () => {
   it("drops question words and needs names as a whole phrase", async () => {
-    const { keywords, matchesQuery } = await import("../src/feed.js");
+    const { filterByQuery, keywords } = await import("../src/feed.js");
+    const matchesQuery = (text: string, query: string) => filterByQuery([text], (t) => t, query).length > 0;
     expect(keywords("Why is the rice price rising?")).toEqual(["rice", "price", "rising"]);
     expect(keywords("what is it")).toEqual(["what", "is", "it"]); // only stop words: keep them all
     expect(matchesQuery("Elden Ring general - Nightreign DLC thread", "elden ring")).toBe(true);
@@ -104,18 +99,13 @@ describe("search matching", () => {
   });
 
   it("matches every keyword of a question in any order, then drops keywords from the end when nothing does", async () => {
-    const { filterByQuery, matchesQuery } = await import("../src/feed.js");
+    const { filterByQuery } = await import("../src/feed.js");
+    const matchesQuery = (text: string, query: string) => filterByQuery([text], (t) => t, query).length > 0;
     expect(matchesQuery("Rice prices keep rising in Japan", "why is rice price rising")).toBe(true);
     expect(matchesQuery("Coal prices rising", "why is rice price rising")).toBe(false);
     const titles = ["Why are rice prices still high?", "Coal prices rising"];
     expect(filterByQuery(titles, (t) => t, "rice price rising")).toEqual(["Why are rice prices still high?"]);
     expect(filterByQuery(["Rice prices rising fast", ...titles], (t) => t, "rice price rising")).toEqual(["Rice prices rising fast"]);
-  });
-
-  it("keeps looser matches after the closer ones for an archive's title search", async () => {
-    const { rankByQuery } = await import("../src/feed.js");
-    const titles = ["Best anime website?", "How can I make my own anime website?", "Make dinner fast", "Website builders compared"];
-    expect(rankByQuery(titles, (t) => t, "how to make anime website")).toEqual(["How can I make my own anime website?", "Best anime website?"]);
   });
 
   it("gives up generic words like 'make' before topic words, and ranks titles by keywords matched", async () => {

@@ -4,7 +4,7 @@ import { useEffect, useRef } from "react";
 
 import { hasExtension } from "@/lib/extension";
 
-import { FOCUS } from "./platformStyle";
+import { FOCUS } from "@/components/platformStyle";
 
 // set on the site host (Vercel) once the extension has a store page; without it the popup gives the manual install steps
 const INSTALL_URL = process.env.NEXT_PUBLIC_EXTENSION_URL;

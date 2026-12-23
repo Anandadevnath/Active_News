@@ -1,4 +1,4 @@
-import { extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
+import { EXTENSION_ONLY, extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
 import { hiddenKeys } from "./hidden";
 import type { FeedPage, Filter, Kind, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
@@ -97,7 +97,7 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       read("reddit", () => extensionRedditSearch(query, 0, sort)),
     ]);
     if (found.status === "rejected") throw found.reason;
-    const errors = [...found.value.errors];
+    const errors = found.value.errors.filter((e) => !EXTENSION_ONLY.includes(e.platform)); // their own searches report below
     let items = found.value.items;
     for (const [platform, result] of [["instagram", insta], ["x", tweets], ["facebook", fb], ["quora", quora], ["reddit", reddit]] as const) {
       if (result.status === "fulfilled") items = spread(items, result.value.items);
@@ -105,10 +105,12 @@ export async function searchNews(query: string, filter: Filter, page: number, so
     }
     return { ...found.value, items, errors };
   }
-  return server();
+  const result = await server();
+  if (filter !== "all" || !hasExtension()) return result;
+  // the extension reads these with the reader's own login: the server lacking its own cookies is not the reader's problem
+  return { ...result, errors: result.errors.filter((e) => !EXTENSION_ONLY.includes(e.platform)) };
 }
 
-/** `extra` posts placed evenly through `items`. */
 function spread<T>(items: T[], extra: T[]): T[] {
   const out = [...items];
   extra.forEach((item, j) => out.splice(Math.min(out.length, Math.floor(((j + 1) * out.length) / (extra.length + 1)) + j), 0, item));

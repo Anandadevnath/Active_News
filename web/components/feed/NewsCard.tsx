@@ -7,20 +7,17 @@ import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
 import { CardMenu } from "./CardMenu";
-import { ExternalIcon, TrendingIcon } from "./icons";
-import { ACCENT } from "./platformStyle";
-import { PlatformLogo } from "./PlatformLogo";
-import { MEDIA, Thumb, VideoPlayer } from "./VideoPlayer";
+import { ExternalIcon, TrendingIcon } from "@/components/icons";
+import { ACCENT } from "@/components/platformStyle";
+import { PlatformLogo } from "@/components/PlatformLogo";
+import { MEDIA, Thumb, VideoPlayer } from "@/components/VideoPlayer";
 
 interface NewsCardProps {
   item: NewsItem;
   now: number | null;
-  fresh: boolean;
-  /** The card is on its platform's own tab. */
   ownTab: boolean;
   /** Called with the card element, e.g. to track which stories were on screen. */
   cardRef?: (el: HTMLElement | null) => void | (() => void);
-  onPlayingChange: (id: string, playing: boolean) => void;
 }
 
 export function metricsText(item: NewsItem): string {
@@ -49,13 +46,13 @@ export function PlatformAvatar({ item, className }: { item: NewsItem; className:
   );
 }
 
-function NewsCardImpl({ item, now, fresh, ownTab, cardRef, onPlayingChange }: NewsCardProps) {
+function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
   const href = safeUrl(item.url);
   const age = timeAgo(item.publishedAt, now);
   const [imageFailed, setImageFailed] = useState(false); // hotlink-protected images: fall back to the text view
   const thumb = imageFailed ? undefined : safeUrl(item.thumbnail);
   const comments = item.platform === "news" ? 0 : (item.metrics.comments ?? 0); // news sites have no comments
-  const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } }); // comments are their own link below
+  const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } });
   const host = hostOf(item, href);
   const story = storyHref(item);
 
@@ -63,10 +60,10 @@ function NewsCardImpl({ item, now, fresh, ownTab, cardRef, onPlayingChange }: Ne
     <article
       ref={cardRef}
       // a playing preview lifts the whole card over its neighbours, like YouTube's home page; the ring widens its panel without moving the grid
-      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow] duration-300 ease-out has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06] ${fresh ? "outline-2 outline-offset-4 outline-live" : ""}`} data-platform={item.platform} data-id={item.id}>
+      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow] duration-300 ease-out has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06]`} data-platform={item.platform} data-id={item.id}>
       {/* Show only what the platform gives: video, else image, else the post's own text in the same 16:9 slot. */}
       {item.video ? (
-        <VideoPlayer video={item.video} thumbnail={item.thumbnail} title={item.title} onPlayingChange={(playing) => onPlayingChange(item.id, playing)} onOpen={(e) => openStory(item, e)} />
+        <VideoPlayer video={item.video} thumbnail={item.thumbnail} title={item.title} onOpen={(e) => openStory(item, e)} />
       ) : thumb ? (
         <a href={story} onClick={(e) => openStory(item, e)} tabIndex={-1} aria-hidden="true" className="group block">
           <Thumb className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} loading="lazy" referrerPolicy="no-referrer" onFail={() => setImageFailed(true)} />
@@ -114,14 +111,9 @@ function NewsCardImpl({ item, now, fresh, ownTab, cardRef, onPlayingChange }: Ne
               </time>
             )}
           </p>
-          {(item.rising || fresh) && (
-            <p className="mt-1.5 flex h-4 items-center gap-2 text-[11px] font-semibold tracking-wide text-zinc-500 uppercase">
-              {item.rising && (
-                <span className="flex items-center gap-1 text-rising">
-                  <TrendingIcon className="size-3.5" /> Rising
-                </span>
-              )}
-              {fresh && <span className="rounded bg-live px-1.5 py-px text-white">New</span>}
+          {item.rising && (
+            <p className="mt-1.5 flex h-4 items-center gap-1 text-[11px] font-semibold tracking-wide text-rising uppercase">
+              <TrendingIcon className="size-3.5" /> Rising
             </p>
           )}
       </div>

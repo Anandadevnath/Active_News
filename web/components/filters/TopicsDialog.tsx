@@ -4,7 +4,7 @@ import { useState, type RefObject } from "react";
 
 import { TOPICS } from "@/lib/types";
 
-import { FOCUS } from "./platformStyle";
+import { FOCUS } from "@/components/platformStyle";
 
 /** Pick several topics at once for "My topics". Open it through `ref.showModal()`. */
 export function TopicsDialog({ ref, saved, onApply }: { ref: RefObject<HTMLDialogElement | null>; saved: readonly string[]; onApply: (labels: string[]) => void }) {

@@ -2,8 +2,8 @@
 
 import { setSafeguard, useSafeguard, useSafeguardSupported } from "@/lib/safeguard";
 
-import { ShieldIcon } from "./icons";
-import { FOCUS } from "./platformStyle";
+import { ShieldIcon } from "@/components/icons";
+import { FOCUS } from "@/components/platformStyle";
 
 /** Settings menu switch for the extension's account protection; shown only when the extension supports it. */
 export function SafeguardToggle() {

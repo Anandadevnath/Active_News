@@ -10,16 +10,16 @@ import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Kind, type Platform,
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
 import { useNow } from "@/lib/useNow";
 
-import { BottomBar } from "./BottomBar";
-import { ExtensionGate } from "./ExtensionGate";
+import { BottomBar } from "@/components/layout/BottomBar";
+import { ExtensionGate } from "@/components/layout/ExtensionGate";
 import { FeedList } from "./FeedList";
-import { FilterBar } from "./FilterBar";
-import { ArrowUpIcon, CloseIcon, LogoMark, MenuIcon, SearchIcon } from "./icons";
-import { FOCUS } from "./platformStyle";
-import { SettingsMenu } from "./SettingsMenu";
-import { Sidebar } from "./Sidebar";
-import { StoryView } from "./StoryView";
-import { TopicsDialog } from "./TopicsDialog";
+import { FilterBar } from "@/components/filters/FilterBar";
+import { ArrowUpIcon, CloseIcon, LogoMark, MenuIcon, SearchIcon } from "@/components/icons";
+import { FOCUS } from "@/components/platformStyle";
+import { SettingsMenu } from "@/components/layout/SettingsMenu";
+import { Sidebar } from "@/components/layout/Sidebar";
+import { StoryView } from "@/components/story/StoryView";
+import { TopicsDialog } from "@/components/filters/TopicsDialog";
 
 const WIDE_GUIDE = "(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
 const SUGGEST_DEBOUNCE_MS = 150; // one pool scan per typing pause, not per keystroke
@@ -69,13 +69,11 @@ export function Feed() {
   const drawer = useRef<HTMLDialogElement>(null);
   const customDialog = useRef<HTMLDialogElement>(null);
   const story = useOpenStory();
-  const playingIds = useRef(new Set<string>());
   const searchBox = useRef<HTMLInputElement>(null);
   const sugTimer = useRef<number | null>(null);
   const sugAbort = useRef<AbortController | null>(null);
   const now = useNow();
 
-  // no suggestion fetch may outlive this component
   useEffect(
     () => () => {
       if (sugTimer.current !== null) clearTimeout(sugTimer.current);
@@ -125,11 +123,6 @@ export function Feed() {
   const browserOnly = useMemo(() => EXTENSION_ONLY.filter((p) => p === "instagram" || p === "x" || p === "facebook" || p === "quora" || p === "reddit" || !serverStatuses[p]), [serverStatuses]);
   const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
 
-  const onPlayingChange = useCallback((id: string, playing: boolean) => {
-    if (playing) playingIds.current.add(id);
-    else playingIds.current.delete(id);
-  }, []);
-
   const runQuery = (next: string) => {
     if (sugTimer.current !== null) clearTimeout(sugTimer.current);
     sugAbort.current?.abort();
@@ -140,7 +133,6 @@ export function Feed() {
     window.scrollTo({ top: 0 });
   };
 
-  /** While typing: ask the collected pool for titles that continue these words, debounced and abortable. */
   const onDraftChange = (value: string) => {
     setDraft(value);
     if (sugTimer.current !== null) clearTimeout(sugTimer.current);
@@ -223,7 +215,6 @@ export function Feed() {
     customDialog.current?.showModal();
   };
 
-  /** Save the checked topics and show only them; nothing checked turns the custom feed off. */
   const applyCustom = (labels: string[]) => {
     localStorage.setItem(CUSTOM_KEY, JSON.stringify(labels));
     setPicked(labels);
@@ -366,7 +357,6 @@ export function Feed() {
           )}
         </form>
 
-        {/* in the header, not floating over the stories: it waits here until you want it */}
         {newCount > 0 && (
           <button
             type="button"
@@ -437,7 +427,6 @@ export function Feed() {
             heading={heading}
             includeSeen={includeSeen}
             now={now}
-            onPlayingChange={onPlayingChange}
             onShowSeen={() => setIncludeSeen(true)}
           />
         </main>

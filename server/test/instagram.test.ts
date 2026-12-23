@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // parsers only: they take the private API's JSON, so no network is touched
-const { parseIgFeed, parseIgMedia, parseIgProfile } = await import("../src/sources/instagram.js");
+const { parseIgFeed, parseIgMedia } = await import("../src/sources/instagram.js");
 
 const image = (url: string, w = 640, h = 640) => ({ candidates: [{ url, width: w, height: h }] });
 
@@ -95,24 +95,6 @@ describe("instagram posts (profile GraphQL shape)", () => {
       edge_sidecar_to_children: { edges: [{ node: { display_url: "https://scontent.cdninstagram.com/child1.jpg" } }] },
     });
     expect(item?.thumbnail).toBe("https://scontent.cdninstagram.com/child1.jpg");
-  });
-});
-
-describe("instagram profile timeline", () => {
-  it("reads a profile's posts and its next cursor", () => {
-    const page = parseIgProfile({
-      data: {
-        user: {
-          edge_owner_to_timeline_media: {
-            edges: [{ node: { shortcode: "p1", owner: { username: "nasa" }, edge_media_to_caption: { edges: [{ node: { text: "hello" } }] } } }],
-            page_info: { has_next_page: true, end_cursor: "CURSOR" },
-          },
-        },
-      },
-    });
-    expect(page.items).toHaveLength(1);
-    expect(page.next).toBe("CURSOR");
-    expect(parseIgProfile({ data: { user: { edge_owner_to_timeline_media: { page_info: { has_next_page: false } } } } }).next).toBeNull();
   });
 });
 

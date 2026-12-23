@@ -7,10 +7,10 @@ import { safeUrl, timeAgo } from "@/lib/format";
 import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
-import { TrendingIcon } from "./icons";
+import { TrendingIcon } from "@/components/icons";
 import { metricsText, PlatformAvatar } from "./NewsCard";
-import { ACCENT, FOCUS } from "./platformStyle";
-import { ScrollRow } from "./ScrollRow";
+import { ACCENT, FOCUS } from "@/components/platformStyle";
+import { ScrollRow } from "@/components/ScrollRow";
 
 function ShelfCard({ item, now }: { item: NewsItem; now: number | null }) {
   const [imageFailed, setImageFailed] = useState(false);

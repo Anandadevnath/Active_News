@@ -13,7 +13,6 @@ interface VideoPlayerProps {
   video: Video;
   thumbnail: string | null;
   title: string;
-  onPlayingChange: (playing: boolean) => void;
   /** A click opens the story page, which plays the video, instead of playing it in the card. */
   onOpen?: (e: MouseEvent) => void;
 }
@@ -42,7 +41,7 @@ export function Thumb({ src, onFail, ...props }: Omit<ImgHTMLAttributes<HTMLImag
   return <img alt="" {...props} src={sharpThumb(src)} onError={(e) => retry(e.currentTarget)} onLoad={(e) => e.currentTarget.naturalWidth <= 120 && retry(e.currentTarget)} />;
 }
 
-export function VideoPlayer({ video, thumbnail, title, onPlayingChange, onOpen }: VideoPlayerProps) {
+export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProps) {
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
@@ -86,9 +85,6 @@ export function VideoPlayer({ video, thumbnail, title, onPlayingChange, onOpen }
         }}
         poster={poster}
         src={src}
-        onPlay={() => onPlayingChange(true)}
-        onPause={() => onPlayingChange(false)}
-        onEnded={() => onPlayingChange(false)}
       />
     );
   }
@@ -104,28 +100,17 @@ export function VideoPlayer({ video, thumbnail, title, onPlayingChange, onOpen }
         className={`${MEDIA} group relative cursor-pointer ${FOCUS}`}
         aria-label={`Play video: ${title}`}
         data-previewing={preview || undefined}
-        onPointerEnter={(e) =>
-          startPreview(e, () => {
-            setPreview(true);
-            onPlayingChange(true); // a playing preview holds the feed still; file videos report it through onPlay
-          })
-        }
+        onPointerEnter={(e) => startPreview(e, () => setPreview(true))}
         onPointerLeave={() =>
           stopPreview(() => {
             setPreview(false);
             setSettled(false);
-            onPlayingChange(false);
           })
         }
         onClick={(e) => {
           stopPreview(() => setPreview(false));
-          if (onOpen) {
-            onPlayingChange(false);
-            onOpen(e);
-            return;
-          }
-          setOpen(true);
-          onPlayingChange(true);
+          if (onOpen) onOpen(e);
+          else setOpen(true);
         }}
       >
         {poster && <Thumb src={poster} loading="lazy" className="size-full object-cover" />}
@@ -166,10 +151,7 @@ export function VideoPlayer({ video, thumbnail, title, onPlayingChange, onOpen }
       <button
         type="button"
         className={`absolute top-2 right-2 rounded-lg border border-white/15 bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-black/80 ${FOCUS}`}
-        onClick={() => {
-          setOpen(false);
-          onPlayingChange(false);
-        }}
+        onClick={() => setOpen(false)}
       >
         Close video
       </button>

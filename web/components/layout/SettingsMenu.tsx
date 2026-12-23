@@ -3,8 +3,8 @@
 import { setHidden, useHidden } from "@/lib/hidden";
 import { PLATFORM_LABEL, type Platform } from "@/lib/types";
 
-import { SettingsIcon } from "./icons";
-import { FOCUS } from "./platformStyle";
+import { SettingsIcon } from "@/components/icons";
+import { FOCUS } from "@/components/platformStyle";
 import { SafeguardToggle } from "./SafeguardToggle";
 
 /** Header menu: the Safeguard switch and the way back for anything hidden. */

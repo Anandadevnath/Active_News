@@ -2,8 +2,8 @@
 
 import { KINDS, type Kind, type Sort } from "@/lib/types";
 
-import { CloseIcon } from "./icons";
-import { FOCUS } from "./platformStyle";
+import { CloseIcon } from "@/components/icons";
+import { FOCUS } from "@/components/platformStyle";
 
 const KIND_LABEL: Record<Kind, string> = { video: "Videos", post: "Posts" };
 const SORTS: { sort: Sort; label: string; title: string }[] = [
