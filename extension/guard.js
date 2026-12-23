@@ -11,6 +11,7 @@ const LIMITS = {
   quora: { label: "Quora", perHour: 60 },
   reddit: { label: "Reddit", perHour: 60 },
   instagram: { label: "Instagram", perHour: 30 },
+  youtube: { label: "YouTube", perHour: 60 },
 };
 const PAUSES_MS = [HOUR_MS / 2, 6 * HOUR_MS, 24 * HOUR_MS]; // Safeguard: each new refusal pauses for longer
 const FORGET_REFUSALS_MS = 72 * HOUR_MS;

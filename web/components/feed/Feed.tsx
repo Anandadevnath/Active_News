@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { useHasExtension, withExtensionPlatforms } from "@/lib/extension";
+import { readingOwnYoutube, useHasExtension, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
 import { useOpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Kind, type Platform, type Sort } from "@/lib/types";
@@ -99,6 +99,7 @@ export function Feed() {
   const onNew = useCallback(
     // never refresh by itself: the header "N new" button does it on click
     (platform: Platform, added: number) => {
+      if (platform === "youtube" && readingOwnYoutube()) return; // the server's videos are not the reader's feed
       if (!hiddenKeys().includes(platform)) setNewCount((n) => n + added);
     },
     [],
@@ -278,7 +279,7 @@ export function Feed() {
             onSort={setSort}
           />
 
-          {selected?.error && (
+          {selected?.error && !(filter === "youtube" && readingOwnYoutube()) && (
             <div role="alert" className="mb-6 rounded-xl border border-live/30 bg-live/10 px-5 py-4 text-sm text-zinc-200">
               <strong className="text-white">{PLATFORM_LABEL[selected.platform]} could not be reached.</strong> {fixHint(selected.error) ?? ""}
               <details className="mt-2">

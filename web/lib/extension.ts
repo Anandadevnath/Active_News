@@ -6,15 +6,15 @@ import { safeguardOn } from "./safeguard";
 import type { FeedPage, Filter, NewsItem, Platform, SearchPage, Sort, SourceStatus } from "./types";
 
 // The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook, Quora and Reddit with the reader's own
-// logins, in the reader's browser: these platforms come only from it.
-export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit";
+// logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube feed, in place of the server's.
+export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit" | "youtube";
 export const EXTENSION_ONLY: readonly Platform[] = ["x", "instagram", "facebook", "quora", "reddit"];
 
 const EXTENSION_TIMEOUT_MS = 60_000; // its requests wait their turn a few seconds apart
-const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { x: 300_000, instagram: 300_000, facebook: 300_000, quora: 300_000, reddit: 300_000 }; // X and Instagram sign in first; they may wait out a rate limit (up to ~4 min) before they answer
+const FEED_TIMEOUT_MS: Record<LivePlatform, number> = { x: 300_000, instagram: 300_000, facebook: 300_000, quora: 300_000, reddit: 300_000, youtube: 60_000 }; // X and Instagram sign in first; they may wait out a rate limit (up to ~4 min) before they answer
 // live posts kept ready beyond what is shown, so the next page swaps in at once; few for Instagram, whose reads are scarce
-const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 2, facebook: 2, quora: 2, reddit: 10 };
-const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2, facebook: 2, quora: 2, reddit: 2 }; // mixed into each page of "All"
+const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 2, facebook: 2, quora: 2, reddit: 10, youtube: 10 };
+const EXTRAS: Partial<Record<LivePlatform, number>> = { x: 3, instagram: 2, facebook: 2, quora: 2, reddit: 2, youtube: 6 }; // mixed into each page of "All"
 
 interface LiveFeed {
   platform: LivePlatform;
@@ -168,6 +168,42 @@ export async function extensionNewReddit(): Promise<NewsItem[]> {
   return (await askExtension("reddit", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.reddit)).items;
 }
 
+const youtubeAfters: Cursors = new Map();
+
+/** A topic searched on YouTube with the reader's own login, paged by its cursor. */
+export function extensionYoutubeSearch(query: string, page = 0): Promise<SearchPage> {
+  if (page === 0) youtubeAfters.delete(query); // a failed first page must not leave an older search's cursors behind
+  return pagedSearch(youtubeAfters, query, "youtube", query, "hot", page);
+}
+
+/** Whether a later page of this search continues the extension's, so it is not the server's to answer. */
+export const reachedByExtension = (query: string, page: number): boolean => youtubeAfters.get(query)?.[page] != null;
+
+// YouTube alone has a server feed to fall back on. Where each visit's tab gets its pages is decided on its first page and
+// kept, so later pages never jump between the reader's feed and the server's.
+const youtubeFromServer = new Set<string>();
+let youtubeOwn = false; // the last YouTube read was the reader's own, so the server's errors and counts are not about it
+export const readingOwnYoutube = (): boolean => youtubeOwn;
+
+/** A page of the reader's own YouTube home feed; null = use the server's (no extension, signed out, or it failed). */
+export async function extensionYoutubePage(seed: number, sort: Sort, limit: number): Promise<FeedPage | null> {
+  const key = `${seed}:${sort}`;
+  // home recommendations are only "Being discussed": the other orders are the server's
+  if (sort !== "hot" || !hasExtension() || youtubeFromServer.has(key)) {
+    youtubeOwn = false;
+    return null;
+  }
+  const live = liveFor("youtube", seed, sort);
+  const started = live.after !== null || live.queue.length > 0;
+  try {
+    return await extensionFeedPage("youtube", seed, sort, limit);
+  } catch (err) {
+    if (started) throw err; // the reader's feed is on screen: offer "Try again", not other videos under it
+    youtubeFromServer.add(key);
+    return null;
+  }
+}
+
 /** The reader's newest Instagram posts, read anew (not from the extension's cache): what has arrived since the page loaded. */
 export async function extensionNewInstagram(): Promise<NewsItem[]> {
   return (await askExtension("instagram", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.instagram)).items;
@@ -191,23 +227,27 @@ function loadLive(live: LiveFeed): Promise<void> {
       live.queue.push(...items);
       live.after = after;
       live.done = after === null;
+      if (live.platform === "youtube") youtubeOwn = true;
     })
     .catch((err: unknown) => {
       live.done = true; // no waiting on every page: the server's posts (or an error to retry) from here on
       live.error = err instanceof Error ? err.message : String(err);
       live.errorAt = Date.now();
+      if (live.platform === "youtube") youtubeOwn = false;
       console.warn(`[extension] live ${live.platform} feed failed: ${live.error}`);
     })
     .finally(() => (live.loading = null));
   return live.loading;
 }
 
-const livePlatforms = (filter: Filter): LivePlatform[] => (filter === "all" ? ["x", "instagram", "facebook", "quora", "reddit"] : filter === "x" || filter === "instagram" || filter === "facebook" || filter === "quora" || filter === "reddit" ? [filter] : []);
+const LIVE: readonly LivePlatform[] = [...(EXTENSION_ONLY as readonly LivePlatform[]), "youtube"];
+const livePlatforms = (filter: Filter): LivePlatform[] => (filter === "all" ? [...LIVE] : (LIVE as readonly Filter[]).includes(filter) ? [filter as LivePlatform] : []);
 
 /** Starts reading the live platforms of this feed while the server page loads, so neither waits for the other. */
 export function prefetchLive(filter: Filter, seed: number, sort: Sort, hidden: readonly string[] = []): void {
   if (!hasExtension()) return;
   for (const platform of livePlatforms(filter)) {
+    if (platform === "youtube" && sort !== "hot") continue;
     if (filter === "all" && hidden.includes(platform)) continue; // no reading an account to throw it away
     const live = liveFor(platform, seed, sort);
     if (!live.done && live.queue.length < LIVE_AHEAD[platform]) void loadLive(live);
@@ -240,7 +280,8 @@ export async function extensionFeedPage(platform: LivePlatform, seed: number, so
 /** A few X and Instagram posts to mix into a page of "All"; none when the extension cannot read them. */
 export async function extensionExtras(seed: number, sort: Sort, platforms: readonly Platform[] = EXTENSION_ONLY): Promise<NewsItem[]> {
   if (!hasExtension()) return [];
-  const lists = await Promise.all(platforms.map((p) => take(liveFor(p as LivePlatform, seed, sort), EXTRAS[p as LivePlatform] ?? 0, false)));
+  const asked = platforms.filter((p) => p !== "youtube" || sort === "hot");
+  const lists = await Promise.all(asked.map((p) => take(liveFor(p as LivePlatform, seed, sort), EXTRAS[p as LivePlatform] ?? 0, false)));
   const out: NewsItem[] = [];
   for (let i = 0; lists.some((l) => i < l.length); i += 1) for (const l of lists) if (l[i]) out.push(l[i]!);
   return out;

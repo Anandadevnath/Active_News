@@ -33,7 +33,7 @@ export function ExtensionGate() {
         Add the Active News extension
       </h2>
       <p className="mt-2 text-sm text-zinc-400">
-        The other platforms work without it. The extension adds live X, Instagram, Facebook, Quora and Reddit through your own logins, which never leave your browser.
+        The other platforms work without it. The extension adds live X, Instagram, Facebook, Quora and Reddit, and your own YouTube feed, through your own logins, which never leave your browser.
       </p>
       {INSTALL_URL ? null : (
         <ol className="mt-3 list-decimal space-y-1.5 pl-5 text-sm text-zinc-300">

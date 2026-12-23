@@ -3,7 +3,7 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { EXTENSION_ONLY, extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, hasExtension, prefetchLive, type LivePlatform } from "@/lib/extension";
+import { EXTENSION_ONLY, extensionExtras, extensionFeedPage, extensionNewFacebook, extensionNewInstagram, extensionNewQuora, extensionNewReddit, extensionNewX, extensionYoutubePage, hasExtension, prefetchLive, type LivePlatform } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { isShown, useHidden } from "@/lib/hidden";
 import { loadSeen, recordSeen } from "@/lib/seen";
@@ -141,13 +141,16 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
     [topics, filter, sort, ofKind],
   );
 
-  /** With the extension: a few X and Instagram posts spread through the page just shown, as they arrive. */
+  /** With the extension: a few of the reader's own posts and videos spread through the page just shown, as they arrive. */
   const mixInExtras = useCallback(
-    async (shown: NewsItem[]) => {
-      const extras = ofKind(await extensionExtras(seed.current!, sort, EXTENSION_ONLY.filter((p) => !hiddenKeys.includes(p)))).filter(
+    async (shown: NewsItem[], platforms: readonly Platform[]) => {
+      const found = ofKind(await extensionExtras(seed.current!, sort, platforms.filter((p) => !hiddenKeys.includes(p))));
+      const extras = found.filter(
         (i) => !ids.current.has(i.id) && !hidden.current?.has(i.id) && Boolean(ids.current.add(i.id)),
       );
-      const anchors = shown;
+      const anchors = shown.filter((i) => i.platform !== "youtube");
+      // the reader's own YouTube videos take the place of the server's on this page
+      const replaced = new Set(extras.some((i) => i.platform === "youtube") ? shown.filter((i) => i.platform === "youtube" && !found.some((e) => e.id === i.id)).map((i) => i.id) : []);
       if (extras.length === 0 || anchors.length === 0) return;
       setItems((prev) => {
         const out = [...prev];
@@ -156,7 +159,7 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
           const at = out.findIndex((i) => i.id === anchor?.id);
           out.splice(at < 0 ? out.length : at + 1, 0, item);
         });
-        return out;
+        return out.filter((i) => !replaced.has(i.id));
       });
     },
     [sort, ofKind, hiddenKeys],
@@ -182,7 +185,11 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
           } // all seen: show "caught up" with its "Show them" button
           break;
         }
-        const page = viaExtension
+        // YouTube has both: the reader's own feed when the extension can read it, else the server's
+        const own = !isSearch && filter === "youtube" ? await extensionYoutubePage(seed.current, sort, PAGE_SIZE) : null;
+        const page = own
+          ? own
+          : viaExtension
           ? await extensionFeedPage(filter, seed.current, sort, PAGE_SIZE)
           : !isSearch
           ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort, undefined, kind)
@@ -195,20 +202,24 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
         if ("errors" in page && attempt === 0 && cursor.current === 1) setSearchErrors(page.errors);
         // check and record in one step, so a repeat inside a page or from an overlapping load is dropped too
         const unique = ofKind(page.items).filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id)));
-        const visible = unique.filter((i) => !hidden.current!.has(i.id));
+        const visible = own ? unique : unique.filter((i) => !hidden.current!.has(i.id)); // seen ones too: no burst on the account
         setHiddenCount((n) => n + unique.length - visible.length);
         setItems((prev) => [...prev, ...visible]);
-        if (!isSearch && filter === "all") void mixInExtras(visible);
+        if (!isSearch && filter === "all") {
+          void mixInExtras(visible, EXTENSION_ONLY);
+          void mixInExtras(visible, ["youtube"]); // on its own: no waiting on a slower platform
+        }
         if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
           const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail) && shown(i));
           if (rising.length >= SHELF_MIN) setShelf(rising.slice(0, SHELF_MAX));
         }
-        ended.current = !page.hasMore || page.items.length === 0;
+        // a kind filter reads only a few pages of the account for one screen
+        ended.current = !page.hasMore || page.items.length === 0 || Boolean(own && kind && attempt + 1 >= MAX_KIND_PAGES);
         setHasMore(!ended.current);
         setError(null);
-        if (visible.some(shown) || !page.hasMore || page.items.length === 0) break;
+        if (visible.some(shown) || ended.current) break;
       }
     } catch (err) {
       setPending([]);

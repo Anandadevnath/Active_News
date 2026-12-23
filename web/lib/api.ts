@@ -1,4 +1,4 @@
-import { EXTENSION_ONLY, extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, hasExtension } from "./extension";
+import { EXTENSION_ONLY, extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, extensionYoutubeSearch, hasExtension, reachedByExtension } from "./extension";
 import { hiddenKeys } from "./hidden";
 import type { FeedPage, Filter, Kind, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
 
@@ -57,27 +57,41 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       throw err; // shown with "Try again": an empty answer would read as the end of the results
     }
   }
+  // YouTube: the reader's own results, else the server's. Newest-first stays with the server, which reads upload windows.
+  if (filter === "youtube" && hasExtension() && sort !== "latest" && (page === 0 || reachedByExtension(query, page))) {
+    try {
+      return await extensionYoutubeSearch(query, page);
+    } catch (err) {
+      if (page > 0) throw err;
+      console.warn(`[extension] youtube search failed: ${err instanceof Error ? err.message : String(err)}`);
+      return server();
+    }
+  }
   // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)
   if (filter === "all" && viaExtension && !fast) {
     // a hidden source is not searched: no reading an account to throw the posts away
     const hidden = hiddenKeys();
     const read = (platform: Platform, search: () => Promise<SearchPage>): Promise<SearchPage> => (hidden.includes(platform) ? Promise.resolve({ items: [], hasMore: false, errors: [] }) : search());
-    const [found, insta, tweets, fb, quora, reddit] = await Promise.allSettled([
+    const [found, insta, tweets, fb, quora, reddit, youtube] = await Promise.allSettled([
       server(),
       read("instagram", () => extensionInstagramSearch(query)),
       read("x", () => extensionXSearch(query, 0, sort)),
       read("facebook", () => extensionFacebookSearch(query)),
       read("quora", () => extensionQuoraSearch(query)),
       read("reddit", () => extensionRedditSearch(query, 0, sort)),
+      sort === "latest" ? Promise.reject(new Error("the server's")) : read("youtube", () => extensionYoutubeSearch(query)),
     ]);
     if (found.status === "rejected") throw found.reason;
     const errors = found.value.errors.filter((e) => !EXTENSION_ONLY.includes(e.platform)); // their own searches report below
     let items = found.value.items;
+    // the reader's own YouTube results replace the server's; without them the server's stay, with nothing to report
+    const mine = youtube.status === "fulfilled" ? youtube.value.items : [];
+    if (mine.length > 0) items = spread(items.filter((i) => i.platform !== "youtube"), mine);
     for (const [platform, result] of [["instagram", insta], ["x", tweets], ["facebook", fb], ["quora", quora], ["reddit", reddit]] as const) {
       if (result.status === "fulfilled") items = spread(items, result.value.items);
       else errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
     }
-    return { ...found.value, items, errors };
+    return { ...found.value, items, errors: mine.length > 0 ? errors.filter((e) => e.platform !== "youtube") : errors };
   }
   const result = await server();
   if (filter !== "all" || !hasExtension()) return result;
