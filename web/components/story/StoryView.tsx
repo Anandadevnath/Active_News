@@ -4,6 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getFeed, getStory, newSeed } from "@/lib/api";
+import { EXTENSION_ONLY } from "@/lib/extension";
 import { compact, isYoutubeId, safeUrl, timeAgo } from "@/lib/format";
 import { closeStory, openStory, storyHref, type OpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, type Comment, type Filter, type NewsItem, type Platform, type Story } from "@/lib/types";
@@ -265,19 +266,28 @@ function UpNext({ platform, current, now }: { platform: Platform; current: strin
 
 /** A story inside Active News, laid out like a video page: the video, post or article, its discussion, and more to read. */
 export function StoryView({ open }: { open: OpenStory }) {
-  const [load, setLoad] = useState<Load>({ state: "loading" });
+  const [fetched, setFetched] = useState<Load>({ state: "loading" });
   const [more, setMore] = useState(false);
   const [copied, setCopied] = useState(false);
   const back = useRef<HTMLButtonElement>(null);
   const now = useNow();
 
+  // A post read with the reader's own login can be private: the server learns its link only when it links to an article
+  const own = open.item;
+  const linksOut = Boolean(own && own.discussionUrl && own.url !== own.discussionUrl && !own.video);
+  const local = EXTENSION_ONLY.includes(open.platform) && !linksOut;
+  const load: Load = local
+    ? { state: "done", story: { item: own, text: null, article: null, comments: [], commentsError: `Replies on ${PLATFORM_LABEL[open.platform]} need a signed-in account, so they open there.` } }
+    : fetched;
+
   useEffect(() => {
+    if (local) return;
     const ctrl = new AbortController();
     getStory(open.platform, open.url, open.discussion, ctrl.signal)
-      .then((story) => setLoad({ state: "done", story }))
-      .catch((err: unknown) => !ctrl.signal.aborted && setLoad({ state: "failed", error: err instanceof Error ? err.message : String(err) }));
+      .then((story) => setFetched({ state: "done", story }))
+      .catch((err: unknown) => !ctrl.signal.aborted && setFetched({ state: "failed", error: err instanceof Error ? err.message : String(err) }));
     return () => ctrl.abort();
-  }, [open.platform, open.url, open.discussion]);
+  }, [local, open.platform, open.url, open.discussion]);
 
   useEffect(() => {
     back.current?.focus();

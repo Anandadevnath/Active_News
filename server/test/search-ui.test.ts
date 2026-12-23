@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { timeAgo } from "../../web/lib/format.js";
 import { isAuthor } from "../src/feed.js";
+import { decodeEntities } from "../src/media.js";
 import { parseMastoStatus } from "../src/sources/mastodon.js";
 import { NewsStore } from "../src/store.js";
 
@@ -41,4 +42,8 @@ describe("search and card text", () => {
     expect(timeAgo("2026-09-23T00:00:00Z", now)).toBe("3mo ago");
     expect(timeAgo("2025-06-23T00:00:00Z", now)).toBe("1y ago");
   });
+});
+
+it("leaves an impossible character reference as written instead of throwing", () => {
+  expect(decodeEntities("a &#x110000; &#99999999; &#65;")).toBe("a &#x110000; &#99999999; A");
 });

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { X_LISTS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, parseTimeline, parseTweet, searchRequest, timelineItems, timelineOf } from "./x.js";
+import { X_LISTS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, parseTimeline, queryId, parseTweet, searchRequest, timelineItems, timelineOf } from "./x.js";
 
 const tweet = (id, text, legacy = {}, extra = {}) => ({
   __typename: "Tweet",
@@ -67,4 +67,9 @@ test("search: Top or Latest by sort, a cursor for the next page, and its own tim
   assert.deepEqual([searchRequest("ai", "CUR", "latest").variables.product, searchRequest("ai", "CUR", "latest").variables.cursor], ["Latest", "CUR"]);
   const instructions = [{ type: "TimelineAddEntries", entries: [] }];
   assert.equal(timelineOf("SearchTimeline", { data: { search_by_raw_query: { search_timeline: { timeline: { instructions } } } } }), instructions);
+});
+
+test("a query id from the API document is used only when it looks like one", () => {
+  assert.equal(queryId("Ab-_9", "f"), "Ab-_9");
+  for (const bad of ["../../logout?", "a/b", "", 4, undefined]) assert.equal(queryId(bad, "f"), "f");
 });

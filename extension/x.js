@@ -163,6 +163,9 @@ export function timelineOf(op, body) {
 
 const SEARCH_COUNT = 20;
 
+/** A query id from the public API document: it becomes part of a signed-in URL, so only its own shape is accepted. */
+export const queryId = (id, fallback) => (typeof id === "string" && /^[\w-]{1,64}$/.test(id) ? id : fallback);
+
 /** Search position: null = the first page; `c:<X cursor>` = the page after it. Anything else is refused (undefined). */
 export function parseSearchCursor(after) {
   if (after === null || after === undefined) return { cursor: null };

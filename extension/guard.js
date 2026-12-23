@@ -62,7 +62,7 @@ export async function guard(platform, now = Date.now(), store = chrome.storage.s
   };
   const key = `guard:${platform}`;
   rest((await store.get(key))[key] ?? { pausedUntil: 0 });
-  if (!safeguard) return;
+  if (!safeguard || !safeStore) return; // no store: the switch was turned on while this call waited
   const s = await safeState(platform, safeStore);
   rest(s);
   const times = s.times.filter((t) => now - t < HOUR_MS);
@@ -75,7 +75,7 @@ export async function pause(platform, ms, reason, now = Date.now(), store = chro
   const key = `guard:${platform}`;
   const g = (await store.get(key))[key] ?? { pausedUntil: 0 };
   await store.set({ [key]: { pausedUntil: Math.max(g.pausedUntil, now + ms), reason } });
-  if (!safeguard) return;
+  if (!safeguard || !safeStore) return;
   const s = await safeState(platform, safeStore);
   const refusals = [...s.refusals.filter((t) => now - t < FORGET_REFUSALS_MS), now];
   const until = now + PAUSES_MS[Math.min(refusals.length, PAUSES_MS.length) - 1];
@@ -103,11 +103,36 @@ export async function cached(key, maxAgeMs, compute, force = false, store = chro
     if (safeguard && hit && err instanceof Resting) return hit.value; // the last saved posts instead of an error
     throw err;
   }
-  await store.set({ [name]: { at: Date.now(), value } });
+  await keep(store, name, value);
   return value;
+}
+
+/** Saves an answer; a full store drops its older half, and an answer that still does not fit is just not kept. */
+async function keep(store, name, value) {
+  const entry = { [name]: { at: Date.now(), value } };
+  try {
+    await store.set(entry);
+  } catch {
+    const old = Object.entries(await store.get(null)).filter(([k]) => k.startsWith("cache:")).sort(([, a], [, b]) => a.at - b.at);
+    await store.remove(old.slice(0, Math.ceil(old.length / 2)).map(([k]) => k));
+    await store.set(entry).catch(() => {});
+  }
+}
+
+/** Drops saved answers whose key starts with prefix: after a refusal or a logout, the next call reads anew. */
+export async function forget(prefix, store = chrome.storage.session) {
+  await store.remove(Object.keys(await store.get(null)).filter((k) => k.startsWith(`cache:${prefix}`)));
 }
 
 /** The reader's cookie value on a site, or null; read only to send it back to that same site, as its web app does. */
 export async function cookie(url, name) {
   return (await chrome.cookies.get({ url, name }))?.value ?? null;
+}
+
+/** A short hash of a session cookie, so one account's saved posts are never shown to another; null when signed out. */
+export async function accountTag(url, name) {
+  const value = await cookie(url, name);
+  if (!value) return null;
+  const hash = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return Array.from(new Uint8Array(hash, 0, 8), (b) => b.toString(16).padStart(2, "0")).join("");
 }

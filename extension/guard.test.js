@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { cached, guard, keepFor, pause, restIfLimited, setSafeguard } from "./guard.js";
+import { accountTag, cached, guard, keepFor, pause, restIfLimited, setSafeguard } from "./guard.js";
 
 function memoryStore() {
   const data = {};
@@ -88,4 +88,40 @@ test("Safeguard: saved posts stand in while a platform rests, but other errors s
   setSafeguard(false);
   await assert.rejects(resting(), /X is paused/);
   assert.equal(keepFor(1, 10), 1);
+});
+
+test("a full store drops old answers instead of failing a good read", async () => {
+  const data = { "cache:old": { at: 1 }, "cache:new": { at: 2 } };
+  let full = true;
+  const store = {
+    get: async (k) => (k === null ? { ...data } : k in data ? { [k]: data[k] } : {}),
+    set: async (o) => {
+      if (full) throw new Error("QUOTA_BYTES quota exceeded");
+      Object.assign(data, o);
+    },
+    remove: async (keys) => ((full = false), keys.forEach((k) => delete data[k])),
+  };
+  assert.equal(await cached("k", 60_000, async () => 7, false, store), 7);
+  assert.deepEqual(Object.keys(data), ["cache:new", "cache:k"]);
+});
+
+test("Safeguard turned on while a call waits does not break it", async (t) => {
+  t.after(() => setSafeguard(false));
+  const store = memoryStore();
+  const call = guard("x", 0, store, null);
+  setSafeguard(true);
+  await call;
+});
+
+test("saved answers are tagged by a hash of the account, never by the cookie itself", async (t) => {
+  let value = "secret-session-a";
+  globalThis.chrome = { cookies: { get: async () => (value ? { value } : null) } };
+  t.after(() => delete globalThis.chrome);
+  const a = await accountTag("https://x.com", "auth_token");
+  value = "secret-session-b";
+  const b = await accountTag("https://x.com", "auth_token");
+  value = null;
+  assert.match(a, /^[0-9a-f]{16}$/);
+  assert.notEqual(a, b);
+  assert.equal(await accountTag("https://x.com", "auth_token"), null);
 });

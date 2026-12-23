@@ -18,10 +18,13 @@ export function headline(text: string | null | undefined, limit = 140): string {
   return first ?? clip(flat, limit);
 }
 
+// a number past Unicode's end would throw: such a reference stays as written
+const char = (code: number, raw: string) => (code <= 0x10ffff ? String.fromCodePoint(code) : raw);
+
 export function decodeEntities(text: string): string {
   return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex: string) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec: string) => ENTITIES[`#${dec}`] ?? String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex: string) => char(parseInt(hex, 16), m))
+    .replace(/&#(\d+);/g, (m, dec: string) => ENTITIES[`#${dec}`] ?? char(Number(dec), m))
     .replace(/&(\w+);/g, (m, name: string) => ENTITIES[name] ?? m);
 }
 

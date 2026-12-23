@@ -11,10 +11,13 @@ export function clip(text, limit = DESCRIPTION_MAX) {
   return flat.length <= limit ? flat : `${flat.slice(0, limit - 1).trimEnd()}…`;
 }
 
+// a number past Unicode's end would throw: such a reference stays as written
+const char = (code, raw) => (code <= 0x10ffff ? String.fromCodePoint(code) : raw);
+
 export function decodeEntities(text) {
   return text
-    .replace(/&#x([0-9a-f]+);/gi, (_, hex) => String.fromCodePoint(parseInt(hex, 16)))
-    .replace(/&#(\d+);/g, (_, dec) => ENTITIES[`#${dec}`] ?? String.fromCodePoint(Number(dec)))
+    .replace(/&#x([0-9a-f]+);/gi, (m, hex) => char(parseInt(hex, 16), m))
+    .replace(/&#(\d+);/g, (m, dec) => ENTITIES[`#${dec}`] ?? char(Number(dec), m))
     .replace(/&(\w+);/g, (m, name) => ENTITIES[name] ?? m);
 }
 

@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, liked or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, cookie, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, accountTag, cached, cookie, forget, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { FEED_QUERY, GRAPHQL, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, parseCursor, searchBody, searchItems, webTokens } from "./facebook.js";
 
 const GAP_MS = 2_000;
@@ -35,8 +35,8 @@ function request(url, init) {
 }
 
 /** The fb_dtsg / lsd tokens Facebook's web app sends, read from its logged-in start page. */
-function tokens() {
-  return cached("fb:tokens", TOKEN_TTL_MS, async () => {
+function tokens(who) {
+  return cached(`fb:tokens:${who}`, TOKEN_TTL_MS, async () => {
     const html = await (await request(WEB, { headers: { accept: "text/html" } })).text();
     const found = webTokens(html);
     if (!found) throw new Error(LOGIN_MESSAGE);
@@ -46,8 +46,9 @@ function tokens() {
 
 async function session() {
   const userId = await cookie(WEB, "c_user");
-  if (!userId || !(await cookie(WEB, "xs"))) throw new Error(LOGIN_MESSAGE);
-  return { userId, t: await tokens() };
+  const who = await accountTag(WEB, "xs");
+  if (!userId || !who) throw new Error(LOGIN_MESSAGE);
+  return { userId, who, t: await tokens(who) };
 }
 
 /** One GraphQL query; answers with the first JSON line. */
@@ -57,29 +58,34 @@ async function graphql(t, friendly, body) {
     headers: { accept: "*/*", "content-type": "application/x-www-form-urlencoded", "x-fb-lsd": t.lsd, "x-fb-friendly-name": friendly },
     body,
   });
-  return firstLine(await res.text());
+  try {
+    return firstLine(await res.text());
+  } catch (err) {
+    await forget("fb:tokens"); // stale tokens fail like this: Try again reads new ones
+    throw err;
+  }
 }
 
 /** One page of the reader's own News Feed. */
 export async function facebookFeed({ after = null, fresh = false }) {
   const cursor = parseCursor(after, "f");
   if (cursor === undefined) throw new Error("bad Facebook cursor");
-  const { userId, t } = await session();
+  const { userId, who, t } = await session();
   const read = async () => {
     const page = feedItems(await graphql(t, FEED_QUERY, feedBody(t, userId, cursor, crypto.randomUUID())));
     return { items: page.items, after: page.next };
   };
-  return cursor ? read() : cached("fb:home", keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
+  return cursor ? read() : cached(`fb:home:${who}`, keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login: Facebook's own post search, paged by its cursor. */
 export async function facebookSearch({ query, after = null }) {
   const cursor = parseCursor(after, "s");
   if (cursor === undefined) throw new Error("bad Facebook cursor");
-  const { userId, t } = await session();
+  const { userId, who, t } = await session();
   const topic = String(query).trim();
   const sessionId = await cached(`fb:sid:${topic.toLowerCase()}`, 30 * 60_000, async () => crypto.randomUUID()); // one search session across a topic's pages
-  return cached(`fb:search:${topic.toLowerCase()}:${cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+  return cached(`fb:search:${who}:${topic.toLowerCase()}:${cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const page = searchItems(await graphql(t, SEARCH_QUERY, searchBody(t, userId, topic, cursor, sessionId)));
     return { items: page.items, after: page.next };
   });

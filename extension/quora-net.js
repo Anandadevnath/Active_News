@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, upvoted or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, forget, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { FEED_QUERY, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, formKey, graphqlUrl, isSignInPage, parseFeedCursor, parseSearchCursor, searchBody, searchItems } from "./quora.js";
 
 const GAP_MS = 2_000;
@@ -20,9 +20,15 @@ function request(url, init) {
       await guard("quora");
       const res = await fetch(url, { ...init, credentials: "include", redirect: "manual" });
       // signed out, Quora redirects to the network's language site (bn.quora.com)
-      if (res.type === "opaqueredirect" || res.status === 401) throw new Error(LOGIN_MESSAGE);
+      if (res.type === "opaqueredirect" || res.status === 401) {
+        await forget("quora:"); // signed out: the saved posts go too
+        throw new Error(LOGIN_MESSAGE);
+      }
       if (res.status === 403) {
-        if (isSignInPage(await res.text())) throw new Error(LOGIN_MESSAGE);
+        if (isSignInPage(await res.text())) {
+          await forget("quora:");
+          throw new Error(LOGIN_MESSAGE);
+        }
         await pause("quora", 5 * 60_000, "Quora showed a security check"); // short: opening quora.com once clears it
         throw new Error("Quora showed a security check: open quora.com and clear it");
       }
@@ -50,7 +56,12 @@ function session() {
 async function graphql(queryName, body) {
   const key = await session();
   const res = await request(graphqlUrl(queryName), { method: "POST", headers: { "content-type": "application/json", "quora-formkey": key }, body });
-  return firstLine(await res.text());
+  try {
+    return firstLine(await res.text());
+  } catch (err) {
+    await forget("quora:key"); // a stale form key fails like this: Try again reads a new one
+    throw err;
+  }
 }
 
 /** One page of the reader's own home feed. */

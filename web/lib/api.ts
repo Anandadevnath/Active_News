@@ -35,54 +35,26 @@ export function newSeed(): number {
 export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false, signal?: AbortSignal): Promise<SearchPage> {
   const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
   const viaExtension = hasExtension() && page === 0;
-  if (filter === "instagram" && hasExtension()) {
+  const own: Partial<Record<Filter, () => Promise<SearchPage>>> = {
+    x: () => extensionXSearch(query, page, sort),
+    instagram: () => extensionInstagramSearch(query, page),
+    facebook: () => extensionFacebookSearch(query, page),
+    quora: () => extensionQuoraSearch(query, page),
+    reddit: () => extensionRedditSearch(query, page, sort),
+  };
+  if (own[filter] && hasExtension()) {
     try {
-      return await extensionInstagramSearch(query, page);
+      return await own[filter]();
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      console.warn(`[extension] Instagram search failed, using the server: ${why}`);
-      // the server's own Instagram error says nothing about the reader's login: when it finds nothing too, report the extension's
-      const page = await server();
-      return page.items.length > 0 ? page : { ...page, errors: [{ platform: "instagram", error: why }] };
-    }
-  }
-  if (filter === "x" && hasExtension()) {
-    try {
-      return await extensionXSearch(query, page, sort);
-    } catch (err) {
-      // later pages have no server equivalent: its empty answer would read as the end of the results
-      if (page > 0) throw err;
-      const why = err instanceof Error ? err.message : String(err);
-      console.warn(`[extension] X search failed, using the server: ${why}`);
-      const result = await server();
-      return result.items.length > 0 ? result : { ...result, errors: [{ platform: "x", error: why }] };
-    }
-  }
-  if (filter === "facebook" && hasExtension()) {
-    try {
-      return await extensionFacebookSearch(query, page);
-    } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      console.warn(`[extension] Facebook search failed: ${why}`);
-      return { items: [], hasMore: false, errors: [{ platform: "facebook", error: why }] };
-    }
-  }
-  if (filter === "quora" && hasExtension()) {
-    try {
-      return await extensionQuoraSearch(query, page);
-    } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      console.warn(`[extension] Quora search failed: ${why}`);
-      return { items: [], hasMore: false, errors: [{ platform: "quora", error: why }] };
-    }
-  }
-  if (filter === "reddit" && hasExtension()) {
-    try {
-      return await extensionRedditSearch(query, page, sort);
-    } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
-      console.warn(`[extension] Reddit search failed: ${why}`);
-      return { items: [], hasMore: false, errors: [{ platform: "reddit", error: why }] };
+      console.warn(`[extension] ${filter} search failed: ${err instanceof Error ? err.message : String(err)}`);
+      // a server set up with its own X or Instagram login can answer the first page
+      if (page === 0 && (filter === "x" || filter === "instagram")) {
+        const result = await server().catch(() => null);
+        const why = err instanceof Error ? err.message : String(err);
+        // the server's pages do not continue into the extension's: this one is all, and the reader is told why
+        if (result && result.items.length > 0) return { ...result, hasMore: false, errors: [...result.errors.filter((e) => e.platform !== filter), { platform: filter, error: why }] };
+      }
+      throw err; // shown with "Try again": an empty answer would read as the end of the results
     }
   }
   // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)

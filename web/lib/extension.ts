@@ -79,16 +79,28 @@ function isItemOf(platform: LivePlatform, i: unknown): i is NewsItem {
   return item?.platform === platform && typeof item.id === "string" && typeof item.title === "string" && typeof item.url === "string";
 }
 
-const instagramAfters = new Map<string, (string | null)[]>(); // query -> the extension's cursor for each page
+type Cursors = Map<string, (string | null)[]>; // search -> the extension's cursor for each page
+const EMPTY_PAGES = 3; // a filtered page can come back empty with more behind it: look this far before ending
 
-/** A topic searched on Instagram with the reader's own login: the topic's top accounts' newest posts, two accounts a page. */
-export async function extensionInstagramSearch(query: string, page = 0): Promise<SearchPage> {
-  const afters = page === 0 ? [null] : instagramAfters.get(query);
+async function pagedSearch(cursors: Cursors, key: string, platform: LivePlatform, query: string, sort: Sort, page: number): Promise<SearchPage> {
+  const afters = page === 0 ? [null] : cursors.get(key);
   if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
-  const { items, after } = await askExtension("instagram", { type: "active-news:search", query, sort: "hot", after: afters[page]! }, FEED_TIMEOUT_MS.instagram);
+  let after: string | null = afters[page] ?? null;
+  let items: NewsItem[] = [];
+  for (let n = 0; n < EMPTY_PAGES; n += 1) {
+    ({ items, after } = await askExtension(platform, { type: "active-news:search", query, sort, after }, FEED_TIMEOUT_MS[platform]));
+    if (items.length > 0 || after === null) break;
+  }
   afters[page + 1] = after;
-  instagramAfters.set(query, afters);
-  return { items, hasMore: after !== null, errors: [] };
+  cursors.set(key, afters);
+  return { items, hasMore: after !== null && items.length > 0, errors: [] };
+}
+
+const instagramAfters: Cursors = new Map();
+
+/** A topic searched on Instagram with the reader's own login: Instagram's post search, else the topic's top accounts. */
+export function extensionInstagramSearch(query: string, page = 0): Promise<SearchPage> {
+  return pagedSearch(instagramAfters, query, "instagram", query, "hot", page);
 }
 
 type XPage = { sort: Sort; after: string | null };
@@ -120,16 +132,11 @@ export async function extensionNewX(): Promise<NewsItem[]> {
   return (await askExtension("x", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.x)).items;
 }
 
-const facebookAfters = new Map<string, (string | null)[]>(); // query -> the extension's cursor for each page
+const facebookAfters: Cursors = new Map();
 
 /** A topic searched on Facebook with the reader's own login (Facebook's post search), paged by its cursor. */
-export async function extensionFacebookSearch(query: string, page = 0): Promise<SearchPage> {
-  const afters = page === 0 ? [null] : facebookAfters.get(query);
-  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
-  const { items, after } = await askExtension("facebook", { type: "active-news:search", query, sort: "hot", after: afters[page]! }, FEED_TIMEOUT_MS.facebook);
-  afters[page + 1] = after;
-  facebookAfters.set(query, afters);
-  return { items, hasMore: after !== null, errors: [] };
+export function extensionFacebookSearch(query: string, page = 0): Promise<SearchPage> {
+  return pagedSearch(facebookAfters, query, "facebook", query, "hot", page);
 }
 
 /** The reader's newest Facebook posts, read anew (not from the extension's cache). */
@@ -137,16 +144,11 @@ export async function extensionNewFacebook(): Promise<NewsItem[]> {
   return (await askExtension("facebook", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.facebook)).items;
 }
 
-const quoraAfters = new Map<string, (string | null)[]>(); // query -> the extension's cursor for each page
+const quoraAfters: Cursors = new Map();
 
 /** A topic searched on Quora with the reader's own login (Quora's answer search), paged by its cursor. */
-export async function extensionQuoraSearch(query: string, page = 0): Promise<SearchPage> {
-  const afters = page === 0 ? [null] : quoraAfters.get(query);
-  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
-  const { items, after } = await askExtension("quora", { type: "active-news:search", query, sort: "hot", after: afters[page]! }, FEED_TIMEOUT_MS.quora);
-  afters[page + 1] = after;
-  quoraAfters.set(query, afters);
-  return { items, hasMore: after !== null, errors: [] };
+export function extensionQuoraSearch(query: string, page = 0): Promise<SearchPage> {
+  return pagedSearch(quoraAfters, query, "quora", query, "hot", page);
 }
 
 /** The reader's newest Quora stories, read anew (not from the extension's cache). */
@@ -154,17 +156,11 @@ export async function extensionNewQuora(): Promise<NewsItem[]> {
   return (await askExtension("quora", { type: "active-news:feed", sort: "hot", after: null, fresh: true }, FEED_TIMEOUT_MS.quora)).items;
 }
 
-const redditAfters = new Map<string, (string | null)[]>(); // query+sort -> the extension's cursor for each page
+const redditAfters: Cursors = new Map();
 
 /** A topic searched on Reddit with the reader's own login (by relevance, or newest first for Latest), paged by its cursor. */
-export async function extensionRedditSearch(query: string, page: number, sort: Sort): Promise<SearchPage> {
-  const key = `${sort}\u0000${query}`;
-  const afters = page === 0 ? [null] : redditAfters.get(key);
-  if (!afters || afters.length <= page) throw new Error(`page ${page} was not reached through the extension`);
-  const { items, after } = await askExtension("reddit", { type: "active-news:search", query, sort, after: afters[page]! }, FEED_TIMEOUT_MS.reddit);
-  afters[page + 1] = after;
-  redditAfters.set(key, afters);
-  return { items, hasMore: after !== null, errors: [] };
+export function extensionRedditSearch(query: string, page: number, sort: Sort): Promise<SearchPage> {
+  return pagedSearch(redditAfters, `${sort}\u0000${query}`, "reddit", query, sort, page);
 }
 
 /** The reader's newest Reddit posts, read anew (not from the extension's cache). */

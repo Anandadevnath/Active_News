@@ -1,15 +1,23 @@
 // X requests with the reader's own x.com login, sent the way X's web app sends them. Read-only: nothing is
 // posted, liked or followed. Request shapes mirror server/src/sources/x.ts.
 
-import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, cookie, guard, keepFor, pause, restIfLimited, safeguardOn, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, accountTag, cached, cookie, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { ClientTransaction, parseHTML } from "./vendor/x-signer.js";
-import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, searchRequest, timelineItems, timelineOf } from "./x.js";
+import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, queryId, searchRequest, timelineItems, timelineOf } from "./x.js";
 
 const GAP_MS = 2_000;
 const TOP_CACHE_MS = 60_000; // the top of the feed is at most a minute old
 const DOC_TTL_MS = 6 * 3_600_000;
 const SIGNER_TTL_MS = 60 * 60_000;
 const RETRY_WAITS_MS = [20_000, 60_000, 180_000]; // after a rate limit or a server error: wait quietly, then ask again
+const SEARCH_MS = 2 * 60_000;
+const LOGIN_MESSAGE = "Log in to x.com in this browser to see X posts here";
+
+async function account() {
+  const who = await accountTag("https://x.com", "auth_token");
+  if (!who) throw new Error(LOGIN_MESSAGE);
+  return who;
+}
 const queue = spacedQueue(GAP_MS);
 
 /** X rotates its GraphQL query ids and feature flags with each web build: read them from the public document. */
@@ -19,7 +27,7 @@ async function operation(op, refresh = false) {
       const api = await (await fetch(API_DOC, { credentials: "omit" })).json();
       const ops = Object.keys(FALLBACK_IDS);
       return {
-        ids: Object.fromEntries(ops.map((o) => [o, api.graphql?.[o]?.queryId ?? FALLBACK_IDS[o]])),
+        ids: Object.fromEntries(ops.map((o) => [o, queryId(api.graphql?.[o]?.queryId, FALLBACK_IDS[o])])),
         features: Object.fromEntries(ops.map((o) => [o, api.graphql?.[o]?.features ?? FALLBACK_FEATURES])),
       };
     } catch {
@@ -43,7 +51,7 @@ async function transactionId(path, refresh = false) {
 
 async function graphql(op, variables) {
   const ct0 = await cookie("https://x.com", "ct0");
-  if (!ct0 || !(await cookie("https://x.com", "auth_token"))) throw new Error("Log in to x.com in this browser to see X posts here");
+  if (!ct0 || !(await cookie("https://x.com", "auth_token"))) throw new Error(LOGIN_MESSAGE);
   return queue(async () => {
     const send = async (refresh) => {
       await guard("x");
@@ -85,13 +93,14 @@ async function graphql(op, variables) {
 export async function xFeed({ after, fresh = false }) {
   const position = parseFeedCursor(after);
   if (!position) throw new Error("bad X cursor");
+  const who = await account();
   const read = async () => {
     const { op, variables } = feedRequest(position);
     const page = timelineItems(timelineOf(op, await graphql(op, variables)));
     if (!after && page.items.length === 0) throw new Error("X returned an empty timeline: open x.com and check you are logged in");
     return { items: page.items, after: nextFeedCursor(position, page.next) };
   };
-  return after ? read() : cached("x:top", keepFor(TOP_CACHE_MS, SAFE_FEED_MS), read, fresh);
+  return after ? read() : cached(`x:top:${who}`, keepFor(TOP_CACHE_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login: X's search (Top, or Latest for newest first), paged by X's cursor. */
@@ -103,5 +112,5 @@ export async function xSearch({ query, sort, after = null }) {
     const page = timelineItems(timelineOf(op, await graphql(op, variables)));
     return { items: page.items, after: page.next ? `c:${page.next}` : null };
   };
-  return safeguardOn() ? cached(`x:search:${JSON.stringify(variables)}`, SAFE_SEARCH_MS, read) : read();
+  return cached(`x:search:${await account()}:${JSON.stringify(variables)}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), read);
 }

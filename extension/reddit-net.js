@@ -2,7 +2,7 @@
 // Read-only: nothing is posted, voted or followed. No request cap: one request at a time, spaced, and a rate limit
 // is waited out quietly and asked again.
 
-import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
+import { SAFE_FEED_MS, SAFE_SEARCH_MS, cached, forget, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
 import { feedItems, feedUrl, isLoggedIn, isSecurityCheck, searchItems, searchUrl } from "./reddit.js";
 
 const GAP_MS = 2_000;
@@ -31,7 +31,10 @@ function readPage(url) {
         throw new Error("Reddit showed a security check: open reddit.com and clear it");
       }
       if (!res.ok) throw new Error(`Reddit answered ${res.status}`);
-      if (!isLoggedIn(html)) throw new Error(LOGIN_MESSAGE);
+      if (!isLoggedIn(html)) {
+        await forget("reddit:"); // signed out: the saved posts go too
+        throw new Error(LOGIN_MESSAGE);
+      }
       return html;
     }
   });
