@@ -1,5 +1,7 @@
+import { errorText } from "../errors.js";
 import { containsPhrase, dropOrder, filterByQuery, foldAccents, keywords, smallWords, wordPattern } from "../feed.js";
 import { clip, epochIso, stripHtml, videoFor, youtubeThumb } from "../media.js";
+import { SearchCache } from "../search-cache.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { withArticleMeta } from "./article.js";
 import { fetchJson } from "./http.js";
@@ -15,6 +17,7 @@ const NEWEST_PER_REFRESH = 60; // two screens of HN's own "new" page: Latest has
 const STORY_TYPES = new Set(["story", "job", "poll"]);
 const ALGOLIA_TAGS = "(story,job,poll)"; // Algolia's OR syntax: jobs and polls are searchable too
 const PAGE_SIZE = 30;
+const IDS_TTL_MS = 5 * 60_000; // a reader scrolling on walks one and the same list; what is new comes with the live page
 const SEARCH_PAGE_SIZE = 50;
 const FEED_PREVIEW_MS = 5_000; // how long a feed page waits for its articles' pictures; the next refresh has the rest
 const READER_PREVIEW_MS = 2_000; // a search or a new story shows by then, with or without them
@@ -105,6 +108,8 @@ async function allIds(): Promise<number[]> {
   return ids;
 }
 
+const idCache = new SearchCache<number[]>({ ttlMs: IDS_TTL_MS, staleMs: IDS_TTL_MS, max: 1 });
+
 /** The front page (top stories), the newest stories and the newest Ask, Show and Job posts, so every kind of HN content is in the feed. */
 async function livePage(): Promise<RawItem[]> {
   const [top, newest, ...special] = await Promise.all([
@@ -122,7 +127,7 @@ const ALGOLIA_CURSOR = "algolia:";
 const ALGOLIA_MAX_HITS = 1_000; // Algolia stops paging a query here; a new date window continues past it
 
 interface AlgoliaPage {
-  hits?: (AlgoliaHit & { created_at_i?: number })[];
+  hits?: AlgoliaHit[];
   nbPages?: number;
 }
 
@@ -170,7 +175,7 @@ export async function fetchHackerNews(cursor: string | null): Promise<Page> {
   }
   if (cursor === null) return { items: await livePage(), next: String(FRONT_PAGE) };
   const offset = Number(cursor);
-  const ids = await allIds();
+  const ids = await idCache.get("ids", allIds);
   const slice = ids.slice(offset, offset + PAGE_SIZE);
   const raws = await Promise.all(slice.map((id) => fetchJson<HnItem | null>(`${API}/item/${id}.json`)));
   const items = await Promise.all(raws.map(parseHnItem).filter((i): i is RawItem => i !== null).map(withArticleMeta(FEED_PREVIEW_MS)));
@@ -267,7 +272,7 @@ export function watchHackerNews(push: (items: RawItem[]) => void): () => void {
         const resp = await fetch(`${API}/newstories.json`, { headers: { Accept: "text/event-stream" }, signal: AbortSignal.any([controller.signal, idle.signal]) });
         if (!resp.ok || !resp.body) throw new Error(`HTTP ${resp.status} from Hacker News live stream`);
         for await (const event of sseEvents(resp.body, arm)) {
-          if (event === "put" || event === "patch") await onChange().catch((err) => console.error(`[hackernews live] ${err instanceof Error ? err.message : err}`));
+          if (event === "put" || event === "patch") await onChange().catch((err) => console.error(`[hackernews live] ${errorText(err)}`));
         }
       } catch {
         // dropped, refused or idle: reconnect below

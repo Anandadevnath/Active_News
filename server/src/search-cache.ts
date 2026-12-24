@@ -1,3 +1,10 @@
+/** Puts an entry last in a map and drops the first one past `max`, so a map kept as a cache cannot grow without end. */
+export function remember<K, V>(map: Map<K, V>, key: K, value: V, max: number): void {
+  map.delete(key); // a key set again would keep its old place
+  map.set(key, value);
+  if (map.size > max) map.delete(map.keys().next().value!);
+}
+
 /**
  * Results of one platform's search, shared by every reader: identical searches in flight share one upstream call,
  * results are reused for `ttlMs`, and when the platform fails (a rate limit, a busy archive) results up to `staleMs`
@@ -16,14 +23,14 @@ export class SearchCache<T> {
   get(key: string, load: () => Promise<T>): Promise<T> {
     const hit = this.entries.get(key);
     if (hit && this.now() - hit.at < this.opts.ttlMs) {
-      this.remember(key, hit); // most recently used
+      remember(this.entries, key, hit, this.opts.max); // most recently used
       return Promise.resolve(hit.value);
     }
     const pending = this.inflight.get(key);
     if (pending) return pending;
     const run = load()
       .then((value) => {
-        this.remember(key, { at: this.now(), value });
+        remember(this.entries, key, { at: this.now(), value }, this.opts.max);
         return value;
       })
       .catch((err: unknown) => {
@@ -36,9 +43,4 @@ export class SearchCache<T> {
     return run;
   }
 
-  private remember(key: string, entry: { at: number; value: T }): void {
-    this.entries.delete(key);
-    this.entries.set(key, entry);
-    while (this.entries.size > this.opts.max) this.entries.delete(this.entries.keys().next().value!);
-  }
 }

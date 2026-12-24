@@ -16,7 +16,7 @@ const SORTS: { sort: Sort; label: string; title: string }[] = [
 const PILL = `shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap aria-pressed:bg-white aria-pressed:text-ink ${FOCUS}`;
 const PLAIN = `${PILL} text-zinc-400 hover:bg-white/10 hover:text-white`;
 
-export interface FilterTag {
+interface FilterTag {
   label: string;
   remove: () => void;
 }

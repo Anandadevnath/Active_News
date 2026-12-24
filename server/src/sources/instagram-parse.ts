@@ -1,4 +1,4 @@
-import { clip, epochIso, stripHtml } from "../media.js";
+import { clip, epochIso, https, stripHtml } from "../media.js";
 import type { RawItem } from "../types.js";
 
 // ---- shapes of the private API (only the fields this source uses) ----
@@ -14,7 +14,6 @@ interface IgCandidate {
  * video_versions, and the profile GraphQL spells it shortcode / display_url / video_url + is_video. Both are read.
  */
 export interface IgMedia {
-  pk?: number | string;
   code?: string | null;
   shortcode?: string | null;
   media_type?: number; // 1 image, 2 video, 8 carousel
@@ -48,8 +47,6 @@ export interface IgFeedPage {
     } | null;
   } | null;
 }
-
-const https = (url: string | null | undefined): string | null => (url?.startsWith("https://") ? url : null);
 
 const codeOf = (m: IgMedia): string | null => (m.code ?? m.shortcode ?? "").trim() || null;
 
@@ -104,7 +101,7 @@ export function parseIgMedia(m: IgMedia): RawItem | null {
   };
 }
 
-export const parseAll = (posts: readonly (IgMedia | null | undefined)[]): RawItem[] =>
+const parseAll = (posts: readonly (IgMedia | null | undefined)[]): RawItem[] =>
   posts.map((p) => (p ? parseIgMedia(p) : null)).filter((i): i is RawItem => i !== null);
 
 /** The profile tab's posts (xdt_api__v1__feed__user_timeline_graphql_connection) and its next cursor. */

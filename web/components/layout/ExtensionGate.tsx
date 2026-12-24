@@ -9,9 +9,9 @@ import { FOCUS } from "@/components/platformStyle";
 // set on the site host (Vercel) once the extension has a store page; without it the popup gives the manual install steps
 const INSTALL_URL = process.env.NEXT_PUBLIC_EXTENSION_URL;
 
-/** Offers the Active News extension on desktop: it loads live X, Instagram, Facebook, Quora and Reddit with the reader's own logins. Skippable; asked once per session. */
 const SKIPPED = "extension-gate-skipped";
 
+/** Offers the Active News extension on desktop: it loads live X, Instagram, Facebook, Quora and Reddit with the reader's own logins. Skippable; asked once per session. */
 export function ExtensionGate() {
   const dialog = useRef<HTMLDialogElement>(null);
 

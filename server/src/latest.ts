@@ -1,3 +1,4 @@
+import { errorText } from "./errors.js";
 import { byTime, timeOf } from "./feed.js";
 import type { NewsItem, Platform, SearchPage } from "./types.js";
 
@@ -105,7 +106,7 @@ export class LatestMerge {
           s.waiting.push(...fresh);
         } catch (err) {
           s.failed = true; // not waited for this page; retried on the next
-          if (key !== "pool") errors.set(key, err instanceof Error ? err.message : String(err));
+          if (key !== "pool") errors.set(key, errorText(err));
         } finally {
           s.reading = false;
         }

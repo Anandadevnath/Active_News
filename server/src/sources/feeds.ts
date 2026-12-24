@@ -5,14 +5,17 @@ import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchJson, fetchText } from "./http.js";
 import { stepOf } from "./interests.js";
 import { parseOutletFeed } from "./outlets.js";
-import { QueryPager, windowPage, type WindowCursor } from "./pager.js";
+import { QueryPager, searchLists, windowPage, type WindowCursor } from "./pager.js";
 import { spaced } from "./spaced.js";
 
 /** Platforms that are plain RSS / Atom feeds: Product Hunt and Substack publications. */
+
 const FEED_MAX_BYTES = 5 * 1024 * 1024;
 
-async function readFeeds(platform: Platform, urls: readonly string[]): Promise<Page["items"]> {
-  const pages = await Promise.allSettled(urls.map(async (url) => parseOutletFeed(await fetchText(url, 10_000, FEED_MAX_BYTES), platform, 100)));
+const readFeed = async (platform: Platform, url: string): Promise<RawItem[]> => parseOutletFeed(await fetchText(url, 10_000, FEED_MAX_BYTES), platform, 100);
+
+async function readFeeds(platform: Platform, urls: readonly string[]): Promise<RawItem[]> {
+  const pages = await Promise.allSettled(urls.map((url) => readFeed(platform, url)));
   const items = pages.flatMap((p) => (p.status === "fulfilled" ? p.value : []));
   if (items.length === 0) throw new Error(`${platform} feeds returned no stories`);
   return items;
@@ -20,11 +23,12 @@ async function readFeeds(platform: Platform, urls: readonly string[]): Promise<P
 
 const PH_CATEGORIES = ["artificial-intelligence", "developer-tools", "productivity", "design-tools", "marketing", "fintech", "health-and-fitness", "saas", "no-code", "social-media", "education", "games", "music", "e-commerce", "web3", "hardware", "open-source", "writing", "photography", "travel"];
 
+const PH_FEEDS = ["https://www.producthunt.com/feed", ...PH_CATEGORIES.map((c) => `https://www.producthunt.com/feed?category=${c}`)];
+
 /** cursor null (live refresh) = today's launches; cursor n = the n-th category's latest 50. */
 export async function fetchProductHunt(cursor: string | null): Promise<Page> {
   const step = stepOf(cursor);
-  const url = step === 0 ? "https://www.producthunt.com/feed" : `https://www.producthunt.com/feed?category=${PH_CATEGORIES[step - 1]}`;
-  return { items: await readFeeds("producthunt", [url]), next: step < PH_CATEGORIES.length ? String(step + 1) : null };
+  return { items: await readFeeds("producthunt", [PH_FEEDS[step]!]), next: step + 1 < PH_FEEDS.length ? String(step + 1) : null };
 }
 
 const SUBSTACKS = ["www.astralcodexten.com", "www.platformer.news", "noahpinion.substack.com", "www.lennysnewsletter.com", "newsletter.pragmaticengineer.com", "www.slowboring.com", "heathercoxrichardson.substack.com", "thezvi.substack.com", "garymarcus.substack.com", "www.thefp.com", "www.exponentialview.co", "www.notboring.co", "www.construction-physics.com", "www.theintrinsicperspective.com", "www.interconnects.ai", "www.dwarkesh.com", "www.bensbites.com", "www.hottakes.space"];
@@ -34,14 +38,8 @@ export async function fetchSubstack(): Promise<Page> {
   return { items: await readFeeds("substack", SUBSTACKS.map((h) => `https://${h}/feed`)), next: null };
 }
 
-/** Product Hunt has no feed search: read today's launches and every category, keep the matches. One page. */
-export async function searchProductHunt(query: string, page: number): Promise<RawItem[]> {
-  if (page > 0) return [];
-  const urls = ["https://www.producthunt.com/feed", ...PH_CATEGORIES.map((c) => `https://www.producthunt.com/feed?category=${c}`)];
-  const lists = await Promise.allSettled(urls.map(async (url) => parseOutletFeed(await fetchText(url, 10_000, FEED_MAX_BYTES), "producthunt", 100)));
-  const all = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
-  return filterByQuery([...new Map(all.map((i) => [i.url, i])).values()], (i) => `${i.title} ${i.description}`, query);
-}
+/** Product Hunt has no feed search: today's launches and every category are read for it. */
+export const searchProductHunt = searchLists(PH_FEEDS, (url) => readFeed("producthunt", url));
 
 interface SubstackPost {
   title?: string;

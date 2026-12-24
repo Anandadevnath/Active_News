@@ -1,4 +1,5 @@
 import { LIVE, extensionSearch, hasExtension, isExtensionOnly, reachedByExtension, type LivePlatform } from "./extension";
+import { errorText } from "./format";
 import { hiddenKeys } from "./hidden";
 import { postOrder, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type Story, type SuggestPage } from "./types";
 
@@ -44,13 +45,13 @@ function merge(query: string, page: SearchPage, own: readonly NewsItem[], sort: 
 }
 
 /** `fast`: answer within ~1.5s with what the quick platforms found (`partial`); ask again without it for the full page. */
-export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false, signal?: AbortSignal): Promise<SearchPage> {
-  const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
+export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false): Promise<SearchPage> {
+  const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) });
   if (isExtensionOnly(filter) && hasExtension()) {
     try {
       return await extensionSearch(filter, query, page, sort);
     } catch (err) {
-      const why = err instanceof Error ? err.message : String(err);
+      const why = errorText(err);
       console.warn(`[extension] ${filter} search failed: ${why}`);
       // a server set up with its own X or Instagram login can answer the first page
       if (page === 0 && (filter === "x" || filter === "instagram")) {
@@ -67,7 +68,7 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       return await extensionSearch("youtube", query, page, sort);
     } catch (err) {
       if (page > 0) throw err;
-      console.warn(`[extension] youtube search failed: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`[extension] youtube search failed: ${errorText(err)}`);
       return server();
     }
   }
@@ -84,7 +85,7 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   asked.forEach((platform, i) => {
     const result = own[i]!;
     if (result.status === "fulfilled") posts.set(platform, result.value.items);
-    else if (platform !== "youtube") errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
+    else if (platform !== "youtube") errors.push({ platform, error: errorText(result.reason) });
   });
   if (posts.get("youtube")?.length) {
     // the reader's own YouTube results replace the server's; without them the server's stay, with nothing to report

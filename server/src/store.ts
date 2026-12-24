@@ -1,6 +1,7 @@
 import { EventEmitter } from "node:events";
 
-import { byHeat, interleave, orderOf, keywords, roundsFor, shuffleByHeat, topByShuffledHeat } from "./feed.js";
+import { errorText } from "./errors.js";
+import { byHeat, escapeRegExp, interleave, orderOf, keywords, roundsFor, shuffleByHeat, topByShuffledHeat } from "./feed.js";
 import { engagement, itemId, rebase, scoreItems, type Baseline } from "./heat.js";
 import type { SourceDef } from "./sources/index.js";
 import { kindOf, type FeedPage, type Filter, type Kind, type NewsItem, Platform, RawItem, Sort, SourceStatus, Suggestion } from "./types.js";
@@ -56,6 +57,7 @@ export class NewsStore extends EventEmitter {
     private readonly now: () => number = Date.now,
   ) {
     super();
+    this.setMaxListeners(0); // one per open page and per waiting feed request: more than Node's 10 is no leak
     for (const p of this.platforms()) {
       this.status.set(p, { platform: p, count: 0, error: null, updatedAt: null, refreshing: false, exhausted: false });
     }
@@ -148,12 +150,12 @@ export class NewsStore extends EventEmitter {
   suggest(query: string, filter: Filter, limit = 8): Suggestion[] {
     const kws = [...new Set(keywords(query))];
     if (kws.length === 0) return [];
-    const patterns = kws.map((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`, "iu"));
+    const patterns = kws.map((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(k)}`, "iu"));
     const seen = new Set<string>();
     // whole words lead ("ado" before "Adobe"), then titles that begin with what was typed
     const tiers: Suggestion[][] = [[], [], [], []];
     const typed = query.trim().toLowerCase();
-    const whole = new RegExp(`(^|[^\\p{L}\\p{N}])${typed.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}($|[^\\p{L}\\p{N}])`, "u");
+    const whole = new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(typed)}($|[^\\p{L}\\p{N}])`, "u");
     for (const i of this.items(filter, undefined, "hot")) {
       if (tiers[0]!.length >= limit) break;
       const title = i.title.trim();
@@ -245,7 +247,7 @@ export class NewsStore extends EventEmitter {
   }
 
   private fail(platform: Platform, err: unknown): void {
-    const message = err instanceof Error ? err.message : String(err);
+    const message = errorText(err);
     console.error(`[${platform}] ${message}`);
     this.setStatus(platform, { error: message, refreshing: false });
   }

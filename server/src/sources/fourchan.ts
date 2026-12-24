@@ -3,6 +3,7 @@ import * as cheerio from "cheerio";
 import { clip, epochIso, stripHtml } from "../media.js";
 import type { Page, RawItem, Sort, Video } from "../types.js";
 import { dropOrder, filterByQuery, keywords } from "../feed.js";
+import { remember } from "../search-cache.js";
 import { fetchJson, fetchText } from "./http.js";
 import { QueryPager } from "./pager.js";
 import { limiter, spaced } from "./spaced.js";
@@ -168,9 +169,7 @@ function settledKeywords(key: string): string[] | undefined {
 }
 
 function rememberKeywords(key: string, kws: string[]): void {
-  keywordSets.delete(key);
-  keywordSets.set(key, { at: Date.now(), kws });
-  if (keywordSets.size > 500) keywordSets.delete(keywordSets.keys().next().value!);
+  remember(keywordSets, key, { at: Date.now(), kws }, 500);
 }
 
 interface FoolFuukaPost {
@@ -274,7 +273,7 @@ async function foolFuukaPage(
  * The simple search box only scans comments, exactly like FoolFuuka's text search, so subjects are asked
  * for separately.
  */
-export function parseWarosuSearch(html: string, board: string, host = WAROSU_HOST): RawItem[] {
+export function parseWarosuSearch(html: string, board: string): RawItem[] {
   const $ = cheerio.load(html);
   const items: RawItem[] = [];
   $("td.comment").each((_, cell) => {
@@ -294,7 +293,7 @@ export function parseWarosuSearch(html: string, board: string, host = WAROSU_HOS
     items.push({
       platform: "4chan",
       title,
-      url: `https://${host}/${board}/thread/${thread}${post !== thread ? `#p${post}` : ""}`,
+      url: `https://${WAROSU_HOST}/${board}/thread/${thread}${post !== thread ? `#p${post}` : ""}`,
       author: `/${board}/`,
       description: body && body !== title ? clip(body) : "",
       publishedAt: Number.isFinite(ms) && ms > 0 ? new Date(ms).toISOString() : null,

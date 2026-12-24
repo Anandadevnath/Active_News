@@ -146,7 +146,7 @@ export function dropOrder(kws: readonly string[]): string[] {
   return [...kws.filter((k) => !WEAK_WORDS.has(k)), ...kws.filter((k) => WEAK_WORDS.has(k))];
 }
 
-const escapeRegExp = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+export const escapeRegExp = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /** Latin accents off, so "pokemon" finds "Pokémon"; in other scripts the marks are part of the word. */
 export const foldAccents = (s: string) => (/[\u0080-\uffff]/.test(s) ? s.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC") : s);

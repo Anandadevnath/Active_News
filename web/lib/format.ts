@@ -21,8 +21,10 @@ export function timeAgo(iso: string | null, now: number | null): string | null {
   return days < 365 ? `${Math.floor(days / 30)}mo ago` : `${Math.floor(days / 365)}y ago`;
 }
 
+const COMPACT = new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }); // slow to build, and every card needs it
+
 export function compact(n: number): string {
-  return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
+  return COMPACT.format(n);
 }
 
 /** 11231 -> "3:07:11", 45 -> "0:45". */
@@ -39,3 +41,9 @@ export function safeUrl(url: string | null | undefined): string | undefined {
 export function isYoutubeId(id: string): boolean {
   return YOUTUBE_ID_RE.test(id);
 }
+
+/** A link's site without "www."; null without a link. */
+export const hostOf = (url: string | undefined): string | null => (url ? new URL(url).hostname.replace(/^www\./, "") : null);
+
+/** The text of anything thrown: not everything thrown is an Error. */
+export const errorText = (err: unknown): string => (err instanceof Error ? err.message : String(err));

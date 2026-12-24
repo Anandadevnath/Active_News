@@ -28,7 +28,6 @@ interface Repo {
   language?: string | null;
   stargazers_count: number;
   created_at?: string;
-  owner?: { avatar_url?: string };
 }
 const num = (s: string) => Number(s.replace(/[^\d]/g, "")) || undefined;
 

@@ -1,7 +1,9 @@
 import * as cheerio from "cheerio";
 
 import { filterByQuery } from "../feed.js";
+import { remember } from "../search-cache.js";
 import type { Page, RawItem, Sort } from "../types.js";
+import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchText } from "./http.js";
 import { INTERESTS, rotation, stepOf } from "./interests.js";
 import { readOutlets } from "./outlets.js";
@@ -52,21 +54,7 @@ export function parseNewsRss(xml: string): RawItem[] {
       const title = source && rawTitle.endsWith(` - ${source}`) ? rawTitle.slice(0, -(source.length + 3)) : rawTitle;
       const url = item.find("link").text().trim();
       if (!title || !url.startsWith("https://")) return [];
-      const date = Date.parse(item.find("pubDate").text());
-      return [
-        {
-          platform: "news" as const,
-          title,
-          url,
-          author: source,
-          description: "",
-          publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
-          discussionUrl: null,
-          video: null,
-          thumbnail: null,
-          metrics: {},
-        },
-      ];
+      return [rawItem("news", { title, url, author: source, publishedAt: isoOrNull(item.find("pubDate").text()) })];
     });
 }
 
@@ -91,8 +79,7 @@ async function getFeed(url: string): Promise<RawItem[]> {
   if (Date.now() < pausedUntil) throw new Error(RATE_LIMITED);
   try {
     const items = parseNewsRss(await queue(() => fetchText(url)));
-    cache.set(url, { at: Date.now(), items });
-    if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+    remember(cache, url, { at: Date.now(), items }, CACHE_MAX);
     return items;
   } catch (err) {
     if (err instanceof Error && err.message.startsWith("HTTP 429")) {

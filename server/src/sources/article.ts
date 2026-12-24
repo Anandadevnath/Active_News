@@ -1,6 +1,7 @@
 import * as cheerio from "cheerio";
 
 import { clip } from "../media.js";
+import { remember } from "../search-cache.js";
 import type { RawItem } from "../types.js";
 import { fetchPublicText } from "./http.js";
 import { limiter } from "./spaced.js";
@@ -57,8 +58,7 @@ function metaOf(url: string): Promise<Meta> {
   const meta = articleSlot(async () => headOf(await fetchPublicText(url, ARTICLE_TIMEOUT_MS, ARTICLE_MAX_BYTES)))
     .then((head) => ({ description: parseMetaDescription(head), thumbnail: parseMetaImage(head, url) }))
     .catch(() => ({ description: "", thumbnail: null })); // article sites fail often; the story still shows without them
-  metas.set(url, meta);
-  if (metas.size > META_MAX) metas.delete(metas.keys().next().value!);
+  remember(metas, url, meta, META_MAX);
   return meta;
 }
 

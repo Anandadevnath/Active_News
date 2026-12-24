@@ -4,7 +4,7 @@
 import { useRef, useState, type ImgHTMLAttributes, type MouseEvent, type PointerEvent } from "react";
 
 import { clock, isYoutubeId, safeUrl } from "@/lib/format";
-import type { NewsItem, Video } from "@/lib/types";
+import type { NewsItem } from "@/lib/types";
 
 import { LiveIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
@@ -12,7 +12,7 @@ import { FOCUS } from "./platformStyle";
 interface VideoPlayerProps {
   item: NewsItem;
   /** A click opens the story page, which plays the video, instead of playing it in the card. */
-  onOpen?: (e: MouseEvent) => void;
+  onOpen: (e: MouseEvent) => void;
 }
 
 export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10";
@@ -33,12 +33,6 @@ export function VideoBadge({ item }: { item: NewsItem }) {
   );
 }
 
-/** The click-to-load iframe for YouTube videos; null for kinds without an embed. */
-function embedSrc(video: Video): string | null {
-  if (video.kind === "youtube") return `https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1`;
-  return null;
-}
-
 const YOUTUBE_OVERLAY_MS = 4000; // how long the embed shows its own title and buttons after it starts
 const PREVIEW_DELAY_MS = 600; // a pointer passing over the grid should not start every video it crosses
 
@@ -57,7 +51,6 @@ export function Thumb({ src, onFail, ...props }: Omit<ImgHTMLAttributes<HTMLImag
 
 export function VideoPlayer({ item, onOpen }: VideoPlayerProps) {
   const { video, thumbnail, title } = item;
-  const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -97,74 +90,47 @@ export function VideoPlayer({ item, onOpen }: VideoPlayerProps) {
             el?.pause();
           });
         }}
-        onClick={(e) => onOpen?.(e)}
+        onClick={onOpen}
       >
         <video className="size-full object-contain" muted loop playsInline preload={poster ? "none" : "metadata"} poster={poster} src={src} />
       </button>
     );
   }
 
-  const src = embedSrc(video);
-  const playable = src !== null && isYoutubeId(video.id);
-  if (!playable || src === null) return null;
-
-  if (!open) {
-    return (
-      <button
-        type="button"
-        className={`${MEDIA} relative cursor-pointer ${FOCUS}`}
-        aria-label={label}
-        data-previewing={preview || undefined}
-        onPointerEnter={(e) => startPreview(e, () => setPreview(true))}
-        onPointerLeave={() =>
-          stopPreview(() => {
-            setPreview(false);
-            setSettled(false);
-          })
-        }
-        onClick={(e) => {
-          stopPreview(() => setPreview(false));
-          if (onOpen) onOpen(e);
-          else setOpen(true);
-        }}
-      >
-        {poster && <Thumb src={poster} loading="lazy" className="size-full object-cover" />}
-        <VideoBadge item={item} />
-        {/* muted, chrome-less preview like YouTube's home page; a click opens the real player with sound */}
-        {preview && (
-          <iframe
-            className={`pointer-events-none absolute inset-0 size-full transition-opacity duration-500 ${settled ? "opacity-100" : "opacity-0"}`}
-            onLoad={() => (timer.current = setTimeout(() => setSettled(true), YOUTUBE_OVERLAY_MS))} // cleared on leave like the start delay
-            src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&controls=0&playsinline=1&loop=1&playlist=${video.id}&rel=0&iv_load_policy=3&disablekb=1`}
-            title=""
-            tabIndex={-1}
-            aria-hidden="true"
-            allow="autoplay; encrypted-media"
-            referrerPolicy="strict-origin-when-cross-origin"
-          />
-        )}
-      </button>
-    );
-  }
-
+  if (!isYoutubeId(video.id)) return null;
   return (
-    <div className="relative">
-      <iframe
-        className={MEDIA}
-        src={src}
-        title={title}
-        allow="autoplay; encrypted-media; picture-in-picture"
-        referrerPolicy="strict-origin-when-cross-origin"
-        allowFullScreen
-      />
-      {/* overlays the player so opening a video never changes the story's height */}
-      <button
-        type="button"
-        className={`absolute top-2 right-2 rounded-lg border border-white/15 bg-black/60 px-2.5 py-1 text-xs font-medium text-white backdrop-blur-md hover:bg-black/80 ${FOCUS}`}
-        onClick={() => setOpen(false)}
-      >
-        Close video
-      </button>
-    </div>
+    <button
+      type="button"
+      className={`${MEDIA} relative cursor-pointer ${FOCUS}`}
+      aria-label={label}
+      data-previewing={preview || undefined}
+      onPointerEnter={(e) => startPreview(e, () => setPreview(true))}
+      onPointerLeave={() =>
+        stopPreview(() => {
+          setPreview(false);
+          setSettled(false);
+        })
+      }
+      onClick={(e) => {
+        stopPreview(() => setPreview(false));
+        onOpen(e);
+      }}
+    >
+      {poster && <Thumb src={poster} loading="lazy" className="size-full object-cover" />}
+      <VideoBadge item={item} />
+      {/* muted, chrome-less preview like YouTube's home page; a click opens the real player with sound */}
+      {preview && (
+        <iframe
+          className={`pointer-events-none absolute inset-0 size-full transition-opacity duration-500 ${settled ? "opacity-100" : "opacity-0"}`}
+          onLoad={() => (timer.current = setTimeout(() => setSettled(true), YOUTUBE_OVERLAY_MS))} // cleared on leave like the start delay
+          src={`https://www.youtube-nocookie.com/embed/${video.id}?autoplay=1&mute=1&controls=0&playsinline=1&loop=1&playlist=${video.id}&rel=0&iv_load_policy=3&disablekb=1`}
+          title=""
+          tabIndex={-1}
+          aria-hidden="true"
+          allow="autoplay; encrypted-media"
+          referrerPolicy="strict-origin-when-cross-origin"
+        />
+      )}
+    </button>
   );
 }

@@ -1,3 +1,5 @@
+import { filterByQuery } from "../feed.js";
+import { SearchCache, remember } from "../search-cache.js";
 import type { RawItem } from "../types.js";
 
 export interface CursorPage<C> {
@@ -36,6 +38,22 @@ export async function windowPage(cursor: WindowCursor | undefined, read: (days: 
   }
 }
 
+const LIST_TTL_MS = 5 * 60_000;
+
+/**
+ * Search for a platform that has none: reads every list it publishes and keeps the stories that match. One page. Each list
+ * is kept a few minutes and shared by all searches, or a custom feed of ten topics would download every list ten times.
+ */
+export function searchLists(urls: readonly string[], read: (url: string) => Promise<RawItem[]>): (query: string, page: number) => Promise<RawItem[]> {
+  const cache = new SearchCache<RawItem[]>({ ttlMs: LIST_TTL_MS, staleMs: LIST_TTL_MS, max: urls.length });
+  return async (query, page) => {
+    if (page > 0) return [];
+    const lists = await Promise.allSettled(urls.map((url) => cache.get(url, () => read(url))));
+    const all = lists.flatMap((l) => (l.status === "fulfilled" ? l.value : []));
+    return filterByQuery([...new Map(all.map((i) => [i.url, i])).values()], (i) => `${i.title} ${i.description}`, query);
+  };
+}
+
 const MAX_QUERIES = 100;
 const DEFAULT_TTL_MS = 10 * 60_000;
 
@@ -56,9 +74,7 @@ export class QueryPager<C> {
     const cached = this.entries.get(key);
     const fresh = cached && this.now() - cached.at < this.ttlMs ? cached : { at: this.now(), slots: [{ cursor: undefined }] as Slot<C>[] };
     const entry = { ...fresh, at: this.now() }; // sliding expiry: active scrolling keeps its position
-    this.entries.delete(key); // re-insert: most recently used last
-    this.entries.set(key, entry);
-    if (this.entries.size > MAX_QUERIES) this.entries.delete(this.entries.keys().next().value!);
+    remember(this.entries, key, entry, MAX_QUERIES);
 
     let items: RawItem[] = [];
     for (let n = Math.min(page, entry.slots.length - 1); n <= page; n += 1) {

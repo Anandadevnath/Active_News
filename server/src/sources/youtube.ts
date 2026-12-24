@@ -1,6 +1,7 @@
 import { Innertube, Log, type Types } from "youtubei.js";
 
 import { config } from "../config.js";
+import { errorText } from "../errors.js";
 import { clip, epochIso, videoFor, youtubeThumb } from "../media.js";
 import { SearchCache } from "../search-cache.js";
 import type { Page, RawItem, Sort } from "../types.js";
@@ -217,7 +218,7 @@ async function searchPage(query: string, filters: SearchFilters, cursor: YtSearc
 const YTDLP_FILTER: Record<"hot" | "any" | UploadDate, string> = { hot: "CAMSBAgCEAE%253D", any: "", today: "EgQIAhAB", week: "EgQIAxAB", month: "EgQIBBAB", year: "EgQIBRAB", all: "EgIQAQ%253D%253D" };
 
 /** YouTube's web API refused or failed: said in the log, since the slower fallback below hides it from the reader. */
-const noteFallback = (err: unknown) => console.error(`[youtube] web API failed, using yt-dlp: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
+const noteFallback = (err: unknown) => console.error(`[youtube] web API failed, using yt-dlp: ${errorText(err).slice(0, 200)}`);
 
 async function ytDlpSearch(query: string, page: number, filter: keyof typeof YTDLP_FILTER): Promise<RawItem[]> {
   const sp = YTDLP_FILTER[filter] ? `&sp=${YTDLP_FILTER[filter]}` : "";

@@ -2,9 +2,10 @@ import * as cheerio from "cheerio";
 import type { Cheerio, CheerioAPI } from "cheerio";
 import type { Element } from "domhandler"; // cheerio's own node types
 
-import { clip } from "../media.js";
+import { IMAGE_EXT, clip } from "../media.js";
 import type { Platform, RawItem } from "../types.js";
 import { withArticleMeta } from "./article.js";
+import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchText } from "./http.js";
 
 /**
@@ -16,7 +17,6 @@ const FEED_TIMEOUT_MS = 10_000;
 const PER_FEED = 20; // newest stories per outlet, so one big feed cannot fill the page
 const FEED_MAX_BYTES = 5 * 1024 * 1024; // a cut-off feed still parses up to where it stops
 const PREVIEW_MS = 5_000; // how long the page waits for its articles' pictures
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
 const TEXT_SELECTORS = ["description", "summary", "content\\:encoded", "content"];
 const HTML_SELECTORS = ["content\\:encoded", "content", "description", "summary"];
 const DATE_SELECTORS = ["pubDate", "published", "updated", "dc\\:date"];
@@ -24,7 +24,7 @@ const DATE_SELECTORS = ["pubDate", "published", "updated", "dc\\:date"];
 function httpsUrl(raw: string | undefined, base?: string): string | null {
   if (!raw?.trim()) return null; // new URL("", base) would be the base itself
   try {
-    const url = new URL((raw ?? "").trim(), base);
+    const url = new URL(raw.trim(), base);
     return url.protocol === "https:" ? url.href : null;
   } catch {
     return null;
@@ -71,20 +71,15 @@ export function parseOutletFeed(xml: string, platform: Platform = "news", limit 
       const title = clip(item.children("title").first().text(), 300);
       const url = linkOf($, item);
       if (!title || !url) return [];
-      const date = Date.parse(firstText(item, DATE_SELECTORS));
       return [
-        {
-          platform,
+        rawItem(platform, {
           title,
           url,
           author: new URL(url).hostname.replace(/^www\./, ""),
           description: clip(cheerio.load(firstText(item, TEXT_SELECTORS)).text()),
-          publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
-          discussionUrl: null,
-          video: null,
+          publishedAt: isoOrNull(firstText(item, DATE_SELECTORS)),
           thumbnail: imageOf($, item, url),
-          metrics: {},
-        },
+        }),
       ];
     });
 }

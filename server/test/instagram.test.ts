@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 // parsers only: they take the private API's JSON, so no network is touched
-const { parseIgFeed, parseIgMedia } = await import("../src/sources/instagram.js");
+const { parseIgFeed, parseIgMedia } = await import("../src/sources/instagram-parse.js");
 
 const image = (url: string, w = 640, h = 640) => ({ candidates: [{ url, width: w, height: h }] });
 

@@ -4,7 +4,7 @@ import express, { type Express, type Request, type RequestHandler } from "expres
 import type { Searcher } from "./search.js";
 import { loadStory } from "./story.js";
 import type { NewsStore } from "./store.js";
-import { KINDS, PLATFORMS, SORTS, type Filter, type Kind, type NewsItem, type Platform, type Sort, type SourceStatus } from "./types.js";
+import { KINDS, PLATFORMS, SORTS, type Filter, type Kind, type NewsItem, type Platform, type Sort } from "./types.js";
 
 const HEARTBEAT_MS = 25_000;
 const MAX_OFFSET = 1_000_000;
@@ -189,7 +189,7 @@ export function createApp(store: NewsStore, searcher: Searcher, webOrigin: strin
     const send = (event: string, data: unknown) => res.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
     send("status", { sources: store.statuses() });
 
-    const onStatus = (_s: SourceStatus) => send("status", { sources: store.statuses() });
+    const onStatus = () => send("status", { sources: store.statuses() });
     const onNew = (payload: { platform: Platform; added: number }) => send("new", payload);
     const heartbeat = setInterval(() => res.write(": ping\n\n"), HEARTBEAT_MS);
     store.on("status", onStatus);

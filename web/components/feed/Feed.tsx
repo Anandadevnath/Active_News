@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { LIVE, readingOwnYoutube, useHasExtension, useSessions, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
@@ -14,12 +14,13 @@ import { ExtensionGate } from "@/components/layout/ExtensionGate";
 import { SearchBox } from "@/components/layout/SearchBox";
 import { FeedList } from "./FeedList";
 import { FilterBar } from "@/components/filters/FilterBar";
-import { ArrowUpIcon, LogoMark, MenuIcon } from "@/components/icons";
+import { ArrowUpIcon, MenuIcon } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
 import { SettingsMenu } from "@/components/layout/SettingsMenu";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { StoryView } from "@/components/story/StoryView";
 import { TopicsDialog } from "@/components/filters/TopicsDialog";
+import { Wordmark } from "@/components/Wordmark";
 
 const WIDE_GUIDE = "(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
 
@@ -37,15 +38,6 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
   live: "Live",
   reconnecting: "Reconnecting",
 };
-
-function Wordmark({ onClick }: { onClick: () => void }) {
-  return (
-    <button type="button" onClick={onClick} aria-label="Active News home" className={`flex items-center gap-2 rounded-md px-1 py-1 ${FOCUS}`}>
-      <LogoMark className="size-7" />
-      <span className="hidden font-serif text-xl font-bold tracking-tight text-white sm:inline">Active News</span>
-    </button>
-  );
-}
 
 const FEED_HEADING: Record<Sort, string> = { hot: "Being discussed", latest: "Newest first", rising: "Rising now", top: "Top today", discussed: "Most discussed" };
 const SEARCH_HEADING: Record<Sort, string> = { hot: "Results", latest: "Newest results", rising: "Rising results", top: "Top results", discussed: "Most discussed results" };
@@ -69,8 +61,9 @@ export function Feed() {
   const searchBox = useRef<HTMLInputElement>(null);
   const now = useNow();
 
-  // restore the saved custom feed once, after mount (localStorage is not there during server render)
-  useEffect(() => {
+  // restore the saved custom feed once, after mount (localStorage is not there during server render); a layout effect,
+  // so the list never starts on the normal feed first
+  useLayoutEffect(() => {
     const shared = new URLSearchParams(location.search).get("q")?.trim().slice(0, 120); // a shared search link beats the saved custom feed
     if (shared) {
       /* eslint-disable react-hooks/set-state-in-effect -- the address bar only exists after mount */
@@ -305,7 +298,6 @@ export function Feed() {
             topics={customTopics}
             heading={heading}
             includeSeen={includeSeen}
-            now={now}
             onShowSeen={showSeen}
           />
         </main>

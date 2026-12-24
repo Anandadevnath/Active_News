@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { interleave, seededRandom, shuffleByHeat } from "../src/feed.js";
 import { engagement, rebase, scoreItems } from "../src/heat.js";
-import { clip, findNumber, findVideoFile, stripHtml, videoFor, youtubeId } from "../src/media.js";
+import { clip, isVideoFile, stripHtml, videoFor, youtubeId } from "../src/media.js";
 import type { RawItem } from "../src/types.js";
 
 describe("media helpers", () => {
@@ -26,16 +26,8 @@ describe("media helpers", () => {
     expect(stripHtml("Big <b>news</b> &amp; more&#039;s<br>x")).toBe("Big  news  & more's x");
   });
 
-  it("finds only https video files", () => {
-    expect(findVideoFile({ a: [{ b: "https://v.redd.it/x/DASH_720.mp4?source=fallback" }] })).toBe(
-      "https://v.redd.it/x/DASH_720.mp4?source=fallback",
-    );
-    expect(findVideoFile({ a: "http://x/a.mp4", b: "https://x/a.png" })).toBeNull();
-  });
-
-  it("finds numbers by key at any depth", () => {
-    expect(findNumber({ legacy: { favorite_count: 7 } }, ["favorite_count"])).toBe(7);
-    expect(findNumber({ likes: "7" }, ["likes"])).toBeUndefined();
+  it("takes only https video files", () => {
+    expect(["https://v.redd.it/x/DASH_720.mp4?source=fallback", "http://x/a.mp4", "https://x/a.png"].map(isVideoFile)).toEqual([true, false, false]);
   });
 
   it("prefers youtube embed over file video", () => {

@@ -1,5 +1,5 @@
 import { filterByQuery, searchText } from "../feed.js";
-import { clip, headline, videoFor, withoutLinks, youtubeThumb } from "../media.js";
+import { clip, headline, https, videoFor, withoutLinks, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, topicAt } from "./interests.js";
@@ -42,7 +42,6 @@ interface BskyEmbed {
   record?: { labels?: Label[]; record?: { labels?: Label[] } }; // the quoted post (nested once more with media)
 }
 
-const https = (url: string | undefined) => (url?.startsWith("https://") ? url : null);
 
 /** Adult content (on the post, its author or a quoted post), or an author who asked not to be shown without a login. */
 function isHidden(p: BskyPost): boolean {

@@ -11,7 +11,8 @@ const { fetchGitHub, searchGitHub } = await import("../src/sources/github.js");
 const { searchYouTube } = await import("../src/sources/youtube.js");
 const { searchBluesky } = await import("../src/sources/bluesky.js");
 const { searchLemmy } = await import("../src/sources/lemmy.js");
-const { searchSubstack } = await import("../src/sources/feeds.js");
+const { searchProductHunt, searchSubstack } = await import("../src/sources/feeds.js");
+const { searchTrends } = await import("../src/sources/trends.js");
 const { Searcher } = await import("../src/search.js");
 const { NewsStore } = await import("../src/store.js");
 
@@ -49,6 +50,36 @@ describe("Hacker News feed", () => {
     await fetchHackerNews(null);
     expect((await fetchHackerNews(null)).items[0]!.thumbnail).toBe("https://example.com/p.jpg");
     expect(fetchPublicText).toHaveBeenCalledTimes(1);
+  });
+
+  it("reads the id lists once for the pages a reader scrolls through", async () => {
+    const ids = Array.from({ length: 90 }, (_, i) => 1000 + i);
+    fetchJson.mockImplementation(async (url: string) => (url.includes("/item/") ? { id: Number(/(\d+)\.json/.exec(url)![1]), type: "story", title: "T", by: "u", time: 1 } : ids));
+    const second = await fetchHackerNews("30");
+    const third = await fetchHackerNews(second.next);
+    expect([second, third].map((p) => p.items[0]!.url)).toEqual(["https://news.ycombinator.com/item?id=1030", "https://news.ycombinator.com/item?id=1060"]);
+    expect(fetchJson.mock.calls.filter(([url]) => !(url as string).includes("/item/"))).toHaveLength(6);
+  });
+});
+
+describe("Google Trends and Product Hunt, which have no search", () => {
+  it.each([
+    ["Google Trends", searchTrends, 20, "geo=GB"],
+    ["Product Hunt", searchProductHunt, 21, "category=games"],
+  ] as const)("%s: searches close together share one download of each list, but one that failed is asked again", async (_name, search, lists, failing) => {
+    let down = true;
+    fetchText.mockImplementation(async (url: string) => {
+      if (url.endsWith(failing) && down) throw new Error("HTTP 503");
+      const title = url.endsWith(failing) ? "Late storm" : "Early storm";
+      const link = `https://example.com/${encodeURIComponent(title)}`; // Trends links a story to the first article behind it
+      return `<rss><channel><item><title>${title}</title><link>${link}</link><ht:news_item><ht:news_item_title>${title}</ht:news_item_title><ht:news_item_url>${link}</ht:news_item_url></ht:news_item></item></channel></rss>`;
+    });
+    expect((await Promise.all([search("storm", 0), search("early", 0), search("sunshine", 0)])).map((found) => found.map((i) => i.title))).toEqual([["Early storm"], ["Early storm"], []]);
+    expect(fetchText).toHaveBeenCalledTimes(lists);
+    down = false;
+    expect((await search("storm", 0)).map((i) => i.title).sort()).toEqual(["Early storm", "Late storm"]);
+    expect(fetchText).toHaveBeenCalledTimes(lists + 1);
+    expect(await search("storm", 1)).toEqual([]); // one page
   });
 });
 

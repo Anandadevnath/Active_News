@@ -5,11 +5,9 @@ import { QueryPager } from "./pager.js";
 import { spaced } from "./spaced.js";
 import { hasMonid, monidHasRoom, monidInstagramReels } from "./monid.js";
 import { filterByQuery } from "../feed.js";
+import { remember } from "../search-cache.js";
 import { topicAt } from "./interests.js";
 import { parseIgFeed, type IgFeedPage } from "./instagram-parse.js";
-
-export { parseIgFeed };
-export { parseIgMedia } from "./instagram-parse.js";
 
 /**
  * Instagram, through the private web API a logged-in browser uses and nothing anonymous offers: every route below
@@ -265,14 +263,14 @@ async function profilePage(username: string, after: string | null): Promise<{ it
   return parseIgFeed(data);
 }
 
-/**
- * One page of an account's posts: through monid when it is set up, so the Instagram account is not used (and
- * not locked) for reading; otherwise through the account.
- */
 type AccountPage = { items: RawItem[]; next: string | null };
 const firstPages = new Map<string, { at: number; page: AccountPage }>();
 const cookieReads: number[] = [];
 
+/**
+ * One page of an account's posts: through monid when it is set up, so the Instagram account is not used (and
+ * not locked) for reading; otherwise through the account.
+ */
 async function accountPage(username: string, after: string | null, use: "feed" | "search"): Promise<AccountPage> {
   const now = Date.now();
   const hit = after ? undefined : firstPages.get(username);
@@ -284,9 +282,7 @@ async function accountPage(username: string, after: string | null, use: "feed" |
     return readAccount(username, after, use, Date.now());
   });
   if (!after) {
-    firstPages.delete(username);
-    firstPages.set(username, { at: now, page });
-    if (firstPages.size > 300) firstPages.delete(firstPages.keys().next().value!);
+    remember(firstPages, username, { at: now, page }, 300);
   }
   return page;
 }
@@ -346,7 +342,7 @@ async function topicAccount(step: number): Promise<string> {
 }
 
 interface IgTopSearch {
-  list?: { user?: { username?: string; is_verified?: boolean }; hashtag?: { name?: string } }[];
+  list?: { user?: { username?: string; is_verified?: boolean } }[];
   message?: string;
   status?: string;
 }
@@ -442,9 +438,7 @@ async function searchUsers(query: string): Promise<string[]> {
   const hit = searchUsersCache.get(key);
   if (hit && Date.now() - hit.at < TOPSEARCH_TTL_MS) return hit.users;
   const users = await guardedTopsearch(query);
-  searchUsersCache.delete(key);
-  searchUsersCache.set(key, { at: Date.now(), users });
-  if (searchUsersCache.size > 200) searchUsersCache.delete(searchUsersCache.keys().next().value!);
+  remember(searchUsersCache, key, { at: Date.now(), users }, 200);
   return users;
 }
 
@@ -454,8 +448,7 @@ function pagerFor(username: string): QueryPager<string> {
   let pager = userPagers.get(username);
   if (!pager) {
     pager = new QueryPager<string>();
-    userPagers.set(username, pager);
-    if (userPagers.size > 200) userPagers.delete(userPagers.keys().next().value!);
+    remember(userPagers, username, pager, 200);
   }
   return pager;
 }

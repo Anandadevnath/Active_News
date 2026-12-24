@@ -4,7 +4,7 @@ import { Geist, Newsreader } from "next/font/google";
 import "./globals.css";
 
 const sans = Geist({ variable: "--font-geist", subsets: ["latin"] });
-const serif = Newsreader({ variable: "--font-newsreader", subsets: ["latin"], style: ["normal", "italic"] });
+const serif = Newsreader({ variable: "--font-newsreader", subsets: ["latin"] });
 
 export const metadata: Metadata = {
   title: "Active News",

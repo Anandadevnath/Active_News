@@ -1,6 +1,8 @@
 import * as cheerio from "cheerio";
 
+import { errorText } from "./errors.js";
 import { decodeEntities, epochIso, youtubeId } from "./media.js";
+import { remember } from "./search-cache.js";
 import { chanGet } from "./sources/fourchan.js";
 import { fetchJson, fetchPublicText } from "./sources/http.js";
 import { innertube } from "./sources/youtube.js";
@@ -256,14 +258,11 @@ export function loadStory(item: NewsItem, now = Date.now()): Promise<Story> {
   const hit = cache.get(item.id);
   if (hit && now - hit.at < CACHE_TTL_MS) return hit.story;
   const story = buildStory(item);
-  cache.delete(item.id);
-  cache.set(item.id, { at: now, story });
-  if (cache.size > CACHE_MAX) cache.delete(cache.keys().next().value!);
+  remember(cache, item.id, { at: now, story }, CACHE_MAX);
   story.catch(() => cache.delete(item.id));
   return story;
 }
 
-const message = (err: unknown) => (err instanceof Error ? err.message : String(err));
 
 async function buildStory(item: NewsItem): Promise<Story> {
   const discuss = DISCUSSIONS[item.platform];
@@ -277,7 +276,7 @@ async function buildStory(item: NewsItem): Promise<Story> {
     comments: capComments(found?.comments ?? []),
     commentsError:
       discussion.status === "rejected"
-        ? `Could not load the discussion: ${message(discussion.reason)}`
+        ? `Could not load the discussion: ${errorText(discussion.reason)}`
         : elsewhere
           ? `Replies on ${elsewhere} need a signed-in account, so they open there.`
           : null,

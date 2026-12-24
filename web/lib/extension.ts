@@ -2,13 +2,15 @@
 
 import { useSyncExternalStore } from "react";
 
+import { errorText } from "./format";
 import { safeguardOn } from "./safeguard";
+import { noSubscribe } from "./subscribe";
 import { postOrder, rescored, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type SourceStatus } from "./types";
 
 // The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook, Quora and Reddit with the reader's own
 // logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube feed, in place of the server's.
 export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit" | "youtube";
-export const EXTENSION_ONLY: readonly LivePlatform[] = ["x", "instagram", "facebook", "quora", "reddit"];
+const EXTENSION_ONLY: readonly LivePlatform[] = ["x", "instagram", "facebook", "quora", "reddit"];
 export const LIVE: readonly LivePlatform[] = [...EXTENSION_ONLY, "youtube"];
 /** Whether only the extension reads this platform, with the reader's own login. */
 export const isExtensionOnly = (filter: Filter): filter is LivePlatform => (EXTENSION_ONLY as readonly Filter[]).includes(filter);
@@ -39,7 +41,6 @@ export function hasExtension(): boolean {
   return typeof document !== "undefined" && document.documentElement.dataset.activeNewsExtension === "1";
 }
 
-const noSubscribe = () => () => {};
 /** Whether the extension is installed; false while rendering on the server, so the first render matches it. */
 export function useHasExtension(): boolean {
   return useSyncExternalStore(noSubscribe, hasExtension, () => false);
@@ -106,8 +107,6 @@ function isItemOf(platform: LivePlatform, i: unknown): i is NewsItem {
   return item?.platform === platform && typeof item.id === "string" && typeof item.title === "string" && typeof item.url === "string";
 }
 
-const messageOf = (err: unknown) => (err instanceof Error ? err.message : String(err));
-
 // ---- the reader's logins, as the extension sees them
 
 export interface Session {
@@ -149,7 +148,7 @@ async function checkSessions(returned = false): Promise<void> {
     }
     next = { notice: null, sessions, changes };
   } catch (err) {
-    next = { ...status, notice: messageOf(err) };
+    next = { ...status, notice: errorText(err) };
   }
   if (JSON.stringify(next) === JSON.stringify(status)) return;
   status = next;
@@ -268,7 +267,7 @@ function load(pool: Pool): Promise<void> {
     })
     .catch((err: unknown) => {
       pool.done = true; // no waiting on every page: the server's posts (or an error to retry) from here on
-      pool.error = messageOf(err);
+      pool.error = errorText(err);
       pool.errorAt = Date.now();
       console.warn(`[extension] live ${pool.platform} feed failed: ${pool.error}`);
     })

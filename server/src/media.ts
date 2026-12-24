@@ -1,6 +1,6 @@
 import type { Video } from "./types.js";
 
-export const DESCRIPTION_MAX = 280;
+const DESCRIPTION_MAX = 280;
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
 const YOUTUBE_HOSTS = new Set(["youtube.com", "www.youtube.com", "m.youtube.com", "youtu.be", "www.youtu.be"]);
 const VIDEO_FILE_RE = /^https:\/\/[^\s"']+\.(mp4|webm)(\?[^\s"']*)?$/i;
@@ -50,34 +50,15 @@ export function youtubeId(url: string | null | undefined): string | null {
   return candidate && YOUTUBE_ID_RE.test(candidate) ? candidate : null;
 }
 
+/** A link to a picture file. */
+export const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
+
 export function isVideoFile(url: unknown): url is string {
   return typeof url === "string" && VIDEO_FILE_RE.test(url);
 }
 
-/** Depth-first search of a JSON blob for the first https mp4/webm URL. */
-export function findVideoFile(raw: unknown): string | null {
-  if (isVideoFile(raw)) return raw;
-  if (raw && typeof raw === "object") {
-    for (const child of Object.values(raw)) {
-      const found = findVideoFile(child);
-      if (found) return found;
-    }
-  }
-  return null;
-}
-
-/** Find the first numeric value under any of the given keys, anywhere in a JSON blob. */
-export function findNumber(raw: unknown, keys: readonly string[]): number | undefined {
-  if (!raw || typeof raw !== "object") return undefined;
-  for (const [key, value] of Object.entries(raw)) {
-    if (keys.includes(key) && typeof value === "number") return value;
-  }
-  for (const value of Object.values(raw)) {
-    const found = findNumber(value, keys);
-    if (found !== undefined) return found;
-  }
-  return undefined;
-}
+/** The link when it is https, else null: the page shows and opens nothing else. */
+export const https = (url: string | null | undefined): string | null => (url?.startsWith("https://") ? url : null);
 
 export function videoFor(url: string, fileUrl?: string | null): Video | null {
   const youtube = youtubeId(url);

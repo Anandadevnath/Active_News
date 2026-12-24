@@ -1,6 +1,7 @@
 import { dropOrder, filterByQuery, keywords } from "../feed.js";
-import { clip, headline, stripHtml, videoFor, withoutLinks, youtubeThumb } from "../media.js";
-import type { Page, RawItem, Sort } from "../types.js";
+import { clip, headline, https, stripHtml, videoFor, withoutLinks, youtubeThumb } from "../media.js";
+import type { Page, RawItem } from "../types.js";
+import { isoOrNull } from "./feedItem.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, stepOf } from "./interests.js";
 import { QueryPager, type CursorPage } from "./pager.js";
@@ -44,7 +45,6 @@ interface MastoStatus {
   tags?: { name: string }[];
 }
 
-const https = (url: string | null | undefined) => (url?.startsWith("https://") ? url : null);
 const isAdult = (s: MastoStatus) => (s.tags ?? []).some((t) => ADULT_TAGS.has(t.name.toLowerCase()));
 
 export function parseMastoStatus(status: MastoStatus): RawItem | null {
@@ -59,16 +59,15 @@ export function parseMastoStatus(status: MastoStatus): RawItem | null {
   const title = headline(words) || clip(s.card?.title, 140);
   if (!title || !postUrl) return null;
   const media = s.media_attachments[0];
-  const clip_ = media && (media.type === "video" || media.type === "gifv") ? https(media.url) : null;
-  const video = (link ? videoFor(link) : null) ?? (clip_ ? videoFor(clip_, clip_) : null);
-  const date = Date.parse(s.created_at);
+  const file = media && (media.type === "video" || media.type === "gifv") ? https(media.url) : null;
+  const video = (link ? videoFor(link) : null) ?? (file ? videoFor(file, file) : null);
   return {
     platform: "mastodon",
     title,
     url: link ?? postUrl,
     author: s.account.display_name || s.account.acct,
     description: link ? clip(s.card?.title) : title !== clip(words) ? clip(words) : "", // a long post: the rest of its text
-    publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
+    publishedAt: isoOrNull(s.created_at),
     discussionUrl: postUrl,
     video,
     thumbnail: youtubeThumb(video) ?? https(media?.preview_url) ?? https(s.card?.image),
@@ -145,7 +144,7 @@ const TITLE_MAX_WORDS = 3;
 const ownTag = (query: string) => tagSlug(query.trim().split(/\s+/).length <= TITLE_MAX_WORDS ? query : keywords(query).join(""));
 
 /** Hashtag timelines are newest first only, so hot and latest read the same pages. */
-export async function searchMastodon(query: string, page: number, _sort: Sort = "hot"): Promise<RawItem[]> {
+export async function searchMastodon(query: string, page: number): Promise<RawItem[]> {
   if (page >= SEARCH_PAGES) return [];
   const items = await searchPager.page(query, page, (maxId) => tagPage(keywords(query), maxId, ownTag(query)));
   const worded = new Set(filterByQuery(items, (i) => `${i.title} ${i.description}`, query));

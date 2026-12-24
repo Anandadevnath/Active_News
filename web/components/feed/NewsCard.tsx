@@ -3,19 +3,19 @@
 /* eslint-disable @next/next/no-img-element -- pictures come from many external hosts */
 import { memo, useState } from "react";
 
-import { compact, safeUrl, timeAgo } from "@/lib/format";
+import { compact, hostOf, safeUrl } from "@/lib/format";
 import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
+import { useAge } from "@/lib/useNow";
 
 import { CardMenu } from "./CardMenu";
 import { ExternalIcon, TrendingIcon, VerifiedIcon } from "@/components/icons";
 import { ACCENT } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
-import { MEDIA, Thumb, VideoPlayer } from "@/components/VideoPlayer";
+import { MEDIA, Thumb, VideoBadge, VideoPlayer } from "@/components/VideoPlayer";
 
 interface NewsCardProps {
   item: NewsItem;
-  now: number | null;
   ownTab: boolean;
   /** Called with the card element, e.g. to track which stories were on screen. */
   cardRef?: (el: HTMLElement | null) => void | (() => void);
@@ -35,12 +35,6 @@ export function metricsText(item: NewsItem): string {
     .join(" · ");
 }
 
-/** Where a story links: the publisher for Google News (its links all go through news.google.com), else the link's host. */
-export function hostOf(item: NewsItem, href: string | undefined): string | null {
-  if (item.platform === "news" && item.author) return item.author;
-  return href ? new URL(href).hostname.replace(/^www\./, "") : null;
-}
-
 /** The author's picture, else the platform's logo, white on a black disc. */
 export function PlatformAvatar({ item, className }: { item: NewsItem; className: string }) {
   const [failed, setFailed] = useState(false);
@@ -50,6 +44,24 @@ export function PlatformAvatar({ item, className }: { item: NewsItem; className:
     <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-black text-white ring-1 ring-white/20 ${className}`}>
       <PlatformLogo platform={item.platform} className="size-[55%]" />
     </span>
+  );
+}
+
+/** The picture of a small story card; without one, or when it does not load, the platform's logo on its colour. */
+export function StoryPicture({ item, className, logo }: { item: NewsItem; className: string; logo: string }) {
+  const [failed, setFailed] = useState(false);
+  const picture = failed ? undefined : safeUrl(item.thumbnail);
+  return (
+    <>
+      {picture ? (
+        <img src={picture} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={className} />
+      ) : (
+        <span className={`grid size-full place-items-center ${ACCENT[item.platform].tint}`}>
+          <PlatformAvatar item={item} className={logo} />
+        </span>
+      )}
+      <VideoBadge item={item} />
+    </>
   );
 }
 
@@ -68,14 +80,14 @@ export function AuthorName({ name, verified }: { name: string; verified?: boolea
   );
 }
 
-function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
+function NewsCardImpl({ item, ownTab, cardRef }: NewsCardProps) {
   const href = safeUrl(item.url);
-  const age = timeAgo(item.publishedAt, now);
+  const age = useAge(item.publishedAt);
   const [imageFailed, setImageFailed] = useState(false); // hotlink-protected images: fall back to the text view
   const thumb = imageFailed ? undefined : safeUrl(item.thumbnail);
   const comments = item.platform === "news" ? 0 : (item.metrics.comments ?? 0); // news sites have no comments
   const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } }).split(" · ")[0]; // views, else points: one line
-  const host = hostOf(item, href);
+  const host = (item.platform === "news" && item.author) || hostOf(href); // the publisher for Google News: its links all go through news.google.com
   const by = item.author || (item.platform === "youtube" ? null : host || PLATFORM_LABEL[item.platform]); // "youtube.com" is no channel
   const story = storyHref(item);
 

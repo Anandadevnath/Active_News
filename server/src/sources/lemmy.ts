@@ -1,6 +1,7 @@
 import { filterByQuery, searchText } from "../feed.js";
-import { clip, isVideoFile, videoFor, youtubeThumb } from "../media.js";
+import { IMAGE_EXT, clip, https, isVideoFile, videoFor, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
+import { isoOrNull } from "./feedItem.js";
 import { fetchJson } from "./http.js";
 import { stepOf } from "./interests.js";
 
@@ -11,7 +12,6 @@ import { stepOf } from "./interests.js";
 const BASE = "https://lemmy.world/api/v3";
 const SITE = "https://lemmy.world";
 const LIMIT = 50;
-const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
 const MAX_PAGE = 100; // lemmy.world answers 400 past page 100
 const SEARCH_SORT: Partial<Record<Sort, string>> = { latest: "New", top: "TopDay", discussed: "MostComments" }; // Lemmy's own orders; else best of all time
 const SEARCH_BUDGET = 9; // lemmy.world allows ~100 searches per 600 s per IP, and the app prefetches
@@ -41,7 +41,6 @@ interface LemmyPostView {
   counts: { score: number; comments: number };
 }
 
-const https = (url: string | null | undefined) => (url?.startsWith("https://") ? url : null);
 
 export function parseLemmyPost(v: LemmyPostView): RawItem | null {
   if (v.post.nsfw || v.community.nsfw) return null;
@@ -52,14 +51,13 @@ export function parseLemmyPost(v: LemmyPostView): RawItem | null {
   const image = link && ((v.post.url_content_type ?? "").startsWith("image/") || IMAGE_EXT.test(link)) ? link : null;
   const file = https(v.post.embed_video_url) ?? (link && isVideoFile(link) ? link : null);
   const video = link ? videoFor(link, file) : null;
-  const date = Date.parse(v.post.published);
   return {
     platform: "lemmy",
     title,
     url: link && !image ? link : postUrl, // a picture post opens its discussion
     author: `c/${v.community.name}`,
     description: clip(v.post.body) || clip(v.post.embed_description),
-    publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
+    publishedAt: isoOrNull(v.post.published),
     discussionUrl: postUrl,
     video,
     thumbnail: youtubeThumb(video) ?? image ?? https(v.post.thumbnail_url),

@@ -1,5 +1,7 @@
 import { useSyncExternalStore } from "react";
 
+import { subscribeToSaved } from "./subscribe";
+
 // Sources and authors the reader hid, kept in this browser: "platform" hides a source, "platform/author" one author.
 const STORAGE_KEY = "active-news:hidden";
 const CHANGED = "active-news:hidden-changed";
@@ -45,11 +47,7 @@ export function isShown(item: { platform: string; author: string }, keys: readon
   return (item.platform === tab || !keys.includes(item.platform)) && !keys.includes(authorKey(item));
 }
 
-function subscribe(onChange: () => void): () => void {
-  window.addEventListener(CHANGED, onChange);
-  window.addEventListener("storage", onChange); // hidden in another tab
-  return () => (window.removeEventListener(CHANGED, onChange), window.removeEventListener("storage", onChange));
-}
+const subscribe = subscribeToSaved(CHANGED);
 
 export function useHidden(): readonly string[] {
   return useSyncExternalStore(subscribe, hiddenKeys, () => NONE);

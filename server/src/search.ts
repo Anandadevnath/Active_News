@@ -1,7 +1,8 @@
 import { byHeat, dedupe, filterByQuery, hasTyped, isAuthor, keywords, namedMatch, orderOf, relevance } from "./feed.js";
 import { scoreItems } from "./heat.js";
+import { errorText } from "./errors.js";
 import { LatestMerge, type StreamKey, type StreamRead } from "./latest.js";
-import { SearchCache } from "./search-cache.js";
+import { SearchCache, remember } from "./search-cache.js";
 import { urgently } from "./sources/spaced.js";
 import type { SourceDef } from "./sources/index.js";
 import type { NewsStore } from "./store.js";
@@ -52,6 +53,8 @@ export class Searcher {
   private cache = new Map<string, { at: number; run: PageRun }>();
   private latestRuns = new Map<string, { created: number; at: number; merge: LatestMerge }>();
   private platformCaches = new Map<Platform, SearchCache<RawItem[]>>();
+  // each query's matches, for all its pages; keyed by the list searched: a rescore makes a new list, so no match outlives its story
+  private matched = new WeakMap<readonly NewsItem[], Map<string, readonly NewsItem[]>>();
 
   constructor(
     private readonly store: NewsStore,
@@ -64,7 +67,15 @@ export class Searcher {
   }
 
   private poolMatches(query: string, filter: Filter, sort: Sort): readonly NewsItem[] {
-    return filterByQuery(this.store.items(filter, undefined, sort), (i) => `${i.title} ${i.description} ${i.author}`, query);
+    const items = this.store.items(filter, undefined, sort);
+    let byQuery = this.matched.get(items);
+    if (!byQuery) this.matched.set(items, (byQuery = new Map()));
+    let found = byQuery.get(query);
+    if (!found) {
+      found = filterByQuery(items, (i) => `${i.title} ${i.description} ${i.author}`, query);
+      remember(byQuery, query, found, CACHE_MAX);
+    }
+    return found;
   }
 
   /** One platform's answer in one order. */
@@ -104,7 +115,7 @@ export class Searcher {
     return {
       platform,
       items: scoreItems(reads.flatMap((r) => (r.status === "fulfilled" ? r.value : [])), new Map(), this.now()),
-      error: !failed ? null : failed.reason instanceof Error ? failed.reason.message : String(failed.reason),
+      error: failed ? errorText(failed.reason) : null,
     };
   }
 
@@ -182,10 +193,9 @@ export class Searcher {
       full,
       preview: () => ({ ...build(), hasMore: true, partial: true, pending: platforms.filter((p) => !arrived.some((r) => r.platform === p)) }),
     };
-    this.cache.set(key, { at: this.now(), run });
+    remember(this.cache, key, { at: this.now(), run }, CACHE_MAX);
     // a page with a failed platform is not kept: the next reader asks that platform again
     void full.then((result) => result.errors.length > 0 && this.cache.get(key)?.run === run && this.cache.delete(key), () => this.cache.delete(key));
-    if (this.cache.size > CACHE_MAX) this.cache.delete(this.cache.keys().next().value!);
     return run;
   }
 
@@ -204,9 +214,7 @@ export class Searcher {
       ...Object.fromEntries(this.searchable(filter).map((platform) => [platform, async (p: number) => scoreItems(await this.searchPlatform(platform, query, p, "latest"), new Map(), this.now())])),
     };
     const merge = new LatestMerge(reads);
-    this.latestRuns.delete(key);
-    this.latestRuns.set(key, { created: this.now(), at: this.now(), merge });
-    if (this.latestRuns.size > LATEST_MAX) this.latestRuns.delete(this.latestRuns.keys().next().value!);
+    remember(this.latestRuns, key, { created: this.now(), at: this.now(), merge }, LATEST_MAX);
     return { full: merge.page(page), preview: () => merge.preview() };
   }
 }

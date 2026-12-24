@@ -3,6 +3,7 @@ import { ClientTransaction, fetchXDocument } from "x-client-transaction-id";
 import { clip, decodeEntities, headline } from "../media.js";
 import type { Page, RawItem, Sort, Video } from "../types.js";
 import { config } from "../config.js";
+import { isoOrNull } from "./feedItem.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, stepOf } from "./interests.js";
 import { QueryPager, type CursorPage } from "./pager.js";
@@ -131,7 +132,6 @@ export function parseTweet(raw: XTweet | undefined): RawItem | null {
   const text = tweetText(t);
   const title = headline(text, TITLE_MAX);
   if (!title) return null;
-  const date = Date.parse(legacy.created_at ?? "");
   const url = `https://x.com/${handle}/status/${id}`;
   const views = Number(t.views?.count);
   return {
@@ -140,7 +140,7 @@ export function parseTweet(raw: XTweet | undefined): RawItem | null {
     url,
     author: `@${handle}`,
     description: title !== clip(text) ? clip(text) : "",
-    publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
+    publishedAt: isoOrNull(legacy.created_at),
     discussionUrl: url,
     ...tweetMedia(legacy),
     metrics: {
@@ -307,11 +307,10 @@ export async function fetchX(cursor: string | null): Promise<Page> {
   return { items: [...page.items, ...topic], next };
 }
 
-/** `h:<page>:<X cursor>` -> its parts; null is page 0; a bare X cursor (from an older snapshot) counts as page 1. */
+/** `h:<page>:<X cursor>` -> its parts; null is page 0. */
 function homeCursor(cursor: string | null): { page: number; cursor: string | null } {
-  if (!cursor) return { page: 0, cursor: null };
-  const match = /^h:(\d+):(.*)$/s.exec(cursor);
-  return match ? { page: Number(match[1]), cursor: match[2]! } : { page: 1, cursor };
+  const match = cursor && /^h:(\d+):(.*)$/s.exec(cursor);
+  return match ? { page: Number(match[1]), cursor: match[2]! } : { page: 0, cursor: null };
 }
 
 const listPager = new QueryPager<string>();
