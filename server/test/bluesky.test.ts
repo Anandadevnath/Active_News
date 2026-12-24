@@ -105,12 +105,21 @@ describe("Bluesky", () => {
     expect(new URL(fetchJson.mock.calls[1]![0] as string).searchParams.get("until")).toBe("2026-11-26T09:00:00.000Z");
   });
 
-  it("refreshes from What's Hot plus one interest, and pages deeper through What's Hot", async () => {
+  it("asks for a name as an exact phrase, small words and all", async () => {
+    fetchJson.mockResolvedValue({ posts: [] });
+    await searchBluesky("Game of Thrones", 0);
+    await searchBluesky("how to learn rust", 0);
+    expect(fetchJson.mock.calls.map((c) => new URL(c[0] as string).searchParams.get("q"))).toEqual(['"game of thrones"', "learn rust"]);
+  });
+
+  it("refreshes from What's Hot plus one interest's top and newest posts, and pages deeper through What's Hot", async () => {
     fetchJson.mockImplementation(async (url: string) =>
-      url.includes("getFeed") ? { feed: [{ post: post("h1", "hot post") }], cursor: "c2" } : { posts: [post("s1", "gaming news")] },
+      url.includes("getFeed")
+        ? { feed: [{ post: post("h1", "hot post") }], cursor: "c2" }
+        : { posts: [url.includes("sort=latest") ? post("s2", "just posted") : post("s1", "gaming news")] },
     );
     const first = await fetchBluesky(null);
-    expect(first.items.map((i) => i.title).sort()).toEqual(["gaming news", "hot post"]);
+    expect(first.items.map((i) => i.title).sort()).toEqual(["gaming news", "hot post", "just posted"]);
     expect(first.next).toBe("c2");
     fetchJson.mockClear();
     const deeper = await fetchBluesky("c2");

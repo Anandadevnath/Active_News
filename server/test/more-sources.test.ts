@@ -40,6 +40,7 @@ describe("GitHub Trending", () => {
     const html = `<article class="Box-row"><h2><a href="/owner/repo">owner / repo</a></h2><p class="col-9">Does things</p>
       <span itemprop="programmingLanguage">Rust</span><span class="d-inline-block float-sm-right">1,234 stars today</span></article>`;
     expect(parseTrending(html)[0]).toMatchObject({ platform: "github", title: "owner/repo", url: "https://github.com/owner/repo", author: "Rust", description: "Does things", metrics: { score: 1234 } });
+    expect(parseTrending(html, 7)[0]!.metrics.score).toBe(176); // the same count over a week: stars a day
   });
 });
 

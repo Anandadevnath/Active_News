@@ -1,7 +1,7 @@
 import * as cheerio from "cheerio";
 
 import { clip, epochIso, stripHtml } from "../media.js";
-import type { Page, RawItem, Video } from "../types.js";
+import type { Page, RawItem, Sort, Video } from "../types.js";
 import { dropOrder, filterByQuery, keywords } from "../feed.js";
 import { fetchJson, fetchText } from "./http.js";
 import { QueryPager } from "./pager.js";
@@ -253,7 +253,7 @@ async function foolFuukaPage(
         rememberKeywords(key, kws.slice(0, kept));
         // "+winds +meet" finds the words anywhere in a post (Winds of Winter chatter); keep posts that say what was asked,
         // checked on the whole post, before it is clipped for the card
-        const asked = kws.slice(0, kept).join(" ");
+        const asked = kept === kws.length ? query : kws.slice(0, kept).join(" "); // as typed: "game of thrones", not "game thrones"
         const said = filterByQuery(posts, (p) => `${stripHtml(p.title)} ${stripHtml(p.comment)}`, asked);
         return {
           items: said.map((p) => parseArchivePost(p, host)).filter((i): i is RawItem => i !== null),
@@ -309,15 +309,19 @@ export function parseWarosuSearch(html: string, board: string, host = WAROSU_HOS
 
 const WAROSU_PAGE_SIZE = 24; // results per HTML page
 
-async function warosuSearch(query: string, page: number): Promise<{ items: RawItem[]; more: boolean }> {
+/** One list of an archive, newest first, and whether it has a next page. */
+interface ArchiveList {
+  items: RawItem[];
+  more: boolean;
+}
+
+async function warosuSearch(query: string, page: number): Promise<ArchiveList[]> {
   const offset = (page - 1) * WAROSU_PAGE_SIZE;
   const text = dropOrder(keywords(query)).slice(0, 4).join(" "); // warosu's form is a plain search box
-  if (!text || Date.now() < warosuQuietUntil) return { items: [], more: false };
+  if (!text || Date.now() < warosuQuietUntil) return [];
   const deadline = Date.now() + WAROSU_BUDGET_MS;
-  const seen = new Set<string>();
-  const pages = await mapLimit(WAROSU_BOARDS, WAROSU_CONCURRENCY, async (board) => {
-    let found: RawItem[] = [];
-    let rows = 0;
+  const boards = await mapLimit(WAROSU_BOARDS, WAROSU_CONCURRENCY, async (board) => {
+    const lists: ArchiveList[] = [];
     for (const field of ["search_text", "search_subject"] as const) {
       const budget = deadline - Date.now();
       if (budget < 1_000) break; // out of time: answer with what this board already gave
@@ -333,8 +337,10 @@ async function warosuSearch(query: string, page: number): Promise<{ items: RawIt
         const html = await fetchText(`https://${WAROSU_HOST}/${board}/?${params}`, Math.min(WAROSU_REQUEST_MS, budget));
         if (!/<h2>[^<]*Search:/.test(html)) continue; // Cloudflare interstitial or an error page
         warosuTimeouts = 0;
-        rows += (html.match(/class=" comment/g) ?? []).length;
-        found = found.concat(parseWarosuSearch(html, board));
+        lists.push({
+          items: filterByQuery(parseWarosuSearch(html, board), (i) => `${i.title} ${i.description}`, query), // warosu matches loose words too
+          more: (html.match(/class=" comment/g) ?? []).length >= WAROSU_PAGE_SIZE,
+        });
       } catch {
         // one board being slow must not empty the search; a run of timeouts means we are being held off
         warosuTimeouts += 1;
@@ -343,12 +349,9 @@ async function warosuSearch(query: string, page: number): Promise<{ items: RawIt
       }
       await sleep(150); // stay polite between the same board's two searches
     }
-    return { items: filterByQuery(found, (i) => `${i.title} ${i.description}`, text), rows }; // warosu matches loose words too
+    return lists;
   });
-  return {
-    items: pages.flatMap((p) => p.items).filter((i) => (seen.has(i.url) ? false : (seen.add(i.url), true))),
-    more: pages.some((p) => p.rows >= WAROSU_PAGE_SIZE),
-  };
+  return boards.flat();
 }
 
 const BOARD_THREAD_RE = /^\/([^/]+)\/thread\/(\d+)/;
@@ -365,21 +368,12 @@ function threadHeading(i: RawItem, query: string): number {
   return filterByQuery([i], () => `${i.title} ${i.description}`, query).length > 0 ? 1 : 0;
 }
 
-async function archivePage(query: string, page: number): Promise<{ items: RawItem[]; more: boolean }> {
-  const [hosts, warosu] = await Promise.all([
-    Promise.all(
-      ARCHIVES.map(async ({ host, boards }) => {
-        const [text, subject] = await Promise.all([
-          foolFuukaPage(host, boards, "text", query, page),
-          foolFuukaPage(host, boards, "subject", query, page),
-        ]);
-        return { items: [...text.items, ...subject.items], more: text.more || subject.more };
-      }),
-    ),
-    warosuSearch(query, page),
-  ]);
+/** `reached`: how far back (ms) every list that goes on was read; what is older can still be overtaken by a next page. */
+async function archivePage(query: string, page: number): Promise<ArchiveList & { reached: number }> {
+  const json = ARCHIVES.flatMap(({ host, boards }) => (["text", "subject"] as const).map((field) => foolFuukaPage(host, boards, field, query, page)));
+  const lists: ArchiveList[] = (await Promise.all([Promise.all(json), warosuSearch(query, page)])).flat();
   const seen = new Set<string>();
-  const items = [...hosts.flatMap((h) => h.items), ...warosu.items].filter((i) => {
+  const items = lists.flatMap((l) => l.items).filter((i) => {
     // the same thread can match both text and subject, or be kept by two archives
     const key = threadKey(i.url) ?? i.url;
     return seen.has(key) ? false : (seen.add(key), true);
@@ -387,7 +381,8 @@ async function archivePage(query: string, page: number): Promise<{ items: RawIte
   // a thread about the topic (its subject or opening post) ranks above one that only mentions it in a reply, but
   // nothing is dropped: a topic discussed only inside someone else's thread still finds that thread
   items.sort((a, b) => threadHeading(b, query) - threadHeading(a, query));
-  return { items, more: page < ARCHIVE_MAX_PAGES && (hosts.some((h) => h.more) || warosu.more) };
+  const oldest = lists.filter((l) => l.more).map((l) => Math.min(...l.items.map((i) => Date.parse(i.publishedAt ?? "")).filter(Number.isFinite)));
+  return { items, more: page < ARCHIVE_MAX_PAGES && lists.some((l) => l.more), reached: Math.max(-Infinity, ...oldest.filter(Number.isFinite)) };
 }
 
 /**
@@ -400,16 +395,22 @@ function liveMatch(item: RawItem, replies: readonly string[], query: string): Ra
   return reply ? [{ ...item, description: clip(reply) }] : [];
 }
 
-const searchPager = new QueryPager<number>(); // cursor = archive page (1-based)
+/** The next archive page (1-based), and for Latest the posts that wait for it. */
+interface ArchiveCursor {
+  page: number;
+  held: RawItem[];
+}
+const searchPager = new QueryPager<ArchiveCursor>();
 
 /**
  * Page 0: live threads on every work-safe board that mention the query (title, OP and preview replies, from the
  * feed's catalogs, no extra requests), most-replied first, plus the first archive page. Later pages: older and
- * older archived threads, from every post of each thread and not just its opening post.
+ * older archived threads, from every post of each thread and not just its opening post. Latest: a quiet board's posts
+ * from months ago wait until the busy boards have been read back that far.
  */
-export function searchFourchan(query: string, page: number): Promise<RawItem[]> {
-  return searchPager.page(query, page, async (cursor) => {
-    const archivePageNo = cursor ?? 1;
+export function searchFourchan(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
+  return searchPager.page(`${sort}\u0000${query}`, page, async (cursor) => {
+    const { page: archivePageNo, held } = cursor ?? { page: 1, held: [] };
     const live =
       archivePageNo === 1
         ? [...catalogs.values()]
@@ -418,11 +419,13 @@ export function searchFourchan(query: string, page: number): Promise<RawItem[]> 
         : [];
     const archived = await archivePage(query, archivePageNo);
     const seen = new Set<string>();
-    const items = [...live, ...archived.items].filter((i) => {
+    const items = [...live, ...held, ...archived.items].filter((i) => {
       // a live thread that also sits in an archive is one result, with the live link first
       const key = threadKey(i.url) ?? i.url;
       return seen.has(key) ? false : (seen.add(key), true);
     });
-    return { items, next: archived.more ? archivePageNo + 1 : null };
+    if (!archived.more) return { items, next: null };
+    const waits = (i: RawItem) => sort === "latest" && i.publishedAt !== null && Date.parse(i.publishedAt) < archived.reached;
+    return { items: items.filter((i) => !waits(i)), next: { page: archivePageNo + 1, held: items.filter(waits) } };
   });
 }

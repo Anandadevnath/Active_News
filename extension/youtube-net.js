@@ -1,42 +1,30 @@
 // YouTube read with the reader's own youtube.com login, the pages and calls YouTube's web app makes.
 // Read-only: nothing is watched, liked or subscribed to.
 
-import { SAFE_FEED_MS, SAFE_SEARCH_MS, accountTag, cached, cookie, forget, guard, keepFor, pause, restIfLimited, spacedQueue } from "./guard.js";
+import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, keepFor, signedIn, spacedQueue } from "./guard.js";
 import { WEB, answeredSignedOut, parseCursor, readPageHtml, searchPageUrl, videoItems } from "./youtube.js";
 
 const GAP_MS = 2_000;
-const HOME_FIRST_PAGE_MS = 60_000;
 const SEARCH_MS = 2 * 60_000;
-const LOGIN_MESSAGE = "Log in to youtube.com in this browser to see your YouTube feed here";
 const queue = spacedQueue(GAP_MS);
 
 /** Which account is active, hashed, so one account's saved videos are never shown to another. */
 async function account() {
-  const who = await accountTag(WEB, "LOGIN_INFO");
-  if (!who || !(await cookie(WEB, "SAPISID"))) {
-    await forget("youtube:"); // signed out: the saved videos go too
-    throw new Error(LOGIN_MESSAGE);
-  }
+  const who = await signedIn("youtube");
+  if (!(await cookie(WEB, "SAPISID"))) throw new SignedOut("youtube");
   return who;
 }
 
-async function send(url, init) {
-  await guard("youtube");
-  const res = await fetch(url, { credentials: "include", ...init }); // the browser adds the reader's youtube.com cookies
-  await restIfLimited("youtube", res.status);
-  if (res.status === 403) await pause("youtube", 30 * 60_000, "YouTube refused the login");
-  if (res.status === 401 || res.status === 403) throw new Error("YouTube refused this browser's login: open youtube.com and check you are logged in");
-  if (res.status === 429) throw new Error("YouTube rate limit: try again in a moment");
-  if (!res.ok) throw new Error(`YouTube answered ${res.status}`);
-  return res;
-}
+/** One request, never asked twice: the server's own YouTube feed stands in at once. */
+const send = (url, init) =>
+  ask("youtube", (signal) => fetch(url, { credentials: "include", signal, ...init }), ({ status }) => (status === 401 ? "out" : status === 403 ? "refused" : null), 0);
 
 const configKey = (who) => `youtube:config:${who}`;
 
 /** A home or results page; also keeps what the following pages are asked with, past a worker restart. */
 async function readPage(url, who) {
   const page = readPageHtml(await (await send(url, { headers: { accept: "text/html" } })).text());
-  if (!page.loggedIn) throw new Error(LOGIN_MESSAGE);
+  if (!page.loggedIn) throw new SignedOut("youtube");
   if (!page.data || !page.config.context) throw new Error("YouTube's page could not be read: it may have changed");
   await chrome.storage.session.set({ [configKey(who)]: page.config });
   return page;
@@ -65,7 +53,7 @@ async function readMore(endpoint, token, who) {
     body: JSON.stringify({ context: config.context, continuation: token }),
   });
   const data = await res.json();
-  if (answeredSignedOut(data)) throw new Error(LOGIN_MESSAGE);
+  if (answeredSignedOut(data)) throw new SignedOut("youtube");
   return data;
 }
 
@@ -82,7 +70,7 @@ export async function youtubeFeed({ after = null, fresh = false }) {
   if (token === undefined) throw new Error("bad YouTube cursor");
   const who = await account();
   const read = () => page(`${WEB}/`, "browse", token, who);
-  return token ? read() : cached(`youtube:home:${who}`, keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
+  return token ? read() : cached(`youtube:home:${who}`, keepFor(FEED_MS, SAFE_FEED_MS), read, fresh);
 }
 
 /** Live topic search with the reader's own login, by YouTube's own relevance. */

@@ -20,6 +20,7 @@ export const X_LISTS = ["980264908536266752", "1327301764786257921", "1179844739
 /** Last known ids (Dec 2026); the live document replaces them. */
 export const FALLBACK_IDS = {
   HomeTimeline: "KmJCeZ__ef1fNos7tKN_fg",
+  HomeLatestTimeline: "wMAJeFu5zFKGqVJYUtf1KA",
   ListLatestTweetsTimeline: "UMc_lPEeKz_WiKSY8ZT7yw",
   SearchTimeline: "vLHjqbDv7TPFMBkIIO1nOA",
 };
@@ -116,12 +117,13 @@ export function parseTimeline(instructions) {
 const X_CURSOR_RE = /^\S{1,8000}$/; // X's own opaque token, longer with every page: it only goes into the JSON variables
 
 /**
- * The feed position the page hands back: null = the top of "For you"; `h:<page>:<X cursor>` = a later page of it;
- * `l:<n>` = the newest posts of topic list n. Anything else is refused (null).
+ * The feed position the page hands back: null = the top of "For you", or of "Following" for Latest; `h:<page>:<X cursor>` and
+ * `n:<X cursor>` = a later page of them; `l:<n>` = the newest posts of topic list n. Anything else is refused (null).
  */
-export function parseFeedCursor(after) {
-  if (after === null || after === undefined) return { kind: "home", page: 0, cursor: null };
+export function parseFeedCursor(after, sort) {
+  if (after === null || after === undefined) return sort === "latest" ? { kind: "following", cursor: null } : { kind: "home", page: 0, cursor: null };
   if (typeof after !== "string") return null;
+  if (after.startsWith("n:")) return X_CURSOR_RE.test(after.slice(2)) ? { kind: "following", cursor: after.slice(2) } : null;
   const home = /^h:(\d{1,2}):(.+)$/s.exec(after);
   if (home && Number(home[1]) < HOME_PAGES && X_CURSOR_RE.test(home[2])) return { kind: "home", page: Number(home[1]), cursor: home[2] };
   const list = /^l:(\d{1,4})$/.exec(after);
@@ -131,32 +133,34 @@ export function parseFeedCursor(after) {
 
 /** The GraphQL operation and variables for a feed position. */
 export function feedRequest(position) {
-  if (position.kind === "home") {
+  if (position.kind === "home" || position.kind === "following") {
+    const home = position.kind === "home";
     return {
-      op: "HomeTimeline",
+      op: home ? "HomeTimeline" : "HomeLatestTimeline",
       variables: {
         count: HOME_COUNT,
         includePromotedContent: false,
         latestControlAvailable: true,
         ...(position.cursor ? { cursor: position.cursor } : { requestContext: "launch" }),
-        withCommunity: true,
+        ...(home ? { withCommunity: true } : {}),
       },
     };
   }
   return { op: "ListLatestTweetsTimeline", variables: { listId: X_LISTS[position.step], count: LIST_COUNT } };
 }
 
-/** The position after this one: the next "For you" page while there is one, then the lists. */
+/** The position after this one: the next page of the reader's timeline while there is one, then the lists. */
 export function nextFeedCursor(position, xNext) {
+  if (position.kind === "following") return xNext ? `n:${xNext}` : "l:0";
   if (position.kind === "home") {
     return xNext && position.page + 1 < HOME_PAGES ? `h:${position.page + 1}:${xNext}` : "l:0";
   }
   return position.step + 1 < X_LISTS.length ? `l:${position.step + 1}` : null;
 }
 
-/** The timeline instructions inside a HomeTimeline, SearchTimeline or ListLatestTweetsTimeline answer. */
+/** The timeline instructions inside a HomeTimeline, HomeLatestTimeline, SearchTimeline or ListLatestTweetsTimeline answer. */
 export function timelineOf(op, body) {
-  if (op === "HomeTimeline") return body?.data?.home?.home_timeline_urt?.instructions;
+  if (op === "HomeTimeline" || op === "HomeLatestTimeline") return body?.data?.home?.home_timeline_urt?.instructions;
   if (op === "SearchTimeline") return body?.data?.search_by_raw_query?.search_timeline?.timeline?.instructions;
   return body?.data?.list?.tweets_timeline?.timeline?.instructions;
 }
@@ -173,11 +177,15 @@ export function parseSearchCursor(after) {
   return m && X_CURSOR_RE.test(m[1]) ? { cursor: m[1] } : undefined;
 }
 
-/** X's own search, as the web app sends it: Top for hot, Latest for newest first. */
-export function searchRequest(query, cursor, sort) {
+/**
+ * X's own search, as the web app sends it: Latest for the pills about now, else Top. Top today asks for the last day with X's
+ * own "since:" word, which counts whole days.
+ */
+export function searchRequest(query, cursor, sort, now = Date.now()) {
+  const rawQuery = sort === "top" ? `${query} since:${new Date(now - 86_400_000).toISOString().slice(0, 10)}` : query;
   return {
     op: "SearchTimeline",
-    variables: { rawQuery: query, count: SEARCH_COUNT, querySource: "typed_query", product: sort === "latest" ? "Latest" : "Top", withGrokTranslatedBio: false, ...(cursor ? { cursor } : {}) },
+    variables: { rawQuery, count: SEARCH_COUNT, querySource: "typed_query", product: sort === "latest" || sort === "rising" ? "Latest" : "Top", withGrokTranslatedBio: false, ...(cursor ? { cursor } : {}) },
   };
 }
 

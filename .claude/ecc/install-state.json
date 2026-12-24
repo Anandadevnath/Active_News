@@ -1,0 +1,72 @@
+{
+  "schemaVersion": "ecc.install.v1",
+  "installedAt": "2026-12-24T11:29:27.885Z",
+  "target": {
+    "id": "claude-project",
+    "target": "claude-project",
+    "kind": "project",
+    "root": "/home/raccoon/Downloads/Project/Active_News/.claude",
+    "installStatePath": "/home/raccoon/Downloads/Project/Active_News/.claude/ecc/install-state.json"
+  },
+  "request": {
+    "profile": null,
+    "modules": [],
+    "includeComponents": [
+      "skill:nextjs-turbopack",
+      "skill:frontend-a11y",
+      "skill:browser-qa"
+    ],
+    "excludeComponents": [],
+    "legacyLanguages": [],
+    "legacyMode": false,
+    "hookConsent": "declined"
+  },
+  "resolution": {
+    "selectedModules": [
+      "skill-browser-qa",
+      "skill-frontend-a11y",
+      "skill-nextjs-turbopack"
+    ],
+    "skippedModules": []
+  },
+  "source": {
+    "repoVersion": "2.2.3",
+    "repoCommit": null,
+    "manifestVersion": 1
+  },
+  "operations": [
+    {
+      "kind": "copy-file",
+      "moduleId": "skill-browser-qa",
+      "sourcePath": "/tmp/claude-1000/s/482226259148/scratchpad/ecc/package/skills/browser-qa/SKILL.md",
+      "sourceRelativePath": "skills/browser-qa/SKILL.md",
+      "destinationPath": "/home/raccoon/Downloads/Project/Active_News/.claude/skills/browser-qa/SKILL.md",
+      "strategy": "preserve-relative-path",
+      "ownership": "managed",
+      "scaffoldOnly": false,
+      "contentSha256": "6eb78a2460adcde116e6b44fcdff7ae37aeec6208241a24417cb2db4b3b254cd"
+    },
+    {
+      "kind": "copy-file",
+      "moduleId": "skill-frontend-a11y",
+      "sourcePath": "/tmp/claude-1000/s/482226259148/scratchpad/ecc/package/skills/frontend-a11y/SKILL.md",
+      "sourceRelativePath": "skills/frontend-a11y/SKILL.md",
+      "destinationPath": "/home/raccoon/Downloads/Project/Active_News/.claude/skills/frontend-a11y/SKILL.md",
+      "strategy": "preserve-relative-path",
+      "ownership": "managed",
+      "scaffoldOnly": false,
+      "contentSha256": "e00991a3f4d47fcf1529dd74a080afcf46137dc5061e70dc6e3da7b27f2ae3f3"
+    },
+    {
+      "kind": "copy-file",
+      "moduleId": "skill-nextjs-turbopack",
+      "sourcePath": "/tmp/claude-1000/s/482226259148/scratchpad/ecc/package/skills/nextjs-turbopack/SKILL.md",
+      "sourceRelativePath": "skills/nextjs-turbopack/SKILL.md",
+      "destinationPath": "/home/raccoon/Downloads/Project/Active_News/.claude/skills/nextjs-turbopack/SKILL.md",
+      "strategy": "preserve-relative-path",
+      "ownership": "managed",
+      "scaffoldOnly": false,
+      "contentSha256": "336034322d2022f47b097e55b5448cbc1e204c11f964910fa6fb3baeab06a474"
+    }
+  ]
+}

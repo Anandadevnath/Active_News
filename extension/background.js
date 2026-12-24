@@ -1,4 +1,4 @@
-import { safeguardOn, setSafeguard } from "./guard.js";
+import { SignedOut, noteLogin, safeguardOn, sessions, setSafeguard } from "./guard.js";
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { facebookFeed, facebookSearch } from "./facebook-net.js";
 import { quoraFeed, quoraSearch } from "./quora-net.js";
@@ -7,12 +7,22 @@ import { youtubeFeed, youtubeSearch } from "./youtube-net.js";
 import { xFeed, xSearch } from "./x-net.js";
 
 const MAX_QUERY = 200;
+const READERS = new Map([
+  ["x", { feed: xFeed, search: xSearch }],
+  ["instagram", { feed: instagramFeed, search: instagramSearch }],
+  ["facebook", { feed: facebookFeed, search: facebookSearch }],
+  ["quora", { feed: quoraFeed, search: quoraSearch }],
+  ["reddit", { feed: redditFeed, search: redditSearch }],
+  ["youtube", { feed: youtubeFeed, search: youtubeSearch }],
+]);
 
 // X, Instagram, Facebook and Quora check where a request comes from: the extension's own requests to them say they come from the
 // site itself, as the web app's do (Quora's says its search page: from its home page, an account that has not picked
-// its topics yet gets an empty feed). Only requests this extension starts are changed, never the reader's browsing.
+// its topics yet gets an empty feed). Only requests this extension starts are changed, and the videos an Active News page
+// plays: never the reader's browsing.
+const APP_SITES = chrome.runtime.getManifest().content_scripts[0].matches.map((m) => /^\w+:\/\/(?:\*\.)?([^/:]+)/.exec(m)[1]);
 chrome.declarativeNetRequest.updateSessionRules({
-  removeRuleIds: [1, 2, 3, 4, 5],
+  removeRuleIds: [1, 2, 3, 4, 5, 6],
   addRules: [
     ["x.com", "https://x.com", "https://x.com/home"],
     ["instagram.com", "https://www.instagram.com", "https://www.instagram.com/"],
@@ -30,35 +40,40 @@ chrome.declarativeNetRequest.updateSessionRules({
       ],
     },
     condition: { requestDomains: [domain], initiatorDomains: [chrome.runtime.id], resourceTypes: ["xmlhttprequest"] },
-  })),
+  })).concat({
+    // Facebook's and Instagram's file servers refuse a video to every page but their own sites'. Chrome applies this only
+    // where host_permissions names both the file server and the page
+    id: 6,
+    priority: 1,
+    action: { type: "modifyHeaders", requestHeaders: [{ header: "referer", operation: "set", value: "https://www.facebook.com/" }] },
+    condition: { requestDomains: ["fbcdn.net", "cdninstagram.com"], initiatorDomains: APP_SITES, resourceTypes: ["media"] },
+  }),
 });
 
-async function search({ platform, query, sort, after }) {
-  if (platform !== "instagram" && platform !== "x" && platform !== "facebook" && platform !== "quora" && platform !== "reddit" && platform !== "youtube") return { error: `unsupported platform: ${platform}` };
-  if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) return { error: "bad query" };
-  const cursor = typeof after === "string" ? after : null;
-  if (platform === "facebook") return facebookSearch({ query: query.trim(), after: cursor });
-  if (platform === "quora") return quoraSearch({ query: query.trim(), after: cursor });
-  if (platform === "youtube") return youtubeSearch({ query: query.trim(), after: cursor });
-  if (platform === "reddit") return redditSearch({ query: query.trim(), sort, after: cursor });
-  if (platform === "x") return xSearch({ query: query.trim(), sort, after: cursor });
-  return instagramSearch({ query: query.trim(), after: cursor });
+async function read({ type, platform, query, sort, kind, after, fresh }) {
+  const reader = READERS.get(platform);
+  if (!reader) throw new Error(`unsupported platform: ${platform}`);
+  // the page checks for new posts every 3 min: Safeguard answers from its saved page
+  if (type === "feed") return reader.feed({ after, sort, kind, fresh: fresh === true && !safeguardOn() });
+  if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) throw new Error("bad query");
+  return reader.search({ query: query.trim(), sort, after: typeof after === "string" ? after : null });
 }
 
-function feed({ platform, after, fresh }) {
-  const anew = fresh === true && !safeguardOn(); // the page checks for new posts every 3 min: Safeguard answers from its saved page
-  if (platform === "facebook") return facebookFeed({ after, fresh: anew });
-  if (platform === "quora") return quoraFeed({ after, fresh: anew });
-  if (platform === "youtube") return youtubeFeed({ after, fresh: anew });
-  if (platform === "reddit") return redditFeed({ after, fresh: anew });
-  if (platform === "x") return xFeed({ after, fresh: anew });
-  if (platform === "instagram") return instagramFeed({ after, fresh: anew });
-  return Promise.resolve({ error: `unsupported platform: ${platform}` });
+async function answer(msg) {
+  try {
+    if (msg.type === "status") return { version: chrome.runtime.getManifest().version, sessions: await sessions() };
+    const page = await read(msg);
+    await noteLogin(msg.platform, true);
+    return page;
+  } catch (err) {
+    if (err instanceof SignedOut) await noteLogin(msg.platform, false).catch(() => {}); // the reader gets the error either way
+    return { error: err instanceof Error ? err.message : String(err) };
+  }
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || (msg?.type !== "search" && msg?.type !== "feed")) return false;
+  if (sender.id !== chrome.runtime.id || !["search", "feed", "status"].includes(msg?.type)) return false;
   setSafeguard(msg.safeguard === true);
-  (msg.type === "feed" ? feed(msg) : search(msg)).then(sendResponse, (err) => sendResponse({ error: err instanceof Error ? err.message : String(err) }));
+  answer(msg).then(sendResponse);
   return true; // answers asynchronously
 });

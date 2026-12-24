@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { INSTAGRAM_ACCOUNTS, feedItems, homeBody, homeItems, onTopic, parseHomeCursor, keywordItems, keywordRequest, parseKeywordCursor, parseSearchCursor, searchAccounts, searchBody, nextFeedCursor, parseFeedCursor, parseIgMedia, profileBody, webTokens } from "./instagram.js";
+import { INSTAGRAM_ACCOUNTS, feedItems, firstScreen, homeBody, homeItems, onTopic, parseHomeCursor, keywordItems, keywordRequest, parseKeywordCursor, parseSearchCursor, searchAccounts, searchBody, nextFeedCursor, parseFeedCursor, parseIgMedia, profileBody, webTokens } from "./instagram.js";
 
 test("builds a post like the server's parseIgMedia", () => {
   const item = parseIgMedia({
@@ -53,22 +53,39 @@ test("feed cursors take turns over the accounts, page back, then stop after ever
   for (const bad of ["i:0:99:", "i:0:0:a b", "x", 3, "i:0:"]) assert.equal(parseFeedCursor(bad, 0), null, String(bad));
 });
 
-test("home feed: posts only, no ads or suggestions, and a cursor for the next page", () => {
+test("home feed: posts and those Instagram suggests, no ads or account cards, and a cursor for the next page", () => {
   const post = { code: "a", user: { username: "nasa" }, caption: { text: "Mars" } };
-  const data = { data: { xdt_api__v1__feed__timeline__connection: { edges: [{ node: { media: post } }, { node: { media: { ...post, code: "ad" }, ad: {} } }, { node: { suggested_users: {} } }], page_info: { has_next_page: true, end_cursor: "QVF_x-1=" } } } };
+  const data = { data: { xdt_api__v1__feed__timeline__connection: { edges: [{ node: { media: post } }, { node: { media: { ...post, code: "ad" }, ad: {} } }, { node: { suggested_users: {} } }, { node: { media: null, explore_story: { media: { ...post, code: "b" } } } }], page_info: { has_next_page: true, end_cursor: "QVF_x-1=" } } } };
   const page = homeItems(data);
-  assert.deepEqual(page.items.map((i) => i.url), ["https://www.instagram.com/p/a/"]);
+  assert.deepEqual(page.items.map((i) => i.url), ["https://www.instagram.com/p/a/", "https://www.instagram.com/p/b/"]);
   assert.equal(page.next, "h:QVF_x-1=");
   assert.equal(homeItems({ data: { xdt_api__v1__feed__timeline__connection: { edges: [], page_info: { has_next_page: false } } } }).next, null);
-  assert.deepEqual(parseHomeCursor(null), { after: null });
-  assert.deepEqual(parseHomeCursor("h:QVF_x-1="), { after: "QVF_x-1=" });
+  assert.deepEqual(parseHomeCursor(null), { after: null, variant: "home" });
+  assert.deepEqual(parseHomeCursor("h:QVF_x-1="), { after: "QVF_x-1=", variant: "home" });
+  assert.deepEqual(parseHomeCursor(null, "latest"), { after: null, variant: "following" }); // Latest: Instagram's own newest-first view
+  assert.equal(homeItems(data, "following").next, "n:QVF_x-1=");
+  assert.deepEqual(parseHomeCursor("n:QVF_x-1=", "hot"), { after: "QVF_x-1=", variant: "following" });
   const long = "A".repeat(4000); // cursors grow with every page: well past 1500 characters by page 3
-  assert.deepEqual(parseHomeCursor(`h:${long}`), { after: long });
+  assert.deepEqual(parseHomeCursor(`h:${long}`), { after: long, variant: "home" });
   assert.equal(homeItems({ data: { xdt_api__v1__feed__timeline__connection: { edges: [], page_info: { has_next_page: true, end_cursor: long } } } }).next, `h:${long}`);
   for (const bad of ["h:a b", "i:0:0:", "x", 3]) assert.equal(parseHomeCursor(bad), undefined, String(bad));
-  const body = new URLSearchParams(homeBody({ fbDtsg: "ab", lsd: "l", av: "1" }, null, "ID"));
+  const body = new URLSearchParams(homeBody({ fbDtsg: "ab", lsd: "l", av: "1" }, parseHomeCursor(null), "ID"));
   assert.equal(body.get("doc_id"), "41037008622611514");
   assert.equal(JSON.parse(body.get("variables")).variant, "home");
+});
+
+test("the first posts come out of the start page, when it holds them", () => {
+  const start = (conn) => `<script type="application/json">{"other":1}</script><script type="application/json" data-sjs>${JSON.stringify({ require: [["ScheduledServerJS", "handle", null, [{ __bbox: { require: [["RelayPrefetchedStreamCache", "next", [], ["adp", { __bbox: { result: { data: { xdt_api__v1__feed__timeline__connection: conn } } } }]]] } }]]] })}</script>`;
+  const edges = [{ node: { media: { code: "a", user: { username: "nasa" } } } }];
+  assert.deepEqual(firstScreen(start({ edges })).map((i) => i.url), ["https://www.instagram.com/p/a/"]);
+  for (const html of [start({ edges: [] }), start(null), '<script type="application/json">{"xdt_api__v1__feed__timeline__connection": broken}</script>', "<html></html>"]) assert.deepEqual(firstScreen(html), []);
+});
+
+test("views count toward heat, as on the server: a reel with hidden likes is not last", () => {
+  const reel = { node: { media: { code: "reel", play_count: 2_000_000, taken_at: 1 } } };
+  const photo = { node: { media: { code: "photo", like_count: 50, taken_at: 1 } } };
+  const { items } = homeItems({ data: { xdt_api__v1__feed__timeline__connection: { edges: [photo, reel] } } });
+  assert.deepEqual(items.map((i) => i.heat), [0, 100]);
 });
 
 test("topic search: top accounts, and only on-topic posts from unofficial ones", () => {

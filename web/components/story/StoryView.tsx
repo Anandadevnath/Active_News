@@ -4,7 +4,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getFeed, getStory, newSeed } from "@/lib/api";
-import { EXTENSION_ONLY } from "@/lib/extension";
+import { alreadyRead, isExtensionOnly } from "@/lib/extension";
 import { compact, isYoutubeId, safeUrl, timeAgo } from "@/lib/format";
 import { closeStory, openStory, storyHref, type OpenStory } from "@/lib/story";
 import { PLATFORM_LABEL, type Comment, type Filter, type NewsItem, type Platform, type Story } from "@/lib/types";
@@ -50,7 +50,8 @@ function Avatar({ name, className }: { name: string; className: string }) {
 }
 
 function Media({ item }: { item: NewsItem }) {
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState(false); // the picture
+  const [unplayable, setUnplayable] = useState(false); // the video file
   const poster = safeUrl(item.thumbnail);
   if (item.video?.kind === "youtube" && isYoutubeId(item.video.id)) {
     return (
@@ -65,9 +66,17 @@ function Media({ item }: { item: NewsItem }) {
     );
   }
   const file = item.video?.kind === "file" ? safeUrl(item.video.url) : undefined;
-  if (file) return <video className="aspect-video w-full rounded-xl bg-black" src={file} poster={poster} controls autoPlay playsInline />;
-  if (!poster || failed) return null;
-  return <img src={poster} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="max-h-[70vh] w-full rounded-xl bg-black object-contain" />;
+  if (file && !unplayable) return <video className="aspect-video w-full rounded-xl bg-black" src={file} poster={poster} controls autoPlay playsInline onError={() => setUnplayable(true)} />;
+  return (
+    <>
+      {poster && !failed && <img src={poster} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="max-h-[70vh] w-full rounded-xl bg-black object-contain" />}
+      {file && (
+        <p role="status" className="mt-2 text-sm text-zinc-400">
+          This video could not be played here. Open it on {PLATFORM_LABEL[item.platform]} instead.
+        </p>
+      )}
+    </>
+  );
 }
 
 function CommentNode({ comment, now }: { comment: Comment; now: number | null }) {
@@ -211,12 +220,14 @@ function UpNextCard({ item, now }: { item: NewsItem; now: number | null }) {
 
 /** More stories beside the one being read: from the same platform, or from everywhere. */
 function UpNext({ platform, current, now }: { platform: Platform; current: string; now: number | null }) {
-  const [filter, setFilter] = useState<Filter>(platform);
+  // the server has no posts of a platform read with the reader's own login: only those this page already read
+  const own = isExtensionOnly(platform) ? alreadyRead(platform, current) : null;
+  const [filter, setFilter] = useState<Filter>(own?.length === 0 ? "all" : platform);
   const [items, setItems] = useState<NewsItem[] | null>(null);
   useEffect(() => {
     const ctrl = new AbortController();
-    getFeed(filter, 0, UP_NEXT + 1, newSeed(), "hot", ctrl.signal)
-      .then((page) => setItems(page.items.filter((i) => i.url !== current).slice(0, UP_NEXT)))
+    (isExtensionOnly(filter) ? Promise.resolve(alreadyRead(filter, current)) : getFeed(filter, 0, UP_NEXT + 1, newSeed(), "hot", ctrl.signal).then((page) => page.items))
+      .then((found) => setItems(found.filter((i) => i.url !== current).slice(0, UP_NEXT)))
       .catch(() => !ctrl.signal.aborted && setItems([]));
     return () => ctrl.abort();
   }, [filter, current]);
@@ -238,7 +249,7 @@ function UpNext({ platform, current, now }: { platform: Platform; current: strin
   return (
     <aside aria-label="Up next" className="min-w-0">
       <div className="mb-3 flex gap-2">
-        {chip(platform, `From ${PLATFORM_LABEL[platform]}`)}
+        {own?.length !== 0 && chip(platform, `From ${PLATFORM_LABEL[platform]}`)}
         {chip("all", "All")}
       </div>
       {items === null ? (
@@ -275,7 +286,7 @@ export function StoryView({ open }: { open: OpenStory }) {
   // A post read with the reader's own login can be private: the server learns its link only when it links to an article
   const own = open.item;
   const linksOut = Boolean(own && own.discussionUrl && own.url !== own.discussionUrl && !own.video);
-  const local = EXTENSION_ONLY.includes(open.platform) && !linksOut;
+  const local = isExtensionOnly(open.platform) && !linksOut;
   const load: Load = local
     ? { state: "done", story: { item: own, text: null, article: null, comments: [], commentsError: `Replies on ${PLATFORM_LABEL[open.platform]} need a signed-in account, so they open there.` } }
     : fetched;

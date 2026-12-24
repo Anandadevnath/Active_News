@@ -40,10 +40,17 @@ export class LatestMerge {
     );
   }
 
-  /** Pages are built in order and kept, so asking again (or out of order) returns the same stories. */
+  /**
+   * Pages are built in order and kept, so asking again (or out of order) returns the same stories. One left empty by a
+   * platform that failed is not: asked for again, it reads that platform again.
+   */
   page(n: number): Promise<SearchPage> {
     const job = this.queue.then(async () => {
-      while (this.pages.length <= n && this.hasMore()) this.pages.push(await this.next());
+      while (this.pages.length <= n && this.hasMore()) {
+        const page = await this.next();
+        if (page.items.length === 0 && page.errors.length > 0) return page;
+        this.pages.push(page);
+      }
       return this.pages[n] ?? { items: [], hasMore: false, errors: [] };
     });
     this.queue = job.catch(() => undefined);
@@ -81,7 +88,7 @@ export class LatestMerge {
   }
 
   private async readRound(errors: Map<Platform, string>): Promise<boolean> {
-    const due = [...this.streams.entries()].filter(([, s]) => !s.done && s.waiting.length < LOW_WAITING);
+    const due = [...this.streams.entries()].filter(([key, s]) => !s.done && s.waiting.length < LOW_WAITING && !errors.has(key as Platform)); // one that just refused is left alone
     await Promise.all(
       due.map(async ([key, s]) => {
         s.reading = true;

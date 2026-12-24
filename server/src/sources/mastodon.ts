@@ -1,4 +1,4 @@
-import { filterByQuery, keywords } from "../feed.js";
+import { dropOrder, filterByQuery, keywords } from "../feed.js";
 import { clip, headline, stripHtml, videoFor, withoutLinks, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
@@ -80,7 +80,7 @@ const onTopic = new WeakSet<RawItem>(); // tagged with the searched hashtag itse
 
 const toItems = (statuses: MastoStatus[]) => statuses.map(parseMastoStatus).filter((i): i is RawItem => i !== null);
 
-const tagSlug = (w: string) => w.replace(/[^\p{L}\p{N}]/gu, "").toLowerCase();
+const tagSlug = (w: string) => w.replace(/[^\p{L}\p{M}\p{N}]/gu, "").toLowerCase(); // marks are part of a word: #বাংলাদেশ
 
 async function tagTimeline(tag: string, any: readonly string[], maxId?: string): Promise<MastoStatus[]> {
   const params = new URLSearchParams({ limit: String(LIMIT) });
@@ -115,7 +115,7 @@ async function tagPage(words: readonly string[], maxId?: string, whole?: string)
   if (!tag) return { items: [], next: null };
   // a title's hashtag keeps its small words (#wherewindsmeet); the keywords' own tag (#windsmeet) is then one of the others
   const lower = [...new Set([...(whole && joined && whole !== joined ? [joined] : []), ...words.map((w) => w.toLowerCase())])];
-  const plain = words.map((w) => w.toLowerCase());
+  const plain = dropOrder(words.map((w) => w.toLowerCase())); // the topic's own hashtag first: #rust, not #learn
   const fallback = () => [tagSlug(plain[0] ?? ""), [joined, ...plain.slice(1)]] as const; // the keywords alone, as before
   let statuses: MastoStatus[];
   let prefix = "";
@@ -124,7 +124,8 @@ async function tagPage(words: readonly string[], maxId?: string, whole?: string)
     statuses = await tagTimeline(first, any, maxId.slice(FALLBACK.length));
     prefix = FALLBACK;
   } else {
-    statuses = await tagTimeline(tag, lower.length > 1 ? lower : [], maxId);
+    // whole === joined: that hashtag alone just came back empty, so it was never used
+    statuses = whole === joined ? [] : await tagTimeline(tag, lower.length > 1 ? lower : [], maxId);
     if (statuses.length === 0 && lower.length > 1 && !maxId && tagSlug(plain[0] ?? "")) {
       const [first, any] = fallback();
       statuses = await tagTimeline(first, any);
@@ -140,13 +141,13 @@ const trends = (offset: number) => fetchJson<MastoStatus[]>(`${BASE}/trends/stat
 const searchPager = new QueryPager<string>();
 
 const TITLE_MAX_WORDS = 3;
-/** A short query read as a name, small words kept ("where winds meet" -> wherewindsmeet); longer ones are questions. */
-const titleTag = (query: string) => (query.trim().split(/\s+/).length <= TITLE_MAX_WORDS ? tagSlug(query) : undefined);
+/** The query's own hashtag: a short one is a name, small words kept ("where winds meet" -> wherewindsmeet); a longer one is a question ("how to learn rust" -> learnrust). */
+const ownTag = (query: string) => tagSlug(query.trim().split(/\s+/).length <= TITLE_MAX_WORDS ? query : keywords(query).join(""));
 
 /** Hashtag timelines are newest first only, so hot and latest read the same pages. */
 export async function searchMastodon(query: string, page: number, _sort: Sort = "hot"): Promise<RawItem[]> {
   if (page >= SEARCH_PAGES) return [];
-  const items = await searchPager.page(query, page, (maxId) => tagPage(keywords(query), maxId, titleTag(query)));
+  const items = await searchPager.page(query, page, (maxId) => tagPage(keywords(query), maxId, ownTag(query)));
   const worded = new Set(filterByQuery(items, (i) => `${i.title} ${i.description}`, query));
   return items.filter((i) => onTopic.has(i) || worded.has(i));
 }

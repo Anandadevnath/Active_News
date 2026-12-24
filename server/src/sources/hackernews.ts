@@ -1,9 +1,9 @@
-import { containsPhrase, dropOrder, filterByQuery, foldAccents, keywords, wordPattern } from "../feed.js";
+import { containsPhrase, dropOrder, filterByQuery, foldAccents, keywords, smallWords, wordPattern } from "../feed.js";
 import { clip, epochIso, stripHtml, videoFor, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { withArticleMeta } from "./article.js";
 import { fetchJson } from "./http.js";
-import { QueryPager } from "./pager.js";
+import { QueryPager, dayAgo } from "./pager.js";
 
 const API = "https://hacker-news.firebaseio.com/v0";
 // Every list HN publishes (polls have no list endpoint), so Ask/Show/Jobs/Polls reach the feed too.
@@ -11,10 +11,13 @@ const LISTS = ["topstories", "beststories", "newstories", "askstories", "showsto
 const FRONT_PAGE = 30; // the live refresh reads the front page first, so the top stories stay the same
 const SPECIAL_LISTS = ["askstories", "showstories", "jobstories"]; // newest items of each, on every refresh
 const SPECIAL_PER_REFRESH = 10;
+const NEWEST_PER_REFRESH = 60; // two screens of HN's own "new" page: Latest has them right after a start, with fresh votes every minute
 const STORY_TYPES = new Set(["story", "job", "poll"]);
 const ALGOLIA_TAGS = "(story,job,poll)"; // Algolia's OR syntax: jobs and polls are searchable too
 const PAGE_SIZE = 30;
 const SEARCH_PAGE_SIZE = 50;
+const FEED_PREVIEW_MS = 5_000; // how long a feed page waits for its articles' pictures; the next refresh has the rest
+const READER_PREVIEW_MS = 2_000; // a search or a new story shows by then, with or without them
 
 interface HnItem {
   id: number;
@@ -102,29 +105,17 @@ async function allIds(): Promise<number[]> {
   return ids;
 }
 
-const ENRICHED_MAX = 2_000; // article meta tags read once per story; the front page is re-read every minute
-const enriched = new Set<string>();
-
-/** Fill an article's description/preview image, once per story for the life of the process. */
-function enrichOnce(item: RawItem): Promise<RawItem> {
-  if (enriched.has(item.url)) return Promise.resolve(item);
-  return withArticleMeta(item).then((done) => {
-    if (enriched.size >= ENRICHED_MAX) enriched.clear();
-    enriched.add(done.url);
-    return done;
-  });
-}
-
-/** The front page (top stories) plus the newest Ask, Show and Job posts, so every kind of HN content is in the feed. */
+/** The front page (top stories), the newest stories and the newest Ask, Show and Job posts, so every kind of HN content is in the feed. */
 async function livePage(): Promise<RawItem[]> {
-  const [top, ...special] = await Promise.all([
+  const [top, newest, ...special] = await Promise.all([
     fetchJson<number[]>(`${API}/topstories.json`),
+    fetchJson<number[]>(`${API}/newstories.json`),
     ...SPECIAL_LISTS.map((l) => fetchJson<number[]>(`${API}/${l}.json`)),
   ]);
-  const ids = [...new Set([...top.slice(0, FRONT_PAGE), ...special.flatMap((l) => l.slice(0, SPECIAL_PER_REFRESH))])];
+  const ids = [...new Set([...top.slice(0, FRONT_PAGE), ...special.flatMap((l) => l.slice(0, SPECIAL_PER_REFRESH)), ...newest.slice(0, NEWEST_PER_REFRESH)])];
   const raws = await Promise.all(ids.map((id) => fetchJson<HnItem | null>(`${API}/item/${id}.json`)));
   const items = raws.map(parseHnItem).filter((i): i is RawItem => i !== null);
-  return Promise.all(items.map(enrichOnce));
+  return Promise.all(items.map(withArticleMeta(FEED_PREVIEW_MS)));
 }
 
 const ALGOLIA_CURSOR = "algolia:";
@@ -151,13 +142,15 @@ export function nextHnCursor(cursor: HnCursor, data: AlgoliaPage, pageSize: numb
   return Number.isFinite(oldest) && oldest !== cursor.before ? { page: 0, before: oldest } : null;
 }
 
-async function algoliaPage(endpoint: "search" | "search_by_date", params: Record<string, string>, cursor: HnCursor) {
+/** `after`: only stories newer than this (epoch seconds). */
+async function algoliaPage(endpoint: "search" | "search_by_date", params: Record<string, string>, cursor: HnCursor, after?: number) {
+  const dates = [...(after ? [`created_at_i>${after}`] : []), ...(cursor.before ? [`created_at_i<${cursor.before}`] : [])];
   const query = new URLSearchParams({
     ...params,
     tags: ALGOLIA_TAGS,
     hitsPerPage: String(SEARCH_PAGE_SIZE),
     page: String(cursor.page),
-    ...(cursor.before ? { numericFilters: `created_at_i<${cursor.before}` } : {}),
+    ...(dates.length > 0 ? { numericFilters: dates.join(",") } : {}),
   });
   const data = await fetchJson<AlgoliaPage>(`https://hn.algolia.com/api/v1/${endpoint}?${query}`);
   const items = (data.hits ?? []).map(parseAlgoliaHit).filter((i): i is RawItem => i !== null);
@@ -180,7 +173,7 @@ export async function fetchHackerNews(cursor: string | null): Promise<Page> {
   const ids = await allIds();
   const slice = ids.slice(offset, offset + PAGE_SIZE);
   const raws = await Promise.all(slice.map((id) => fetchJson<HnItem | null>(`${API}/item/${id}.json`)));
-  const items = await Promise.all(raws.map(parseHnItem).filter((i): i is RawItem => i !== null).map(withArticleMeta));
+  const items = await Promise.all(raws.map(parseHnItem).filter((i): i is RawItem => i !== null).map(withArticleMeta(FEED_PREVIEW_MS)));
   const end = offset + PAGE_SIZE;
   return { items, next: end < ids.length ? String(end) : `${ALGOLIA_CURSOR}0:0` };
 }
@@ -189,27 +182,30 @@ const searchPager = new QueryPager<HnCursor>();
 
 /**
  * Every story whose title matches, then older and older date windows; no cap. Hot: most relevant first;
- * latest: newest first. Questions search their keywords, generic words last. With 3+ keywords, when no title
+ * latest: newest first; top: the last day's. Questions search their keywords, generic words last. With 3+ keywords, when no title
  * has all of them Algolia drops words from the end ("make anime website" -> "anime website"). Every hit is re-checked:
  * Algolia prefix-matches ("ado" finds "adopts"), and a query must never shrink to one loose word ("beat").
  */
 export async function searchHackerNews(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
   const kws = keywords(query);
+  const small = sort === "hot" && kws.length < 3 ? smallWords(query) : [];
   const params = {
-    query: dropOrder(kws).join(" "),
+    // a short query keeps its small words, as on HN itself: "How to Learn Rust" leads, then the other titles with "learn" and "rust"
+    query: small.length > 0 ? query : dropOrder(kws).join(" "),
+    ...(small.length > 0 ? { optionalWords: small.join(",") } : {}),
     restrictSearchableAttributes: "title", // body/url matches are mostly noise
     typoTolerance: "false", // "warning" should not match "Warring"
     ...(kws.length >= 3 ? { removeWordsIfNoResults: "lastWords" } : {}),
   };
   const endpoint = sort === "latest" ? "search_by_date" : "search";
-  const items = await searchPager.page(`${sort}\u0000${query}`, page, (c) => algoliaPage(endpoint, params, c ?? { page: 0, before: null }));
+  const items = await searchPager.page(`${sort}\u0000${query}`, page, (c) => algoliaPage(endpoint, params, c ?? { page: 0, before: null }, sort === "top" ? Math.floor(dayAgo() / 1000) : undefined));
   // Algolia also prefix-matches ("ado" finds "adopts"): keep whole words, plurals ("LLMs") and accented forms ("Pokémon")
   const patterns = kws.map((k) => wordPattern(foldAccents(k), "iu"));
   const found =
     kws.length >= 3
       ? filterByQuery(items, (i) => i.title, query)
       : items.filter((i) => containsPhrase(i.title, kws.join(" ")) || patterns.every((re) => re.test(foldAccents(i.title))));
-  return Promise.all(found.map(withArticleMeta)); // the linked articles' preview images, as on the feed
+  return Promise.all(found.map(withArticleMeta(READER_PREVIEW_MS))); // the linked articles' preview images, as on the feed
 }
 
 // ---- live stream ----
@@ -251,11 +247,11 @@ export function watchHackerNews(push: (items: RawItem[]) => void): () => void {
     const ids = await fetchJson<number[]>(`${API}/newstories.json`);
     const fresh = known ? freshIds(known, ids) : [];
     const raws = await Promise.all(fresh.map((id) => fetchJson<HnItem | null>(`${API}/item/${id}.json`).catch(() => null)));
-    // items that failed or are not readable yet stay unknown, so the next change retries them
-    const missing = new Set(fresh.filter((_, i) => raws[i] === null));
-    known = new Set(ids.filter((id) => !missing.has(id)));
+    // items that failed, are not readable yet or came past LIVE_MAX_NEW stay unknown, so the next change retries them
+    const read = new Set(fresh.filter((_, i) => raws[i] !== null));
+    known = new Set(known ? ids.filter((id) => known!.has(id) || read.has(id)) : ids);
     if (fresh.length === 0) return;
-    push(await Promise.all(raws.map(parseHnItem).filter((i): i is RawItem => i !== null).map(withArticleMeta)));
+    push(await Promise.all(raws.map(parseHnItem).filter((i): i is RawItem => i !== null).map(withArticleMeta(READER_PREVIEW_MS))));
   };
   void (async () => {
     while (!controller.signal.aborted) {

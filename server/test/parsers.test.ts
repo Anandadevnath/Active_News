@@ -51,6 +51,7 @@ describe("youtube", () => {
     const item = parseEntry({ id: "dQw4w9WgXcQ", title: "T", channel: "C", description: "D", view_count: 9 });
     expect(item).toMatchObject({ author: "C", video: { kind: "youtube", id: "dQw4w9WgXcQ" }, metrics: { views: 9 } });
     expect(parseEntry({ title: "no id" })).toBeNull();
+    expect(parseEntry({ id: "dQw4w9WgXcQ", title: "T", timestamp: 1_795_687_486 })!.publishedAt).toBe("2026-11-26T10:04:46.000Z"); // yt-dlp's own date
   });
 
   it("turns YouTube's relative upload times into dates", () => {
@@ -96,6 +97,33 @@ describe("search matching", () => {
     expect(matchesQuery("Without further ado, the Ado concert", "ado")).toBe(true);
     expect(matchesQuery("one 日本語のテキスト piece", "one piece")).toBe(false); // letters of any script are not a separator
     expect(matchesQuery("I picked the last one. Piece by piece", "one piece")).toBe(false); // nor a sentence break
+  });
+
+  it.each([
+    // names keep their small words, or go without them
+    ["game of thrones", "Game of Thrones creator speaks", true],
+    ["the last of us", "The Last of Us season 3", true],
+    ["the last of us", "The last bus for us", false],
+    // a question's words, or two subjects joined by a small word, count in any order
+    ["how to learn rust", "Rust in 10 minutes: learning the borrow checker", true],
+    ["how to learn rust", "How to learn Go", false],
+    ["war in ukraine", "Ukraine: day 1,400 of the war", true],
+    // letters of other scripts stay whole, with their marks; Latin accents and apostrophes are optional
+    ["বাংলাদেশ", "বাংলাদেশের বাজেট", true],
+    ["বাংলাদেশ", "বাংলা গান", false],
+    ["pokemon go", "Pokémon GO update", true],
+    ["assassins creed", "Assassin’s Creed Hexe", true],
+    // typed punctuation, and numbers written with or without a gap
+    ["node.js", "Node.js 26 is out", true],
+    ["c++", "What C++26 brings", true],
+    ["c++", "Learn C in a week", false],
+    ["gta 6", "GTA6 trailer 3", true],
+    ["gta6", "GTA 6 trailer 3", true],
+    ["gta 6", "GTA 60 FPS mod", false],
+    ["spider-man", "Spiderman 4", true],
+  ])("search for %j: %j is a match: %s", async (query, title, expected) => {
+    const { filterByQuery } = await import("../src/feed.js");
+    expect(filterByQuery([title], (t) => t, query).length > 0).toBe(expected);
   });
 
   it("matches every keyword of a question in any order, then drops keywords from the end when nothing does", async () => {

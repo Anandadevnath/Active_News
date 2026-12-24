@@ -106,6 +106,21 @@ describe("4chan search", () => {
   });
 });
 
+describe("4chan Latest", () => {
+  it("keeps a quiet archive's old posts back until the busy one has been read that far", async () => {
+    const posts = (board: string, ...hours: number[]) => hours.map((h) => ({ num: String(h), thread_num: String(h), title: `storm ${board} ${h}`, timestamp: Math.floor(Date.now() / 1000) - h * 3_600, board: { shortname: board } }));
+    const hours = (from: number, count: number) => Array.from({ length: count }, (_, i) => from + i);
+    fetchJson.mockImplementation(async (url: string) => {
+      const { hostname, searchParams: p } = new URL(url);
+      const found = !p.has("text") ? [] : hostname === "desuarchive.org" ? posts("g", ...(p.get("page") === "1" ? hours(1, 25) : hours(26, 5))) : hostname === "arch.b4k.dev" && p.get("page") === "1" ? posts("v", 20, 5_000) : [];
+      return found.length > 0 ? { 0: { posts: found } } : { error: "No results found." };
+    });
+    const old = async (page: number, sort: "latest" | "hot") => (await searchFourchan("storm", page, sort)).map((i) => i.title).filter((t) => t.startsWith("storm v"));
+    expect([await old(0, "latest"), await old(1, "latest")]).toEqual([["storm v 20"], ["storm v 5000"]]);
+    expect(await old(0, "hot")).toEqual(["storm v 20", "storm v 5000"]);
+  });
+});
+
 describe("threadTitle", () => {
   it("drops a general's board tag and replaces a bare tag with the post text", async () => {
     const { threadTitle } = await import("../src/sources/fourchan.js");

@@ -236,6 +236,32 @@ describe("NewsStore pool", () => {
     expect(byUrl["https://a"]!.rising).toBe(false);
   });
 
+  it("keeps a story rising when a deeper page or a live push comes in after the refresh", async () => {
+    let t = 0;
+    let score = 10;
+    let push: (items: RawItem[]) => void = () => {};
+    const store = new NewsStore(
+      {
+        hackernews: {
+          intervalMs: 1000,
+          fetch: async (cursor) => (cursor ? { items: [item("https://deep", 5)], next: null } : { items: [item("https://a", 500), item("https://b", score)], next: "1" }),
+          live: (p) => ((push = p), () => {}),
+        },
+      },
+      () => t,
+    );
+    store.start();
+    await vi.waitFor(() => expect(store.items()).toHaveLength(2));
+    t += 3_600_000;
+    score = 100;
+    await store.refresh("hackernews");
+    await store.loadMore("hackernews");
+    push([item("https://live", 1)]);
+    store.stop();
+    expect(store.items()).toHaveLength(4);
+    expect(store.items().filter((i) => i.rising).map((i) => i.url)).toEqual(["https://b"]);
+  });
+
   it("schedules and stops timers", () => {
     vi.useFakeTimers();
     const source = pagedSource(1, 1);
@@ -372,7 +398,7 @@ describe("Searcher", () => {
       bluesky: { intervalMs: 1000, fetch: async () => ({ items: [], next: null }), search: async () => { throw new Error("NEED_LOGIN"); } },
     } satisfies Partial<Record<Platform, SourceDef>>;
     const result = await new Searcher(new NewsStore(sources), sources).search("x", "all", 0);
-    expect(result).toEqual({ items: [], hasMore: false, errors: [{ platform: "bluesky", error: "NEED_LOGIN" }] });
+    expect(result).toEqual({ items: [], hasMore: true, errors: [{ platform: "bluesky", error: "NEED_LOGIN" }] }); // asked again, it may have some
   });
 });
 

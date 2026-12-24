@@ -15,7 +15,17 @@ import { spaced } from "./spaced.js";
  * Google answers 429 to quick bursts, so requests go one at a time, are cached, and pause after a 429.
  */
 const BASE = "https://news.google.com/rss";
-const LOCALE = "hl=en-US&gl=US&ceid=US:en";
+const EDITION = "hl=en-US&gl=US&ceid=US:en";
+// Google News finds a query only in the edition of its language: the US one has nothing for "বাংলাদেশ"
+const SCRIPT_EDITIONS: readonly (readonly [RegExp, string])[] = [
+  [/\p{Script=Bengali}/u, "hl=bn&gl=BD&ceid=BD:bn"],
+  [/\p{Script=Devanagari}/u, "hl=hi&gl=IN&ceid=IN:hi"],
+  [/\p{Script=Arabic}/u, "hl=ar&gl=EG&ceid=EG:ar"],
+  [/\p{Script=Cyrillic}/u, "hl=ru&gl=RU&ceid=RU:ru"],
+  [/\p{Script=Hangul}/u, "hl=ko&gl=KR&ceid=KR:ko"],
+  [/\p{Script=Hiragana}|\p{Script=Katakana}/u, "hl=ja&gl=JP&ceid=JP:ja"], // before Han: Japanese uses both
+  [/\p{Script=Han}/u, "hl=zh-TW&gl=TW&ceid=TW:zh-Hant"],
+];
 const GAP_MS = 2_000;
 const CACHE_TTL_MS = 5 * 60_000;
 const CACHE_MAX = 200;
@@ -60,7 +70,7 @@ export function parseNewsRss(xml: string): RawItem[] {
     });
 }
 
-const searchUrl = (q: string) => `${BASE}/search?q=${encodeURIComponent(q)}&${LOCALE}`;
+const searchUrl = (q: string) => `${BASE}/search?q=${encodeURIComponent(q)}&${SCRIPT_EDITIONS.find(([script]) => script.test(q))?.[1] ?? EDITION}`;
 const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
 /** Week 1 = the last 7 days, week 2 the 7 before, and so on (`before:` is exclusive, so it ends a day later). */

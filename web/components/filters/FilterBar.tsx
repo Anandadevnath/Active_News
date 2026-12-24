@@ -1,6 +1,6 @@
 "use client";
 
-import { KINDS, type Kind, type Sort } from "@/lib/types";
+import { KINDS, sortsFor, type Filter, type Kind, type Sort } from "@/lib/types";
 
 import { CloseIcon } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
@@ -22,6 +22,8 @@ export interface FilterTag {
 }
 
 interface FilterBarProps {
+  filter: Filter;
+  searching: boolean;
   kind: Kind | undefined;
   sort: Sort;
   tags: FilterTag[];
@@ -30,7 +32,8 @@ interface FilterBarProps {
 }
 
 /** Everything that narrows or orders the stories, in one place above them: type, sort, and what is active. */
-export function FilterBar({ kind, sort, tags, onKind, onSort }: FilterBarProps) {
+export function FilterBar({ filter, searching, kind, sort, tags, onKind, onSort }: FilterBarProps) {
+  const sorts = sortsFor(filter, searching);
   return (
     <div className="mb-6 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4 overflow-x-auto p-1 [scrollbar-width:none]">
@@ -42,7 +45,7 @@ export function FilterBar({ kind, sort, tags, onKind, onSort }: FilterBarProps) 
           ))}
         </div>
         <div role="group" aria-label="Sort by" className="flex gap-1">
-          {SORTS.map((s) => (
+          {SORTS.filter((s) => sorts.includes(s.sort)).map((s) => (
             <button key={s.sort} type="button" className={PLAIN} aria-pressed={sort === s.sort} title={s.title} onClick={() => onSort(s.sort)}>
               {s.label}
             </button>

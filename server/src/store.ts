@@ -1,7 +1,7 @@
 import { EventEmitter } from "node:events";
 
 import { byHeat, interleave, orderOf, keywords, roundsFor, shuffleByHeat, topByShuffledHeat } from "./feed.js";
-import { itemId, rememberEngagement, scoreItems, type Seen } from "./heat.js";
+import { engagement, itemId, rebase, scoreItems, type Baseline } from "./heat.js";
 import type { SourceDef } from "./sources/index.js";
 import { kindOf, type FeedPage, type Filter, type Kind, type NewsItem, Platform, RawItem, Sort, SourceStatus, Suggestion } from "./types.js";
 
@@ -14,7 +14,7 @@ const SNAPSHOT_MAX = 3_000; // stories per platform kept across restarts (best r
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60_000; // older stories beat an empty "offline" tab while the live refresh runs; older than a day is ignored
 const EMPTY_RETRY_MS = 30_000; // a platform with nothing to show retries this soon after a failed refresh, not its full interval
 const SUGGEST_MAX_TITLE = 80;
-const SNAPSHOT_VERSION = 7; // bump when RawItem changes shape, so old files are ignored
+const SNAPSHOT_VERSION = 8; // bump when RawItem changes shape, so old files are ignored
 
 /** The pool on disk, so a restart serves stories at once while the live refreshes run. */
 export interface Snapshot {
@@ -41,7 +41,7 @@ export class NewsStore extends EventEmitter {
   private scored = new Map<Platform, readonly NewsItem[]>();
   private status = new Map<Platform, SourceStatus>();
   private cursors = new Map<Platform, string | null>(); // absent: no deep page fetched yet
-  private engagement = new Map<Platform, Map<string, Seen>>();
+  private baselines = new Map<Platform, Map<string, Baseline>>(); // each story's earlier engagement: "rising" is what grew most since
   private loading = new Map<Platform, Promise<void>>();
   private combined: readonly NewsItem[] | null = null;
   // keyed by the scored list itself: a rescore makes a new list, so the old entry is simply collected
@@ -177,7 +177,7 @@ export class NewsStore extends EventEmitter {
     for (const p of this.platforms()) {
       const items = (Array.isArray(snap.pools?.[p]) ? snap.pools[p] : []).filter((i) => typeof i?.url === "string" && typeof i.title === "string");
       if (items.length === 0 || this.pools.has(p)) continue;
-      this.merge(p, items, 0, false);
+      this.merge(p, items, 0, false, snap.at);
       this.setStatus(p, { count: this.pools.get(p)?.size ?? 0, updatedAt: new Date(snap.at).toISOString() });
     }
   }
@@ -200,8 +200,8 @@ export class NewsStore extends EventEmitter {
     this.emit("status", next);
   }
 
-  private merge(platform: Platform, page: RawItem[], start: number, replace: boolean): number {
-    const at = this.now();
+  /** `at`: when the page was read. */
+  private merge(platform: Platform, page: RawItem[], start: number, replace: boolean, at = this.now()): number {
     const current = this.pools.get(platform) ?? new Map<string, Entry>();
     const fresh = new Map(page.map((raw, i) => [itemId(raw), { raw, rank: start + i }]));
     const kept = replace ? [...current].filter(([id]) => fresh.has(id)) : [...current];
@@ -214,14 +214,23 @@ export class NewsStore extends EventEmitter {
     }
     const pruned = [...next].sort(([, a], [, b]) => b.lastSeen - a.lastSeen || a.rank - b.rank).slice(0, MAX_POOL);
     this.pools.set(platform, new Map(pruned));
-    this.rescore(platform, at);
+    this.rescore(platform, fresh, at);
     return added;
   }
 
-  private rescore(platform: Platform, at: number): void {
+  /** `read`: the stories just read, at `at`; the others were not looked at, so they keep their readings. */
+  private rescore(platform: Platform, read: ReadonlyMap<string, unknown>, at: number): void {
     const entries = [...(this.pools.get(platform)?.values() ?? [])].sort((a, b) => a.rank - b.rank);
-    const items = scoreItems(entries.map((e) => e.raw), this.engagement.get(platform) ?? new Map(), at);
-    this.engagement.set(platform, rememberEngagement(items, at));
+    const old = this.baselines.get(platform);
+    const baselines = new Map(
+      entries.map(({ raw }) => {
+        const id = itemId(raw);
+        const known = old?.get(id);
+        return [id, known && !read.has(id) ? known : rebase(known, { engagement: engagement(raw.metrics), at })];
+      }),
+    );
+    this.baselines.set(platform, baselines);
+    const items = scoreItems(entries.map((e) => e.raw), baselines, this.now(), { ranked: this.sources[platform]?.ranked, lastSeen: entries.map((e) => e.lastSeen) });
     this.scored.set(platform, items.sort(byHeat));
     this.combined = null;
     this.fixed.clear();

@@ -36,6 +36,7 @@ export function parseMetaImage(html: string, pageUrl: string): string | null {
   }
 }
 
+const META_MAX = 5_000;
 const articleSlot = limiter(ARTICLE_CONCURRENCY); // shared by every source, so a refresh of hundreds of links queues
 
 /** The page up to </head>: the meta tags live there, and parsing the body would only cost memory. */
@@ -44,21 +45,34 @@ function headOf(html: string): string {
   return end >= 0 ? html.slice(0, end) : html;
 }
 
-/** Fill a missing description and/or preview image from the linked article's meta tags. */
-export async function withArticleMeta(item: RawItem): Promise<RawItem> {
+interface Meta {
+  description: string;
+  thumbnail: string | null;
+}
+const metas = new Map<string, Promise<Meta>>(); // one read per article: a feed lists the same stories on every refresh
+
+function metaOf(url: string): Promise<Meta> {
+  const known = metas.get(url);
+  if (known) return known;
+  const meta = articleSlot(async () => headOf(await fetchPublicText(url, ARTICLE_TIMEOUT_MS, ARTICLE_MAX_BYTES)))
+    .then((head) => ({ description: parseMetaDescription(head), thumbnail: parseMetaImage(head, url) }))
+    .catch(() => ({ description: "", thumbnail: null })); // article sites fail often; the story still shows without them
+  metas.set(url, meta);
+  if (metas.size > META_MAX) metas.delete(metas.keys().next().value!);
+  return meta;
+}
+
+/**
+ * Fill a missing description and/or preview image from the linked article's meta tags, waiting at most `waitMs`.
+ * A slower article is still read to the end, so the story has its picture the next time it is listed.
+ */
+export const withArticleMeta = (waitMs: number) => async (item: RawItem): Promise<RawItem> => {
   const needsText = !item.description;
   const needsImage = !item.thumbnail && !item.video;
   if ((!needsText && !needsImage) || item.url === item.discussionUrl || !URL.canParse(item.url)) return item; // one bad link must not fail the page
   const host = new URL(item.url).hostname;
   if (BLOCKED_HOSTS.some((h) => host === h || host.endsWith(`.${h}`))) return item;
-  try {
-    const head = await articleSlot(async () => headOf(await fetchPublicText(item.url, ARTICLE_TIMEOUT_MS, ARTICLE_MAX_BYTES)));
-    return {
-      ...item,
-      description: needsText ? parseMetaDescription(head) : item.description,
-      thumbnail: needsImage ? parseMetaImage(head, item.url) : item.thumbnail,
-    };
-  } catch {
-    return item; // article sites fail often; the story still shows without them
-  }
-}
+  const meta = await Promise.race([metaOf(item.url), new Promise<null>((r) => setTimeout(() => r(null), waitMs).unref())]);
+  if (!meta) return item;
+  return { ...item, description: needsText ? meta.description : item.description, thumbnail: needsImage ? meta.thumbnail : item.thumbnail };
+};

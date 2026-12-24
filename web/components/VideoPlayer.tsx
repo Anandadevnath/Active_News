@@ -6,7 +6,6 @@ import { useRef, useState, type ImgHTMLAttributes, type MouseEvent, type Pointer
 import { isYoutubeId, safeUrl } from "@/lib/format";
 import type { Video } from "@/lib/types";
 
-import { PlayIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
 
 interface VideoPlayerProps {
@@ -61,31 +60,29 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
     const src = safeUrl(video.url);
     if (!src) return null;
     return (
-      <video
-        className={`${MEDIA} object-contain`}
+      <button
+        type="button"
+        className={`${MEDIA} cursor-pointer ${FOCUS}`}
+        aria-label={`Play video: ${title}`}
         data-previewing={preview || undefined}
-        controls
-        muted
-        loop
-        playsInline
-        preload="none"
         onPointerEnter={(e) => {
-          const el = e.currentTarget; // React clears currentTarget once the handler returns, before the delay ends
+          const el = e.currentTarget.querySelector("video"); // React clears currentTarget once the handler returns, before the delay ends
           startPreview(e, () => {
             setPreview(true);
-            void el.play().catch(() => {});
+            void el?.play().catch(() => {});
           });
         }}
         onPointerLeave={(e) => {
-          const el = e.currentTarget;
+          const el = e.currentTarget.querySelector("video");
           stopPreview(() => {
             setPreview(false);
-            if (el.muted) el.pause(); // a reader who turned the sound on is watching, not previewing
+            el?.pause();
           });
         }}
-        poster={poster}
-        src={src}
-      />
+        onClick={(e) => onOpen?.(e)}
+      >
+        <video className="size-full object-contain" muted loop playsInline preload={poster ? "none" : "metadata"} poster={poster} src={src} />
+      </button>
     );
   }
 
@@ -97,7 +94,7 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
     return (
       <button
         type="button"
-        className={`${MEDIA} group relative cursor-pointer ${FOCUS}`}
+        className={`${MEDIA} relative cursor-pointer ${FOCUS}`}
         aria-label={`Play video: ${title}`}
         data-previewing={preview || undefined}
         onPointerEnter={(e) => startPreview(e, () => setPreview(true))}
@@ -127,12 +124,6 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
             referrerPolicy="strict-origin-when-cross-origin"
           />
         )}
-        <span
-          aria-hidden="true"
-          className={`absolute inset-0 m-auto grid h-12 w-16 place-items-center rounded-xl border border-white/20 bg-black/55 text-white shadow-lg backdrop-blur-md transition-opacity duration-200 ${preview ? "opacity-0" : "opacity-100"}`}
-        >
-          <PlayIcon className="size-6" />
-        </span>
       </button>
     );
   }

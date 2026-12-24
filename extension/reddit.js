@@ -7,25 +7,32 @@ import { parseHTML } from "./vendor/x-signer.js";
 export const WEB = "https://www.reddit.com";
 const POST_ID_RE = /^t3_[a-z0-9]{1,16}$/;
 const SEARCH_CURSOR_RE = /^[\w+/=-]{1,8000}$/; // Reddit's own opaque cursor
+const FEEDS = "/svc/shreddit/feeds/";
+const MORE_RE = /^\/svc\/shreddit\/feeds\/[\w-]{1,60}\?[\w%=&.~+-]{1,8000}$/; // a "load more" address on a feed page
 const PICTURE_RE = /^https:\/\/(i|preview|external-preview)\.redd\.it\/(?!snoovatar)/;
 
-/** `f:<distance>:<post id>` as the feed address; null = the first page; undefined = refused. */
-export function feedUrl(after) {
+/** `f:<distance>:<post id>` or `n:<load more address>` (newest first) as the feed address; null = the first page; undefined = refused. */
+export function feedUrl(after, sort) {
   const params = new URLSearchParams({ feed: "for-you" });
-  if (after !== null && after !== undefined) {
+  if (after === null || after === undefined) {
+    if (sort === "latest") return `${WEB}/new/?feed=home`;
+  } else {
+    if (typeof after === "string" && after.startsWith("n:")) return MORE_RE.test(after.slice(2)) ? `${WEB}${after.slice(2)}` : undefined;
     const [, distance, id] = /^f:(\d{1,6}):(\w+)$/.exec(after) ?? [];
     if (!id || !POST_ID_RE.test(id)) return undefined;
     params.set("after", btoa(id));
     params.set("cursor", btoa(id));
     params.set("distance", distance);
   }
-  return `${WEB}/svc/shreddit/feeds/interest-home-feed?${params}`;
+  return `${WEB}${FEEDS}interest-home-feed?${params}`;
 }
+
+// Reddit's own search orders; without one it answers by relevance
+const SEARCH_SORTS = new Map([["latest", { sort: "new" }], ["rising", { sort: "hot" }], ["top", { sort: "top", t: "day" }], ["discussed", { sort: "comments" }]]);
 
 /** `s:<cursor>` as the search address; null = the first page; undefined = refused. */
 export function searchUrl(query, sort, after) {
-  const params = new URLSearchParams({ q: query, type: "posts" });
-  if (sort === "latest") params.set("sort", "new");
+  const params = new URLSearchParams({ q: query, type: "posts", ...SEARCH_SORTS.get(sort) });
   if (after === null || after === undefined) return `${WEB}/search/?${params}`;
   if (typeof after !== "string" || !after.startsWith("s:") || !SEARCH_CURSOR_RE.test(after.slice(2))) return undefined;
   params.set("cursor", after.slice(2));
@@ -123,27 +130,33 @@ function unique(posts) {
   return posts.filter((p) => p !== null && !seen.has(p.url) && seen.add(p.url));
 }
 
-/** The query of the page's own "load more" address, or null on the last page. */
-function moreParams(document, path) {
-  const src = [...document.querySelectorAll("faceplate-partial[src]")].map((p) => p.getAttribute("src")).find((s) => s.startsWith(path));
-  return src ? new URL(src, WEB).searchParams : null;
+/** The page's own "load more" address, or null on the last page. */
+const moreAddress = (document, path) => [...document.querySelectorAll("faceplate-partial[src]")].map((p) => p.getAttribute("src")).find((s) => s.startsWith(path)) ?? null;
+const paramsOf = (address) => (address ? new URL(address, WEB).searchParams : null);
+
+/** Base64 text; "" when it is something else: the page's posts are good without its cursor. */
+function decoded(value) {
+  try {
+    return atob(value ?? "");
+  } catch {
+    return "";
+  }
 }
 
 /** A page of the home feed as NewsItems plus the next cursor. */
-export function feedItems(html, now = Date.now()) {
+export function feedItems(html, sort, now = Date.now()) {
   const { document } = parseHTML(html);
-  const more = moreParams(document, "/svc/shreddit/feeds/");
-  const id = /^[\w+/=]+$/.test(more?.get("after") ?? "") ? atob(more.get("after")) : "";
-  return {
-    items: scoreRaw(unique([...document.querySelectorAll("shreddit-post")].map(parsePost)), now),
-    next: POST_ID_RE.test(id) ? `f:${Number(more.get("distance")) || 0}:${id}` : null,
-  };
+  const address = moreAddress(document, FEEDS);
+  const more = paramsOf(address);
+  const id = decoded(more?.get("after"));
+  const next = sort === "latest" ? (MORE_RE.test(address ?? "") ? `n:${address}` : null) : POST_ID_RE.test(id) ? `f:${Number(more.get("distance")) || 0}:${id}` : null;
+  return { items: scoreRaw(unique([...document.querySelectorAll("shreddit-post")].map(parsePost)), now), next };
 }
 
 /** A page of search results as NewsItems plus the next cursor. */
 export function searchItems(html, now = Date.now()) {
   const { document } = parseHTML(html);
-  const cursor = moreParams(document, "/svc/shreddit/search/")?.get("cursor") ?? "";
+  const cursor = paramsOf(moreAddress(document, "/svc/shreddit/search/"))?.get("cursor") ?? "";
   const units = document.querySelectorAll('[data-testid="search-post-with-content-preview"], [data-testid="search-post-unit"]');
   const items = scoreRaw(unique([...units].map(parseResult)), now);
   return { items, next: units.length > 0 && SEARCH_CURSOR_RE.test(cursor) ? `s:${cursor}` : null };

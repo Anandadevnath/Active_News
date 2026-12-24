@@ -21,10 +21,21 @@ export function decodeEntities(text) {
     .replace(/&(\w+);/g, (m, name) => ENTITIES[name] ?? m);
 }
 
+/** The first value stored under `key` anywhere in `o` that passes `ok`. */
+export function find(o, key, ok = () => true, depth = 0) {
+  if (!o || typeof o !== "object" || depth > 18) return undefined;
+  if (!Array.isArray(o) && key in o && ok(o[key])) return o[key];
+  for (const v of Array.isArray(o) ? o : Object.values(o)) {
+    const hit = v && typeof v === "object" ? find(v, key, ok, depth + 1) : undefined;
+    if (hit !== undefined) return hit;
+  }
+  return undefined;
+}
+
 /** Any platform's parsed posts -> NewsItems: id, rank and heat (0-100 on this page). */
 export function scoreRaw(items, now = Date.now()) {
   const raw = items.map((item, rank) => {
-    const eng = (item.metrics.score ?? 0) + 2 * (item.metrics.comments ?? 0);
+    const eng = (item.metrics.score ?? 0) + 2 * (item.metrics.comments ?? 0) + (item.metrics.views ?? 0) / 100;
     const t = item.publishedAt ? Date.parse(item.publishedAt) : NaN;
     const age = Number.isNaN(t) ? UNKNOWN_AGE_HOURS : Math.max(0, (now - t) / 3_600_000);
     return { item, rank, heat: eng > 0 ? eng / (age + 2) ** GRAVITY : 1 / (rank + 1) };

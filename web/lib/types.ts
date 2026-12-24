@@ -25,6 +25,13 @@ export type Filter = Platform | "all";
 export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
 export type Sort = (typeof SORTS)[number];
 
+// orders a platform gives nothing to sort by: YouTube and Google Trends tell no comment counts, news sites and Product Hunt no counts at all
+const NO_DATA: Partial<Record<Filter, readonly Sort[]>> = { youtube: ["discussed"], trends: ["discussed"], github: ["discussed"], news: ["rising", "discussed"], producthunt: ["rising", "top", "discussed"] };
+const NO_DATA_IN_FEED: Partial<Record<Filter, readonly Sort[]>> = { github: ["latest"], substack: ["rising", "top", "discussed"] }; // their searches do tell
+
+/** The orders a tab can really show. */
+export const sortsFor = (filter: Filter, searching: boolean): Sort[] => SORTS.filter((s) => !NO_DATA[filter]?.includes(s) && (searching || !NO_DATA_IN_FEED[filter]?.includes(s)));
+
 export type Video = { kind: "youtube"; id: string } | { kind: "file"; url: string };
 
 export interface Metrics {
@@ -48,6 +55,40 @@ export interface NewsItem {
   rank: number;
   heat: number;
   rising: boolean;
+}
+
+const timeOf = (i: NewsItem): number => (i.publishedAt ? Date.parse(i.publishedAt) || 0 : 0);
+const engagement = ({ metrics: m }: NewsItem): number => (m.score ?? 0) + 2 * (m.comments ?? 0) + (m.views ?? 0) / 100;
+
+/** One platform's posts with their heat over all of them, as `scoreItems` in server/src/heat.ts works it out: the extension's only compares the posts of one page. */
+export function rescored(items: readonly NewsItem[], now: number): NewsItem[] {
+  const raw = items.map((i) => engagement(i) / ((timeOf(i) ? Math.max(0, (now - timeOf(i)) / 3_600_000) : 6) + 2) ** 1.5);
+  const max = Math.max(...raw, Number.EPSILON);
+  return items.map((item, rank) => ({ ...item, rank, heat: Math.round((100 * raw[rank]!) / max) }));
+}
+
+/** Browser-side copy of `orderOf` in server/src/feed.ts, for the posts the extension reads. */
+export function postOrder(sort: Exclude<Sort, "hot">, now: number): (a: NewsItem, b: NewsItem) => number {
+  const byHeat = (a: NewsItem, b: NewsItem) => b.heat - a.heat || a.rank - b.rank || a.platform.localeCompare(b.platform);
+  const fresh = (i: NewsItem, hours: number) => (timeOf(i) > now - hours * 3_600_000 ? 1 : 0);
+  if (sort === "latest") return (a, b) => timeOf(b) - timeOf(a) || byHeat(a, b);
+  if (sort === "rising") return (a, b) => Number(b.rising) - Number(a.rising) || fresh(b, 6) - fresh(a, 6) || byHeat(a, b);
+  if (sort === "top") return (a, b) => fresh(b, 24) - fresh(a, 24) || engagement(b) - engagement(a) || byHeat(a, b);
+  return (a, b) => (b.metrics.comments ?? 0) - (a.metrics.comments ?? 0) || byHeat(a, b);
+}
+
+/** `extras` put into `list`: each before the first story of `page` that ranks below it, or after the page's last one. */
+export function placeInOrder(list: readonly NewsItem[], page: readonly NewsItem[], extras: readonly NewsItem[], order: (a: NewsItem, b: NewsItem) => number): NewsItem[] {
+  const ids = new Set(page.map((i) => i.id));
+  const last = list.findLastIndex((i) => ids.has(i.id));
+  const waiting = [...extras].sort(order);
+  const placed = list.flatMap((item, at) => {
+    if (!ids.has(item.id)) return [item];
+    const below = waiting.findIndex((e) => order(e, item) > 0);
+    const before = waiting.splice(0, below < 0 ? waiting.length : below);
+    return [...before, item, ...(at === last ? waiting.splice(0) : [])];
+  });
+  return [...placed, ...waiting];
 }
 
 export interface SourceStatus {
@@ -137,7 +178,14 @@ export function fixHint(error: string): string | null {
   if (error.includes("Instagram 404")) return "Instagram answered a login wall. Check INSTAGRAM_SESSION_ID in server/.env, or that the account exists.";
   if (error.includes("X_AUTH_TOKEN")) return "The X login expired or was rejected. Copy fresh auth_token and ct0 cookies into server/.env (see the README).";
   if (error.includes("X rate limit")) return "X is throttling this session. It retries on its own in a few minutes.";
+  if (error.includes("api.github.com")) return "GitHub allows 10 searches a minute from one network. It works again within a minute.";
   return null;
+}
+
+/** Why a search page is empty when a platform failed, which is not the end of the results. In "All" the first page may find nothing with a platform missing. */
+export function searchFailure(page: SearchPage, filter: Filter, n: number): string | null {
+  if (page.items.length > 0 || page.errors.length === 0 || (filter === "all" && n === 0)) return null;
+  return page.errors.map((e) => fixHint(e.error) ?? `${PLATFORM_LABEL[e.platform]}: ${e.error}`).join(" ");
 }
 
 export const KINDS = ["video", "post"] as const;

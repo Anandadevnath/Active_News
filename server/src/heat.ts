@@ -6,10 +6,23 @@ const UNKNOWN_AGE_HOURS = 6;
 const GRAVITY = 1.5;
 const RISING_TOP_N = 3;
 const MS_PER_HOUR = 3_600_000;
+/** Growth is measured over at least this long: within one minute, a single upvote would read as 60 an hour. */
+const GROWTH_WINDOW_MS = 15 * 60_000;
 
+/** One reading of a story's engagement. */
 export interface Seen {
   engagement: number;
-  at: number; // epoch ms of the refresh that saw it
+  at: number; // epoch ms
+}
+
+/** The reading a story's growth is measured from, and the later one that replaces it once that is old enough itself. */
+export interface Baseline extends Seen {
+  next: Seen;
+}
+
+export function rebase(old: Baseline | undefined, reading: Seen): Baseline {
+  if (!old) return { ...reading, next: reading };
+  return reading.at - old.next.at >= GROWTH_WINDOW_MS ? { ...old.next, next: reading } : old;
 }
 
 export function engagement(m: Metrics): number {
@@ -20,27 +33,28 @@ export function itemId(item: RawItem): string {
   return `${item.platform}:${item.url}`;
 }
 
-function ageHours(publishedAt: string | null, now: number): number {
+function ageHours(publishedAt: string | null, now: number, unlisted: number): number {
   const t = publishedAt ? Date.parse(publishedAt) : NaN;
-  return Number.isNaN(t) ? UNKNOWN_AGE_HOURS : Math.max(0, (now - t) / MS_PER_HOUR);
+  return Number.isNaN(t) ? UNKNOWN_AGE_HOURS + unlisted : Math.max(0, (now - t) / MS_PER_HOUR);
 }
 
 /**
  * Score one platform's items. Heat = the larger of
  *   - engagement per hour of age (with gravity), and
- *   - measured engagement growth per hour since the previous refresh,
+ *   - measured engagement growth per hour since the reading in `previous`,
  * normalised so the hottest item on the platform is 100. Items without any
- * metrics fall back to the platform's own ranking order.
+ * metrics, and every item of a `ranked` platform, go by the platform's own order.
+ * `lastSeen`: when the platform last listed each item; one without a date or metrics cools down from then on.
  */
-export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<string, Seen>, now: number): NewsItem[] {
+export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<string, Seen>, now: number, { ranked = false, lastSeen = [] }: { ranked?: boolean; lastSeen?: readonly number[] } = {}): NewsItem[] {
   const measured = items.map((item, rank) => {
     const id = itemId(item);
     const eng = engagement(item.metrics);
     const before = previous.get(id);
-    const hours = before ? Math.max((now - before.at) / MS_PER_HOUR, 1 / 60) : 0;
-    const growth = before ? (eng - before.engagement) / hours : 0;
-    const base = eng > 0 ? eng / (ageHours(item.publishedAt, now) + 2) ** GRAVITY : 1 / (rank + 1);
-    return { item, id, rank, growth, raw: Math.max(base, growth) };
+    const growth = before ? ((eng - before.engagement) * MS_PER_HOUR) / Math.max(now - before.at, GROWTH_WINDOW_MS) : 0;
+    const unlisted = Math.max(0, now - (lastSeen[rank] ?? now)) / MS_PER_HOUR;
+    if (ranked || eng <= 0) return { item, id, rank, growth, raw: 1 / ((rank + 1) * (1 + unlisted)) };
+    return { item, id, rank, growth, raw: Math.max(eng / (ageHours(item.publishedAt, now, unlisted) + 2) ** GRAVITY, growth) };
   });
 
   const maxRaw = Math.max(...measured.map((m) => m.raw), Number.EPSILON);
@@ -59,8 +73,4 @@ export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<stri
     heat: Math.round((100 * raw) / maxRaw),
     rising: risingIds.has(id),
   }));
-}
-
-export function rememberEngagement(items: readonly NewsItem[], now: number): Map<string, Seen> {
-  return new Map(items.map((i) => [i.id, { engagement: engagement(i.metrics), at: now }]));
 }

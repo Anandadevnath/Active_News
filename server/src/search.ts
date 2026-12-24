@@ -1,4 +1,4 @@
-import { byHeat, dedupe, filterByQuery, isAuthor, keywords, namedMatch, orderOf, relevance } from "./feed.js";
+import { byHeat, dedupe, filterByQuery, hasTyped, isAuthor, keywords, namedMatch, orderOf, relevance } from "./feed.js";
 import { scoreItems } from "./heat.js";
 import { LatestMerge, type StreamKey, type StreamRead } from "./latest.js";
 import { SearchCache } from "./search-cache.js";
@@ -14,6 +14,7 @@ const CACHE_MAX = 100;
 const LATEST_TTL_MS = 10 * 60_000; // a Latest search keeps its place while the reader scrolls
 const LATEST_MAX = 50;
 const QUICK_MS = 1_500; // a `fast` request answers by then with what the quick platforms found
+const FULL_PAGE = 15; // a pill's own order that finds fewer than this leaves room for the platform's best matches
 // One platform's results for (query, sort, page), shared by every reader and by "all" and single-platform searches.
 // Platforms read through one logged-in account (X allows 50 searches per 15 min) keep results longer.
 const PLATFORM_TTL_MS = 10 * 60_000;
@@ -37,13 +38,13 @@ interface PageRun {
 function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   return Promise.race([
     promise,
-    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${ms / 1000}s`)), ms).unref()),
+    new Promise<T>((_, reject) => setTimeout(() => reject(new Error(`timed out after ${Math.round(ms / 1000)}s`)), ms).unref()),
   ]);
 }
 
 /**
  * Search = matching stories already collected (instant) + live search on each platform that has one.
- * Hot results are cached for two minutes per (query, filter, page) to avoid hammering the platforms;
+ * Results are cached for two minutes per (query, filter, pill, page) to avoid hammering the platforms;
  * Latest keeps one newest-first merge per (query, filter) while the reader scrolls.
  * The page after the one served is built in the background, so scrolling rarely waits.
  */
@@ -66,14 +67,45 @@ export class Searcher {
     return filterByQuery(this.store.items(filter, undefined, sort), (i) => `${i.title} ${i.description} ${i.author}`, query);
   }
 
-  /** One platform's live results, scored. No age cut: like each platform's own search; heat ranks recent, active posts first. */
-  private async searchPlatform(platform: Platform, query: string, page: number, sort: Sort): Promise<NewsItem[]> {
+  /** One platform's answer in one order. */
+  private async searchPlatform(platform: Platform, query: string, page: number, sort: Sort, ms = SEARCH_TIMEOUT_MS): Promise<RawItem[]> {
     const key = `${sort}\u0000${page}\u0000${query.trim().toLowerCase()}`;
     // urgently: a reader is waiting, so its requests go ahead of feed polling on the rate-limited queues
     // the reader waits at most SEARCH_TIMEOUT_MS; a slower search (a busy archive, a backup) still finishes into the
     // cache, so the same search a moment later answers at once
-    const raw = await withTimeout(this.platformCache(platform).get(key, () => urgently(() => this.sources[platform]!.search!(query, page, sort))), SEARCH_TIMEOUT_MS);
-    return scoreItems(raw, new Map(), this.now());
+    return withTimeout(this.platformCache(platform).get(key, () => urgently(() => this.sources[platform]!.search!(query, page, sort))), ms);
+  }
+
+  /** The order a pill asks a platform for: its own; for the pills about now (Top today, Rising) else the newest posts; else the best matches. */
+  private orderFor(platform: Platform, sort: Sort): Sort {
+    const orders = this.sources[platform]!.orders ?? [];
+    if (orders.includes(sort)) return sort;
+    return (sort === "top" || sort === "rising") && orders.includes("latest") ? "latest" : "hot";
+  }
+
+  /**
+   * One platform's live results for a pill, scored together. The best matches of all time come along, page by page, only
+   * where the pill's own order failed or left its first page thin: a quiet topic. No age cut: like each platform's own
+   * search; heat ranks recent, active posts first.
+   */
+  private async live(platform: Platform, query: string, page: number, sort: Sort): Promise<LiveResult> {
+    const order = this.orderFor(platform, sort);
+    const deadline = Date.now() + SEARCH_TIMEOUT_MS; // for both reads together
+    const read = async (n: number, by: Sort) => {
+      const [result] = await Promise.allSettled([this.searchPlatform(platform, query, n, by, Math.max(QUICK_MS, deadline - Date.now()))]);
+      return result;
+    };
+    const reads = [await read(page, order)];
+    if (order !== "hot") {
+      const first = page === 0 ? reads[0]! : await read(0, order); // remembered: no request
+      if (first.status === "rejected" || first.value.length < FULL_PAGE) reads.push(await read(page, "hot"));
+    }
+    const failed = reads.find((r): r is PromiseRejectedResult => r.status === "rejected");
+    return {
+      platform,
+      items: scoreItems(reads.flatMap((r) => (r.status === "fulfilled" ? r.value : [])), new Map(), this.now()),
+      error: !failed ? null : failed.reason instanceof Error ? failed.reason.message : String(failed.reason),
+    };
   }
 
   private platformCache(platform: Platform): SearchCache<RawItem[]> {
@@ -93,7 +125,7 @@ export class Searcher {
    */
   async search(query: string, filter: Filter, page: number, sort: Sort = "hot", fast = false): Promise<SearchPage> {
     const result = await this.ranked(query, filter, page, sort, fast);
-    // rising, top and discussed reorder each page of the best-match search
+    // rising, top and discussed put each page in their own order
     return sort === "hot" || sort === "latest" ? result : { ...result, items: [...result.items].sort(orderOf(sort, this.now())) };
   }
 
@@ -108,47 +140,42 @@ export class Searcher {
   }
 
   private served(result: SearchPage, query: string, filter: Filter, page: number, sort: Sort): SearchPage {
-    if (result.hasMore) void this.run(query, filter, page + 1, sort).full.catch(() => undefined); // next page, ready when the reader scrolls
+    if (result.hasMore && result.items.length > 0) void this.run(query, filter, page + 1, sort).full.catch(() => undefined); // next page, ready when the reader scrolls
     return result;
   }
 
   private run(query: string, filter: Filter, page: number, sort: Sort): PageRun {
-    return sort === "latest" ? this.latest(query, filter, page) : this.hot(query, filter, page);
+    return sort === "latest" ? this.latest(query, filter, page) : this.matches(query, filter, page, sort);
   }
 
-  private hot(query: string, filter: Filter, page: number): PageRun {
-    const key = `${filter}\u0000${page}\u0000${query.toLowerCase()}`;
+  private matches(query: string, filter: Filter, page: number, sort: Sort): PageRun {
+    const key = `${sort}\u0000${filter}\u0000${page}\u0000${query.toLowerCase()}`;
     const hit = this.cache.get(key);
     if (hit && this.now() - hit.at < CACHE_TTL_MS) return hit.run;
 
-    const pool = this.poolMatches(query, filter, "hot");
+    const pool = this.poolMatches(query, filter, sort);
     const platforms = this.searchable(filter);
     const arrived: LiveResult[] = [];
     const build = (): SearchPage => {
       const poolSlice = pool.slice(page * POOL_PAGE, (page + 1) * POOL_PAGE);
       const liveItems = arrived.flatMap((r) => r.items);
+      const errors = arrived.flatMap((r) => (r.error ? [{ platform: r.platform, error: r.error }] : []));
       const items = dedupe([...poolSlice, ...liveItems]);
       // titles only: long 4chan threads and posts contain a query's words scattered through unrelated text
       // ties: the query as a name ("Ado") before the same word in lower case ("without further ado")
       // the query's own channel or account ("Ado") counts as a full match and leads its ties
       const own = new Set(items.filter((i) => isAuthor(i.author, query)).map((i) => i.id));
       const full = keywords(query).length;
-      const score = new Map(items.map((i) => [i.id, (own.has(i.id) ? full : relevance(i.title, query)) * 2 + namedMatch(i.title, query)]));
+      const score = new Map(items.map((i) => [i.id, (own.has(i.id) ? full : relevance(i.title, query)) * 3 + Number(hasTyped(i.title, query)) + namedMatch(i.title, query)]));
       return {
         items: items.sort((a, b) => score.get(b.id)! - score.get(a.id)! || Number(own.has(b.id)) - Number(own.has(a.id)) || byHeat(a, b)),
-        hasMore: pool.length > (page + 1) * POOL_PAGE || liveItems.length > 0,
-        errors: arrived.filter((r) => r.error).map((r) => ({ platform: r.platform, error: r.error! })),
+        hasMore: pool.length > (page + 1) * POOL_PAGE || liveItems.length > 0 || errors.length > 0, // a platform that failed may have more
+        errors,
       };
     };
     const full = Promise.all(
       platforms.map(async (platform) => {
-        let result: LiveResult;
-        try {
-          result = { platform, items: await this.searchPlatform(platform, query, page, "hot"), error: null };
-        } catch (err) {
-          result = { platform, items: [], error: err instanceof Error ? err.message : String(err) };
-        }
-        arrived.push(result);
+        arrived.push(await this.live(platform, query, page, sort));
       }),
     ).then(build);
     const run: PageRun = {
@@ -174,7 +201,7 @@ export class Searcher {
     const pool = this.poolMatches(query, filter, "latest");
     const reads: Partial<Record<StreamKey, StreamRead>> = {
       pool: async (p) => pool.slice(p * POOL_PAGE, (p + 1) * POOL_PAGE),
-      ...Object.fromEntries(this.searchable(filter).map((platform) => [platform, (p: number) => this.searchPlatform(platform, query, p, "latest")])),
+      ...Object.fromEntries(this.searchable(filter).map((platform) => [platform, async (p: number) => scoreItems(await this.searchPlatform(platform, query, p, "latest"), new Map(), this.now())])),
     };
     const merge = new LatestMerge(reads);
     this.latestRuns.delete(key);

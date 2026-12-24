@@ -1,7 +1,7 @@
 // Instagram web JSON -> Active News NewsItem, and the Instagram requests the worker sends. Mirrors parseIgMedia /
 // parseIgFeed / webTokens / profileVariables in server/src/sources/instagram.ts and stripHtml in server/src/media.ts.
 
-import { clip, decodeEntities, scoreRaw } from "./util.js";
+import { clip, decodeEntities, find, scoreRaw } from "./util.js";
 
 export const WEB = "https://www.instagram.com";
 export const GRAPHQL = `${WEB}/api/graphql`;
@@ -16,7 +16,8 @@ export const INSTAGRAM_ACCOUNTS = ["natgeo", "nasa", "bbcnews", "espn", "reuters
 export const HOME_URL = `${WEB}/graphql/query`;
 export const HOME_DOC = "41037008622611514"; // PolarisFeedRootPaginationCachedQuery_subscribe (current web build); `after: null` is the first page
 export const HOME_QUERY = "PolarisFeedRootPaginationCachedQuery_subscribe";
-const HOME_CURSOR_RE = /^h:([A-Za-z0-9+/=_-]{1,20000})?$/;
+const HOME_FEED = "xdt_api__v1__feed__timeline__connection"; // where an answer holds the feed
+const HOME_CURSOR_RE = /^([hn]):([A-Za-z0-9+/=_-]{1,20000})?$/;
 
 const USERNAME_RE = /^[A-Za-z0-9._]{1,30}$/;
 const END_CURSOR_RE = /^[A-Za-z0-9+/=_-]{1,400}$/;
@@ -155,15 +156,15 @@ export function feedItems(data, now = Date.now()) {
   return { items: scoreRaw(page.items, now), next: page.next };
 }
 
-/** The form body the web app posts for one page of the reader's home feed. */
-export function homeBody(tokens, after, deviceId) {
+/** The form body the web app posts for one page of the reader's home feed, or of its "Following" view (newest first). */
+export function homeBody(tokens, { after, variant }, deviceId) {
   const variables = {
     after,
     before: null,
     data: { device_id: deviceId, is_async_ads_double_request: "0", is_async_ads_in_headload_enabled: "0", is_async_ads_rti: "0", rti_delivery_backend: "0" },
-    first: 40, // ~19 real posts a request (12 gives 7: the rest are ads and suggestions), so a screen costs one read
+    first: 50, // ~24 posts of followed accounts a request (12 gives 7), the rest suggested posts and ads. Each request costs ~2 s whatever it asks for
     last: null,
-    variant: "home",
+    variant,
     __relay_internal__pv__PolarisShortDramaEnabledrelayprovider: true,
     __relay_internal__pv__PolarisProductTagIndicatorEnabledrelayprovider: true,
     __relay_internal__pv__PolarisLinksInMediaEnabledrelayprovider: true,
@@ -192,19 +193,37 @@ export function homeBody(tokens, after, deviceId) {
   }).toString();
 }
 
-/** A home-feed answer as NewsItems: posts only (ads, suggestions and the end marker have no `media`), plus the next cursor. */
-export function homeItems(data, now = Date.now()) {
-  const conn = data?.data?.xdt_api__v1__feed__timeline__connection;
-  const posts = (conn?.edges ?? []).map((e) => (e?.node?.media && !e.node.ad ? parseIgMedia(e.node.media) : null)).filter((i) => i !== null);
-  const end = conn?.page_info?.has_next_page ? conn.page_info.end_cursor : null;
-  return { items: scoreRaw(posts, now), next: typeof end === "string" && /^[A-Za-z0-9+/=_-]{1,20000}$/.test(end) ? `h:${end}` : null };
+/** The post of one feed entry: at `media`, or at `explore_story` when Instagram suggests it from an account the reader does not follow. Ads, account cards and the end marker give null. */
+function postOf(node) {
+  const media = node?.media ?? node?.explore_story?.media;
+  return media && !node.ad ? parseIgMedia(media) : null;
 }
 
-/** `h:<cursor>` is a page of the home feed; null = its first page. Anything else is refused (undefined). */
-export function parseHomeCursor(after) {
-  if (after === null || after === undefined) return { after: null };
+/** A home-feed answer as NewsItems, plus the next cursor. */
+export function homeItems(data, variant = "home", now = Date.now()) {
+  const conn = data?.data?.[HOME_FEED];
+  const posts = (conn?.edges ?? []).map((e) => postOf(e?.node)).filter((i) => i !== null);
+  const end = conn?.page_info?.has_next_page ? conn.page_info.end_cursor : null;
+  return { items: scoreRaw(posts, now), next: typeof end === "string" && /^[A-Za-z0-9+/=_-]{1,20000}$/.test(end) ? `${variant === "following" ? "n" : "h"}:${end}` : null };
+}
+
+/** The home feed's first posts out of the logged-in start page, which holds them for its first screen; none when it does not. */
+export function firstScreen(html, now = Date.now()) {
+  for (const [, json] of html.matchAll(/<script type="application\/json"[^>]*>(.*?)<\/script>/gs)) {
+    if (!json.includes(HOME_FEED)) continue;
+    try {
+      const { items } = homeItems({ data: { [HOME_FEED]: find(JSON.parse(json), HOME_FEED) } }, "home", now);
+      if (items.length > 0) return items;
+    } catch {} // not the JSON it was: the feed is asked for as before
+  }
+  return [];
+}
+
+/** `h:<cursor>` is a page of the home feed and `n:<cursor>` one of "Following"; null = the first page of the one the sort asks for. Anything else is refused (undefined). */
+export function parseHomeCursor(after, sort) {
+  if (after === null || after === undefined) return { after: null, variant: sort === "latest" ? "following" : "home" };
   const m = typeof after === "string" ? HOME_CURSOR_RE.exec(after) : null;
-  return m ? { after: m[1] ?? null } : undefined;
+  return m ? { after: m[2] ?? null, variant: m[1] === "n" ? "following" : "home" } : undefined;
 }
 
 // Topic search: the web app's search box (PolarisSearchBoxRefetchableQuery) answers a topic with its top accounts.

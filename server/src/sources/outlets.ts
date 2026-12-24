@@ -15,6 +15,7 @@ import { fetchText } from "./http.js";
 const FEED_TIMEOUT_MS = 10_000;
 const PER_FEED = 20; // newest stories per outlet, so one big feed cannot fill the page
 const FEED_MAX_BYTES = 5 * 1024 * 1024; // a cut-off feed still parses up to where it stops
+const PREVIEW_MS = 5_000; // how long the page waits for its articles' pictures
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
 const TEXT_SELECTORS = ["description", "summary", "content\\:encoded", "content"];
 const HTML_SELECTORS = ["content\\:encoded", "content", "description", "summary"];
@@ -95,5 +96,5 @@ export async function readOutlets(feeds: readonly string[]): Promise<RawItem[]> 
   if (items.length === 0 && feeds.length > 0) {
     throw (pages.find((p) => p.status === "rejected") as PromiseRejectedResult | undefined)?.reason ?? new Error("News sites returned no articles");
   }
-  return Promise.all(items.map(withArticleMeta));
+  return Promise.all(items.map(withArticleMeta(PREVIEW_MS)));
 }

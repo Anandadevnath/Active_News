@@ -72,12 +72,6 @@ export const ExternalIcon = (p: IconProps) => (
   </Svg>
 );
 
-export const PlayIcon = (p: IconProps) => (
-  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...p}>
-    <path d="M8 5.5v13a1 1 0 0 0 1.5.9l10.4-6.5a1 1 0 0 0 0-1.8L9.5 4.6A1 1 0 0 0 8 5.5z" />
-  </svg>
-);
-
 /** The live-signal mark from docs/logo.svg: a dot with broadcast rings. */
 export const LogoMark = (p: IconProps) => (
   <svg viewBox="0 0 120 120" aria-hidden="true" {...p}>

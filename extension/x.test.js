@@ -48,7 +48,13 @@ test("feed cursors: For you pages, then each topic list once; anything else is r
   const list = parseFeedCursor("l:3");
   assert.deepEqual(feedRequest(list).variables.listId, X_LISTS[3]);
   assert.equal(nextFeedCursor({ kind: "list", step: X_LISTS.length - 1 }, "x"), null);
-  for (const bad of ["h:9:abc", "h:1:a b", "l:999", "x", 5, "h:1:", `l:${X_LISTS.length}`]) assert.equal(parseFeedCursor(bad), null, String(bad));
+  const following = parseFeedCursor(null, "latest"); // Latest: the reader's own newest-first timeline, then the lists
+  assert.deepEqual([following.kind, feedRequest(following).op, feedRequest(following).variables.requestContext], ["following", "HomeLatestTimeline", "launch"]);
+  assert.equal(nextFeedCursor(following, "DAAB-c_1="), "n:DAAB-c_1=");
+  assert.equal(feedRequest(parseFeedCursor("n:DAAB-c_1=", "latest")).variables.cursor, "DAAB-c_1=");
+  assert.equal(nextFeedCursor(following, null), "l:0");
+  assert.equal(timelineOf("HomeLatestTimeline", { data: { home: { home_timeline_urt: { instructions: "i" } } } }), "i");
+  for (const bad of ["n:", "n:a b", "h:9:abc", "h:1:a b", "l:999", "x", 5, "h:1:", `l:${X_LISTS.length}`]) assert.equal(parseFeedCursor(bad), null, String(bad));
 });
 
 test("X_LISTS matches the server's interests", () => {
@@ -65,6 +71,8 @@ test("search: Top or Latest by sort, a cursor for the next page, and its own tim
   assert.equal(top.op, "SearchTimeline");
   assert.deepEqual([top.variables.rawQuery, top.variables.product, "cursor" in top.variables], ["ai", "Top", false]);
   assert.deepEqual([searchRequest("ai", "CUR", "latest").variables.product, searchRequest("ai", "CUR", "latest").variables.cursor], ["Latest", "CUR"]);
+  const now = Date.parse("2026-12-24T09:00:00Z");
+  assert.deepEqual(["top", "rising"].map((sort) => [searchRequest("ai", null, sort, now).variables.rawQuery, searchRequest("ai", null, sort, now).variables.product]), [["ai since:2026-12-23", "Top"], ["ai", "Latest"]]);
   const instructions = [{ type: "TimelineAddEntries", entries: [] }];
   assert.equal(timelineOf("SearchTimeline", { data: { search_by_raw_query: { search_timeline: { timeline: { instructions } } } } }), instructions);
 });

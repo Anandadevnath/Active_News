@@ -85,11 +85,55 @@ const STOP_WORDS = new Set(
   "a an the is are was were be been am do does did can could should would will may might i me my you your it its this that these those of to in on at by for from with about and or but what whats why how who which when where".split(" "),
 );
 
+// marks belong to their letters (বাংলাদেশ and हिंदी would fall apart into single letters); "c++" and "c#" are words too
+const WORD = /[\p{L}\p{M}\p{N}'’]+(?:\+\+|#(?![\p{L}\p{N}]))?/gu;
+
+/** Every word of the query in order, lower-case, without punctuation around it, and where it stands in the query. */
+function wordsOf(query: string): { word: string; start: number; end: number }[] {
+  return [...query.toLowerCase().matchAll(WORD)]
+    .map((m) => ({ word: m[0].replace(/’/g, "'").replace(/^'+|'+$/g, ""), start: m.index, end: m.index + m[0].length }))
+    .filter((w) => w.word);
+}
+
 /** The words that carry a query's meaning, lower-case, without punctuation or question words. */
 export function keywords(query: string): string[] {
-  const words = query.toLowerCase().split(/[^\p{L}\p{N}']+/u).map((w) => w.replace(/^'+|'+$/g, "")).filter(Boolean);
+  const words = wordsOf(query).map((w) => w.word);
   const kept = words.filter((w) => !STOP_WORDS.has(w));
   return kept.length > 0 ? kept : words;
+}
+
+/** The query's small words, which a platform may ignore: "how to learn rust" -> how, to. */
+export function smallWords(query: string): string[] {
+  const kws = keywords(query);
+  return wordsOf(query).map((w) => w.word).filter((w) => !kws.includes(w));
+}
+
+/** The query from its first keyword to its last, as typed: "the last of us" -> "last of us", "how to learn rust" -> "learn rust". */
+function phraseOf(query: string): string {
+  const kws = keywords(query);
+  const words = wordsOf(query).filter((w) => kws.includes(w.word));
+  return words.length > 0 ? query.toLowerCase().slice(words[0]!.start, words.at(-1)!.end) : "";
+}
+
+const QUESTION_WORDS = new Set("how what whats why who which when where is are can could do does did should will would".split(" "));
+
+/**
+ * A question ("how to learn rust") or two subjects joined by a small word ("war in ukraine"): its words count in any
+ * order. A name ("one piece", "game of thrones", "where winds meet") counts only as it is written.
+ */
+function isTopic(query: string): boolean {
+  const words = wordsOf(query).map((w) => w.word);
+  if (QUESTION_WORDS.has(words[0] ?? "") && STOP_WORDS.has(words[1] ?? "")) return true;
+  const between = wordsOf(phraseOf(query)).map((w) => w.word).filter((w) => STOP_WORDS.has(w));
+  return between.length > 0 && !between.includes("of");
+}
+
+/** What to ask a platform's own search for: a name with its small words, anything else by its keywords. */
+export function searchText(query: string): { text: string; name: boolean } {
+  const kws = keywords(query);
+  const typed = wordsOf(phraseOf(query)).map((w) => w.word);
+  const name = kws.length <= 2 && typed.length > 1 && !isTopic(query);
+  return { text: (name ? typed : kws).join(" "), name };
 }
 
 // Generic words of how-to questions ("how to make X", "best free X"): kept when they match, dropped first when nothing does
@@ -104,20 +148,23 @@ export function dropOrder(kws: readonly string[]): string[] {
 
 const escapeRegExp = (w: string) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
-/** Accents off, so "pokemon" finds "Pokémon". */
-export const foldAccents = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "");
+/** Latin accents off, so "pokemon" finds "Pokémon"; in other scripts the marks are part of the word. */
+export const foldAccents = (s: string) => (/[\u0080-\uffff]/.test(s) ? s.normalize("NFD").replace(/(\p{Script=Latin})\p{M}+/gu, "$1").normalize("NFC") : s);
 
 /** The keyword as a whole word, or its plural ("llm" finds "LLMs"), never the start of a longer word ("ado" not "adopts"). */
 export const wordPattern = (k: string, flags: string) => new RegExp(`(?<![\\p{L}\\p{N}])${escapeRegExp(k)}(?:s|es|'s)?(?![\\p{L}\\p{N}])`, flags);
 
-/** Every keyword starts a word somewhere in the text, in any order ("price" also matches "prices"). */
-function hasWordStarts(text: string, kws: readonly string[]): boolean {
-  return kws.every((k) => new RegExp(`(^|[^\\p{L}\\p{N}])${escapeRegExp(k)}`, "iu").test(text));
-}
+// apostrophes are optional, straight or curly: "assassins creed" finds "Assassin’s Creed"; so is a gap before a number: "gta6" finds "GTA 6"
+const wordSource = (w: string) =>
+  escapeRegExp(w).replace(/(\p{L}{2})(?=\p{N})/gu, "$1[^\\p{L}\\p{N}.!?]*").replace(/'/g, "['’]?").replace(/(?<!\?)s$/, "['’]?s");
+
+/** The keyword starts a word somewhere in the text ("price" also matches "prices"). */
+const wordStart = (k: string) => new RegExp(`(^|[\\W_])${wordSource(k)}`, "iu");
 
 /** How many of the query's keywords start a word in the text: ranks search results, best match first. */
 export function relevance(text: string, query: string): number {
-  return keywords(query).filter((k) => hasWordStarts(text, [k])).length;
+  const plain = foldAccents(text);
+  return keywords(foldAccents(query)).filter((k) => wordStart(k).test(plain)).length;
 }
 
 /**
@@ -130,16 +177,31 @@ export function namedMatch(text: string, query: string): number {
   return keywords(query).some(capitalized) ? 1 : 0;
 }
 
+/** One or two keywords: the name as typed or without its small words; a topic's two words also apart, in any order. */
+function shortQueryTest(query: string, kws: readonly string[]): (text: string) => boolean {
+  const phrases = [phraseOf(query), kws.join(" ")];
+  // "president of bangladesh" is also the "Bangladesh President"; "last of us" is not "US last week"
+  if (kws.length === 2 && wordsOf(phraseOf(query)).length > 2 && kws.every((k) => k.length > 2)) phrases.push(`${kws[1]} ${kws[0]}`);
+  const names = [...new Set(phrases)].map(phrasePattern);
+  // generic words match by their start ("learn" finds "learning"), the rest whole ("war" is not "warm")
+  const apart = kws.length === 2 && isTopic(query) ? kws.map((k) => (WEAK_WORDS.has(k) ? wordStart(k) : wordPattern(k, "iu"))) : null;
+  return (text) => names.some((re) => re.test(text)) || (apart?.every((re) => re.test(text)) ?? false);
+}
+
 /**
- * Items matching the query. When none has every keyword, keywords are given up in dropOrder and it tries
- * again, down to two: "rice price rising" -> "rice price", "make anime website" -> "anime website" (not "make anime").
+ * Items matching the query. With three keywords or more, when none has them all, keywords are given up in dropOrder and
+ * it tries again, down to two: "rice price rising" -> "rice price", "make anime website" -> "anime website" (not "make anime").
  */
 export function filterByQuery<T>(items: readonly T[], text: (item: T) => string, query: string): T[] {
-  const kws = keywords(query);
-  if (kws.length <= 2) return items.filter((i) => containsPhrase(text(i), kws.join(" ")));
-  const order = dropOrder(kws);
+  const asked = foldAccents(query);
+  const kws = keywords(asked);
+  if (kws.length === 0) return [];
+  const plain = items.map((item) => ({ item, text: foldAccents(text(item)) }));
+  const keep = (test: (text: string) => boolean) => plain.filter((p) => test(p.text)).map((p) => p.item);
+  if (kws.length <= 2) return keep(shortQueryTest(asked, kws));
+  const order = dropOrder(kws).map(wordStart);
   for (let n = order.length; n >= 2; n -= 1) {
-    const hits = items.filter((i) => hasWordStarts(text(i), order.slice(0, n)));
+    const hits = keep((t) => order.slice(0, n).every((re) => re.test(t)));
     if (hits.length > 0) return hits;
   }
   return [];
@@ -150,14 +212,32 @@ export function dedupe(items: readonly NewsItem[]): NewsItem[] {
   return items.filter((i) => (seen.has(i.id) ? false : (seen.add(i.id), true)));
 }
 
+/** The phrase's words in order, whole (the last one also in its plural), with only spaces or punctuation between them. */
+function phrasePattern(phrase: string): RegExp {
+  const words = wordsOf(phrase);
+  const source = words.map((w, n) => {
+    if (n === 0) return wordSource(w.word);
+    const between = phrase.slice(words[n - 1]!.end, w.start);
+    // a sentence break parts two words, unless typed that way ("dr. stone", "node.js"); a hyphen and the gap before a number may be left out ("spiderman", "GTA6")
+    const gap = /[.!?]/.test(between) ? "[^\\p{L}\\p{N}]+" : between === "-" || /^\p{N}/u.test(w.word) ? "[^\\p{L}\\p{N}.!?]*" : "[^\\p{L}\\p{N}.!?]+";
+    return `${gap}${wordSource(w.word)}`;
+  });
+  const last = words.at(-1)?.word ?? "";
+  const plural = last.length > 2 ? "(?:['’]?s)?" : ""; // "it" and "go" have no plural: "its", "goes"
+  const end = /[+#]$/.test(last) ? "" : `${plural}(\\W|$)`; // "c++" also finds "C++26"
+  return new RegExp(words.length > 0 ? `(^|\\W)${source.join("")}${end}` : "(?!)", "iu");
+}
+
 /**
  * The phrase appears as whole words, separated by spaces or punctuation ("one piece" matches "One  Piece!" and
  * "【Ado】シンカ" matches "ado シンカ", but "one of the best pieces" and "one big piece" do not match "one piece").
  */
 export function containsPhrase(text: string, phrase: string): boolean {
-  const words = phrase.trim().split(/\s+/).filter(Boolean).map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  return words.length > 0 && new RegExp(`(^|\\W)${words.join("[^\\p{L}\\p{N}.!?]+")}(\\W|$)`, "iu").test(text);
+  return phrasePattern(foldAccents(phrase).toLowerCase()).test(foldAccents(text));
 }
+
+/** The text has the query as typed, small words and all ("Game of Thrones"): such a result leads equally relevant ones. */
+export const hasTyped = (text: string, query: string): boolean => containsPhrase(text, phraseOf(query));
 
 export function isAuthor(author: string, query: string): boolean {
   return author.replace(/^@/, "").trim().toLowerCase() === query.trim().toLowerCase();

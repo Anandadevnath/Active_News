@@ -31,7 +31,7 @@ YouTube · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · 
 - **Endless scroll.** Every platform pages deeper as you scroll, back through its archive, so the feed and search do not run out.
 - **Five ways to sort.** Hot ranks by how fast stories are being discussed; Rising puts the fastest-growing and newest (6 h) stories first; Top today shows the most liked posts of the last 24 hours; Most discussed shows the most comments and replies; Latest shows the newest posts first. Every sort takes one story per platform per round, so a busy platform cannot bury the rest.
 - **X, Instagram, Facebook, Quora and Reddit through the reader's own browser.** On a computer, the [browser extension](#browser-extension-x-instagram-facebook-quora-and-reddit) reads these with the reader's own logins, so the server needs no accounts and no one account carries every visitor's reading. The extension is optional: without it the other platforms work. Phones cannot install it.
-- **Fresh on every reload.** Each visit shuffles stories of similar heat, and stories you have already seen are hidden for 12 hours (stored in your browser only).
+- **Fresh on every reload.** Each visit shuffles stories of similar heat, and stories you have already seen are hidden from Hot for 12 hours (stored in your browser only). The other orders always show everything.
 - **Shows what each platform has:**
   - videos play in the page (YouTube, plus 4chan clips);
   - posts that link to an article show its preview image;
@@ -42,7 +42,7 @@ YouTube · Hacker News · 4chan · Bluesky · Mastodon · Lemmy · Instagram · 
 - **Suggestions and recent searches.** Titles already collected are suggested as you type; an empty search box lists your recent searches (kept in your browser, with a Clear button).
 - **Shareable searches.** The query lives in the address bar (`?q=`), so a search can be bookmarked or sent to someone.
 - **Fast.** The first search results show in about 1.5 s while slow platforms (X) finish; the next page is prepared while you read. A full feed page never waits for a slow platform, and the server saves its stories (to `server/.cache/pool.json` every 2 minutes, or to Postgres every 10 minutes when `DATABASE_URL` is set), so a restart serves the feed at once.
-- **Every sort, everywhere.** All five sorts work in the feed and in search. Latest search merges every platform's results newest to oldest across every page, so scrolling never jumps back to newer posts; Rising, Top today and Most discussed reorder each page of the best-match results.
+- **Every sort, everywhere.** All five sorts work in the feed and in search. A platform's tab offers only the sorts its data supports: YouTube gives no comment counts, so it has no Most discussed. Latest search merges every platform's results newest to oldest, page after page; only posts older than a year can come out of order on YouTube, GitHub and Substack, which cannot sort by date. Top today and Rising ask each platform for today's or its newest posts on the topic. Facebook, Quora and Instagram offer no such search, so there every sort puts the best matches in order.
 
 ## Quick start
 
@@ -195,7 +195,7 @@ The project has two parts:
 |---|---|---|---|
 | Hacker News | Top, best and new stories, plus the newest Ask, Show and Job posts (Firebase); new stories pushed live by HN's own stream; then every older post newest first, including jobs and polls (Algolia) | Every title match across stories, jobs and polls, then older date windows past Algolia's 1,000-hit limit | 1 min |
 | 4chan | Every live thread on all ~50 work-safe boards (1 request per second, 4chan's API rule) | Live threads (subject, opening post and preview replies), then archived threads from the FoolFuuka archives (desuarchive, b4k, palanq) and warosu: every thread whose posts or subject mention the query, not just thread starters | 3 min |
-| YouTube | "Hot today" and "latest today" for every interest, 4 streams per refresh, continued page after page ([youtubei.js](https://github.com/LuanRT/YouTube.js); yt-dlp as fallback) | YouTube's own search, every page; Latest reads today's uploads, then this week, month and year (up to ~100 videos each, since YouTube cannot sort by date), then any time | 3 min |
+| YouTube | "Hot today" and "latest today" for every interest, 4 streams per refresh, continued page after page ([youtubei.js](https://github.com/LuanRT/YouTube.js); yt-dlp as fallback) | YouTube's own search, every page; Top today and Rising read today's uploads; Latest reads today's uploads, then this week, month and year (up to ~100 videos each, since YouTube cannot sort by date), then any time | 3 min |
 | Bluesky | Bluesky's "What's Hot" feed, page after page, plus the top posts of one interest per refresh (public API, no login); adult-labelled posts are dropped | Bluesky's own search: the 100 best posts (hot), or newest first page after page (latest) | 1 min |
 | Mastodon | Trending posts across the fediverse, then each interest's hashtags, plus one interest per refresh (public API, no login); sensitive posts and content warnings are dropped | The query's hashtags ("one piece" -> #onepiece, #one, #piece), newest first, keeping posts with its words | 2 min |
 | Lemmy | The Hot list of every community lemmy.world knows, page after page (public API, no login); NSFW posts and communities are dropped | Lemmy's own search, top of all time (hot) or newest first (latest) | 2 min |
@@ -248,11 +248,11 @@ X, Instagram, Facebook, Quora and Reddit ban accounts that read for many people.
 
 What it adds when installed:
 
-- **X:** the reader's "For you" timeline, then the newest posts of the 15 interest Lists, and X's own search (Top, then Latest when Top runs out). Needs a login at x.com in that browser.
-- **Facebook:** the reader's own Facebook feed and search. Needs a login at facebook.com in that browser.
+- **X:** the reader's "For you" timeline (Latest: their "Following" timeline, newest first), then the newest posts of the 15 interest Lists, and X's own search (Top, then Latest when Top runs out). Needs a login at x.com in that browser.
+- **Facebook:** the reader's own Facebook feed, its reels row included, and search. In the Facebook tab, **Videos** shows the reader's own Reels tab, which has no end. Needs a login at facebook.com in that browser.
 - **Quora:** the reader's own home feed and answer search. Needs a login at quora.com in that browser.
-- **Reddit:** the reader's own home feed and post search. Needs a login at reddit.com in that browser.
-- **Instagram:** the newest posts of the accounts in `INSTAGRAM_ACCOUNTS` in [`extension/instagram.js`](extension/instagram.js) (natgeo, nasa, bbcnews, espn, reuters, time). Needs a login at instagram.com in that browser.
+- **Reddit:** the reader's own home feed (Latest: its newest posts) and post search. Needs a login at reddit.com in that browser.
+- **Instagram:** the reader's own home feed with the posts Instagram suggests in it, but no ads (Latest: its "Following" view, newest first), and Instagram's post search. An empty home feed shows the accounts in `INSTAGRAM_ACCOUNTS` in [`extension/instagram.js`](extension/instagram.js) instead. Needs a login at instagram.com in that browser.
 
 The X and Instagram tabs read only from the extension; a few of their posts are also mixed into the All feed. The page shows the server's feed at once and swaps live posts in as they arrive, so the extension never slows the first screen.
 
@@ -272,20 +272,22 @@ How it keeps accounts safe:
 
 - Read-only: it never posts, likes or follows. The page can send only a platform, a sort and the platform's own paging token, never a URL.
 - One request at a time per platform, at least 2 s apart, and only while the site is open.
-- When a platform refuses the login or shows a security check, the extension stops asking it: 30 minutes for X, Instagram and Facebook, 5 minutes for Quora and Reddit.
-- Answers are reused: each feed's first page for 1 minute, searches for 2 minutes. Saved X, Instagram and Facebook answers belong to the account that read them (a short hash of its session cookie), so they are not shown after you log out or switch accounts. Quora and Reddit drop theirs when they next see you are signed out.
+- When a platform refuses the login or shows a security check, the extension stops asking it: 30 minutes, or 5 for a check on Quora or Reddit. Logging in again ends the pause for a refused login, never the one for a security check.
+- After a rate limit (429) it asks once more 20 seconds later, then leaves the platform alone for 2 minutes.
+- It notices by itself when you log in, log out or switch accounts. The guide on the left marks platforms that need a login or are paused, and the settings menu lists every account with its state.
+- Answers are reused: each feed's first page for 1 minute (every page of the Instagram and Facebook feeds, which answer slowly), searches for 2 minutes. Saved answers belong to the account that read them (a short hash of its cookie), so they are not shown after you log out or switch accounts.
 - **Safeguard** (in the settings menu in the header, on by default) adds more. Off, only the rules above apply.
-  - At most 100 requests an hour to X, 60 each to Facebook, Quora and Reddit, 30 to Instagram. These are careful guesses, not limits the platforms publish.
+  - At most 100 requests an hour to X, 60 each to Facebook, Quora, Reddit and YouTube, 30 to Instagram. These are careful guesses, not limits the platforms publish.
   - Feeds are reused for 10 minutes and searches for 30.
   - Each refusal pauses the platform for longer: 30 minutes, 6 hours, then 24 hours; three quiet days start over.
-  - A rate limit (429) rests the platform for 15 minutes instead of being asked again.
+  - A rate limit rests the platform for 15 minutes at once.
   - While a platform rests, its last saved posts are shown instead of an error, until the browser closes.
-- Cookies: it reads `ct0` and `auth_token` (x.com), `csrftoken` and `sessionid` (instagram.com), and `c_user` and `xs` (facebook.com), to check the reader is logged in and to do what each site's own web app does. No cookie value is stored or given to the Active News page; they go only back to their own site. Quora and Reddit cookies are never read. A session rule sets the `Origin` and `Referer` of the extension's own requests to x.com, instagram.com, facebook.com and quora.com.
+- Cookies: it reads `auth_token`, `twid` and `ct0` (x.com), `sessionid`, `ds_user_id` and `csrftoken` (instagram.com), `xs` and `c_user` (facebook.com), `LOGIN_INFO` and `SAPISID` (youtube.com), `m-b` (quora.com) and `reddit_session` (reddit.com), to tell whether and as whom the reader is logged in and to do what each site's own web app does. Only a short hash is kept to notice a change of account. No cookie value is stored or given to the Active News page; they go only back to their own site. A session rule sets the `Origin` and `Referer` of the extension's own requests to x.com, instagram.com, facebook.com, quora.com and youtube.com. Another sets the `Referer` of the Facebook and Instagram videos an Active News page plays, because their file servers refuse them without it. Neither touches your own browsing.
 - Opening a post from these five platforms does not send its link to the Active News server, unless the post links to an outside article.
 
 This lowers the risk of a lock or ban; it cannot rule it out.
 
-A content script bridges the page and the extension with `window.postMessage` (same origin only), so the page needs no extension ID; it marks the page with `data-active-news-extension="1"` on `<html>`. Allowed sites are `http://localhost:3000` and `https://active-news.vercel.app` (`content_scripts.matches` in [`manifest.json`](extension/manifest.json)): add your own domain there. Any page served from an allowed site can ask the extension for your feeds, so list only sites you control (and remove `localhost:3000` if you do not run Active News locally). X requests are signed with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id), bundled with linkedom into `extension/vendor/x-signer.js` by `npm run build:extension`. The mappers mirror the server's parsers; `npm test` runs their tests.
+A content script bridges the page and the extension with `window.postMessage` (same origin only), so the page needs no extension ID; it marks the page with `data-active-news-extension="1"` on `<html>`. Allowed sites are `http://localhost:3000` and `https://active-news.vercel.app` (in both `content_scripts.matches` and `host_permissions` in [`manifest.json`](extension/manifest.json)): add your own domain to both. Any page served from an allowed site can ask the extension for your feeds, so list only sites you control (and remove `localhost:3000` if you do not run Active News locally). X requests are signed with [x-client-transaction-id](https://www.npmjs.com/package/x-client-transaction-id), bundled with linkedom into `extension/vendor/x-signer.js` by `npm run build:extension`. The mappers mirror the server's parsers; `npm test` runs their tests.
 
 ## Deploy
 
@@ -298,7 +300,7 @@ The site runs on Vercel and the API on Render, optionally with the story pool in
    - Environment: `WEB_ORIGIN` = the Vercel URL (no trailing slash), `NODE_OPTIONS` = `--max-old-space-size=384`, and optionally `DATABASE_URL` (Supabase Session pooler). Leave every account variable unset (see [Configuration](#configuration)).
    - Optional: Ignored Paths `web/**` and `extension/**`, so site-only changes do not rebuild the API.
 2. **Site (Vercel):** import the repository with `web` as the root directory. Add `NEXT_PUBLIC_API_URL` = the Render URL as a **Config** variable (it is public by design), then redeploy: the site reads it at build time.
-3. **Extension:** add your site's domain to `content_scripts.matches` in [`extension/manifest.json`](extension/manifest.json), run `npm run pack:extension` and commit the zip.
+3. **Extension:** add your site's domain to `content_scripts.matches` and `host_permissions` in [`extension/manifest.json`](extension/manifest.json) (without the second, Facebook and Instagram videos do not play), run `npm run pack:extension` and commit the zip.
 4. The free Render plan sleeps after 15 minutes without requests: ping `/api/health` every 10 minutes (for example with UptimeRobot) to keep it awake. Without `DATABASE_URL`, a restart starts from an empty pool.
 
 ## Known limits

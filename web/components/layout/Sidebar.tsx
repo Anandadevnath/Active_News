@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 
-import { readInBrowser } from "@/lib/extension";
+import { isExtensionOnly, readInBrowser, type ExtensionStatus } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus } from "@/lib/types";
 
@@ -17,6 +17,7 @@ interface SidebarProps {
   customActive: boolean;
   filter: Filter;
   statuses: Partial<Record<Platform, SourceStatus>>;
+  sessions: ExtensionStatus["sessions"];
   now: number | null;
   onHome: () => void;
   onCustom: () => void;
@@ -41,8 +42,8 @@ function Group({ title, mini, children }: { title?: string; mini: boolean; child
   );
 }
 
-/** YouTube-style guide: Home, My topics, then platforms in place of subscriptions. Only a failing one is marked. `mini` is the narrow icon rail. */
-export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onHome, onCustom, onFilter }: SidebarProps) {
+/** YouTube-style guide: Home, My topics, then platforms in place of subscriptions. Only one that needs something is marked. `mini` is the narrow icon rail. */
+export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions, now, onHome, onCustom, onFilter }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
   const icon = "size-6 shrink-0";
   const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
@@ -70,7 +71,9 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onH
           // the server only reports platforms it can read, so an unconfigured one (Instagram without cookies) stays out
           const s = statuses[p];
           const browser = readInBrowser(s);
-          const detail = browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading"));
+          const session = isExtensionOnly(p) ? sessions[p] : undefined;
+          const mark = session?.resting ? "paused" : session?.signedIn === false ? "log in" : null;
+          const detail = session?.resting ?? (mark ? "you are not logged in there in this browser" : browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading")));
           return (
             <li key={p}>
               <button type="button" className={row} aria-pressed={filter === p} onClick={() => onFilter(p)} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
@@ -80,7 +83,7 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, now, onH
                 ) : (
                   <>
                     <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
-                    {down(p) && <span className="text-xs font-normal text-live">retrying</span>}
+                    {mark ? <span className="text-xs font-normal text-amber-300">{mark}</span> : down(p) && <span className="text-xs font-normal text-live">retrying</span>}
                   </>
                 )}
               </button>

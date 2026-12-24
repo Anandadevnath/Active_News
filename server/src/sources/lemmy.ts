@@ -1,4 +1,4 @@
-import { filterByQuery, keywords } from "../feed.js";
+import { filterByQuery, searchText } from "../feed.js";
 import { clip, isVideoFile, videoFor, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
@@ -6,13 +6,14 @@ import { stepOf } from "./interests.js";
 
 /**
  * Lemmy (Reddit-like communities across the fediverse) through lemmy.world's public API, no login: the "Hot" list
- * of every community it knows, page after page, and full search. NSFW posts and communities are dropped.
+ * of every community it knows, page after page, today's top posts, and title search. NSFW posts and communities are dropped.
  */
 const BASE = "https://lemmy.world/api/v3";
 const SITE = "https://lemmy.world";
 const LIMIT = 50;
 const IMAGE_EXT = /\.(jpe?g|png|webp|gif|avif)(\?|$)/i;
 const MAX_PAGE = 100; // lemmy.world answers 400 past page 100
+const SEARCH_SORT: Partial<Record<Sort, string>> = { latest: "New", top: "TopDay", discussed: "MostComments" }; // Lemmy's own orders; else best of all time
 const SEARCH_BUDGET = 9; // lemmy.world allows ~100 searches per 600 s per IP, and the app prefetches
 const SEARCH_WINDOW_MS = 60_000;
 const SEARCH_MAX_WAIT_MS = 15_000; // a search waits this long for a free slot (searches time out at 25 s)
@@ -68,14 +69,20 @@ export function parseLemmyPost(v: LemmyPostView): RawItem | null {
 
 const toItems = (posts: LemmyPostView[]) => posts.map(parseLemmyPost).filter((i): i is RawItem => i !== null);
 
-/** cursor null (live refresh) = Hot page 1; cursor n = Hot page n. Ends when Lemmy has no more. */
+const listPage = async (sort: "Hot" | "TopDay", page: number) =>
+  (await fetchJson<{ posts: LemmyPostView[] }>(`${BASE}/post/list?type_=All&sort=${sort}&limit=${LIMIT}&page=${page}`)).posts;
+
+/** cursor null (live refresh) = Hot page 1 plus the day's top posts; cursor n = Hot page n. Ends when Lemmy has no more. */
 export async function fetchLemmy(cursor: string | null): Promise<Page> {
   const page = cursor === null ? 1 : Math.max(1, stepOf(cursor));
-  const { posts } = await fetchJson<{ posts: LemmyPostView[] }>(`${BASE}/post/list?type_=All&sort=Hot&limit=${LIMIT}&page=${page}`);
-  return { items: toItems(posts), next: posts.length > 0 && page < MAX_PAGE ? String(page + 1) : null };
+  const [posts, top] = await Promise.all([listPage("Hot", page), cursor === null ? listPage("TopDay", 1).catch(() => []) : []]);
+  return { items: toItems([...posts, ...top]), next: posts.length > 0 && page < MAX_PAGE ? String(page + 1) : null };
 }
 
-/** Hot: best of all time first; latest: newest first. Lemmy matches any word loosely, so results are re-checked. */
+/**
+ * Hot: best of all time first; the other orders are Lemmy's own. Titles only: Lemmy finds the words inside any long post, even
+ * inside other words, which buries the posts about the topic. Results are re-checked for the same reason.
+ */
 export async function searchLemmy(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
   if (page + 1 > MAX_PAGE) return [];
   const now = Date.now();
@@ -85,7 +92,7 @@ export async function searchLemmy(query: string, page: number, sort: Sort = "hot
   if (slot - now > SEARCH_MAX_WAIT_MS) throw new Error("Lemmy search limit reached; retrying soon");
   searchTimes = [...searchTimes, slot].sort((a, b) => a - b);
   if (slot > now) await new Promise((r) => setTimeout(r, slot - now));
-  const params = new URLSearchParams({ q: keywords(query).join(" "), type_: "Posts", listing_type: "All", sort: sort === "latest" ? "New" : "TopAll", limit: String(LIMIT), page: String(page + 1) });
+  const params = new URLSearchParams({ q: searchText(query).text, type_: "Posts", listing_type: "All", post_title_only: "true", sort: SEARCH_SORT[sort] ?? "TopAll", limit: String(LIMIT), page: String(page + 1) });
   const { posts } = await fetchJson<{ posts: LemmyPostView[] }>(`${BASE}/search?${params}`);
   return filterByQuery(toItems(posts), (i) => `${i.title} ${i.description}`, query);
 }

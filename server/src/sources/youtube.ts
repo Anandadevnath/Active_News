@@ -1,7 +1,7 @@
 import { Innertube, Log, type Types } from "youtubei.js";
 
 import { config } from "../config.js";
-import { clip, videoFor, youtubeThumb } from "../media.js";
+import { clip, epochIso, videoFor, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { runCli } from "./http.js";
 import { INTERESTS, rotation } from "./interests.js";
@@ -39,6 +39,7 @@ interface YtEntry {
   description?: string;
   view_count?: number;
   published?: string | null; // relative, e.g. "3 hours ago"
+  timestamp?: number | null; // epoch seconds, from yt-dlp
 }
 
 /** "3 hours ago" / "Streamed 2y ago" -> ISO time; null when unknown. */
@@ -60,7 +61,7 @@ export function parseEntry(e: YtEntry): RawItem | null {
     url,
     author: e.channel ?? e.uploader ?? "",
     description: clip(e.description),
-    publishedAt: relativeToIso(e.published),
+    publishedAt: e.timestamp ? epochIso(e.timestamp) : relativeToIso(e.published),
     discussionUrl: null,
     video,
     thumbnail: youtubeThumb(video),
@@ -141,15 +142,19 @@ async function searchPage(query: string, filters: SearchFilters, cursor: YtSearc
 
 // ---- yt-dlp fallback (slower: re-reads every earlier page) ----
 
-const YTDLP_FILTER: Record<"hot" | "any", string> = { hot: "CAMSBAgCEAE%253D", any: "" };
+// YouTube's own search filters: "hot" = today's most watched, "any" = no filter, the others = videos of one upload window
+const YTDLP_FILTER: Record<"hot" | "any" | UploadDate, string> = { hot: "CAMSBAgCEAE%253D", any: "", today: "EgQIAhAB", week: "EgQIAxAB", month: "EgQIBBAB", year: "EgQIBRAB", all: "EgIQAQ%253D%253D" };
 
-async function ytDlpSearch(query: string, page: number, filter: "hot" | "any"): Promise<RawItem[]> {
+/** YouTube's web API refused or failed: said in the log, since the slower fallback below hides it from the reader. */
+const noteFallback = (err: unknown) => console.error(`[youtube] web API failed, using yt-dlp: ${(err instanceof Error ? err.message : String(err)).slice(0, 200)}`);
+
+async function ytDlpSearch(query: string, page: number, filter: keyof typeof YTDLP_FILTER): Promise<RawItem[]> {
   const sp = YTDLP_FILTER[filter] ? `&sp=${YTDLP_FILTER[filter]}` : "";
   const url = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}${sp}&hl=${LANGUAGE}&gl=${REGION}`;
   const start = page * PAGE_SIZE + 1;
   const out = await runCli(
     config.ytDlpBin,
-    ["--flat-playlist", "--dump-single-json", "--no-warnings", "--playlist-start", String(start), "--playlist-end", String(start + PAGE_SIZE - 1), url],
+    ["--flat-playlist", "--dump-single-json", "--no-warnings", "--extractor-args", "youtubetab:approximate_date", "--playlist-start", String(start), "--playlist-end", String(start + PAGE_SIZE - 1), url],
     YTDLP_TIMEOUT_MS,
   );
   const entries = (JSON.parse(out) as { entries?: YtEntry[] }).entries ?? [];
@@ -179,8 +184,8 @@ async function readStream(stream: (typeof STREAMS)[number], depth: number): Prom
     const items = await feedPager.page(stream.key, depth, (c) => searchPage(stream.query, stream.filters, c));
     if (items.length > 0 || depth > 0) return items;
     client = null; // an empty first page means a stale session (seen after the machine slept): start a new one
-  } catch {
-    // fall through to yt-dlp
+  } catch (err) {
+    noteFallback(err);
   }
   return ytDlpSearch(stream.query, depth, "hot");
 }
@@ -221,6 +226,9 @@ export function windowNewest(c: LatestCursor): number {
 
 const latestPager = new QueryPager<LatestCursor>();
 
+// the pills about now search today's uploads, by views or by match; the others videos of any date
+const TODAY: Partial<Record<Sort, { filters: SearchFilters; ytDlp: keyof typeof YTDLP_FILTER }>> = { top: { filters: HOT, ytDlp: "hot" }, rising: { filters: LATEST, ytDlp: "today" } };
+
 /**
  * YouTube cannot sort by upload date, only filter by window, ordered by relevance inside it. Reading a whole
  * window per page (and dropping uploads of the windows before it) keeps every page older than the last.
@@ -244,16 +252,26 @@ async function latestPage(query: string, cursor: LatestCursor | undefined): Prom
   };
 }
 
+/** latestPage through yt-dlp: page n reads upload window n, and past the last window its next results. */
+async function ytDlpLatest(query: string, page: number): Promise<RawItem[]> {
+  const window = Math.min(page, LATEST_WINDOWS.length - 1);
+  const newest = windowNewest({ window, start: Date.now() });
+  const items = await ytDlpSearch(query, page - window, LATEST_WINDOWS[window]!);
+  return dropRepeats(items.filter((i) => !i.publishedAt || Date.parse(i.publishedAt) <= newest));
+}
+
 /**
- * Hot: every page YouTube's own search returns, continued with its continuation token; no page cap.
+ * Hot, Top today and Rising: every page YouTube's own search returns, continued with its continuation token; no page cap.
  * Latest: today's uploads first, then this week, month, year and any time.
  */
 export async function searchYouTube(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
+  const { filters, ytDlp } = TODAY[sort] ?? { filters: ANY_TIME, ytDlp: "any" as const };
   try {
     return sort === "latest"
       ? await latestPager.page(query, page, (c) => latestPage(query, c))
-      : await searchPager.page(query, page, (c) => searchPage(query, ANY_TIME, c));
-  } catch {
-    return ytDlpSearch(query, page, "any");
+      : await searchPager.page(`${sort}\u0000${query}`, page, (c) => searchPage(query, filters, c));
+  } catch (err) {
+    noteFallback(err);
+    return sort === "latest" ? ytDlpLatest(query, page) : ytDlpSearch(query, page, ytDlp);
   }
 }

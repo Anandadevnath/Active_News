@@ -2,10 +2,10 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { readingOwnYoutube, useHasExtension, withExtensionPlatforms } from "@/lib/extension";
+import { LIVE, readingOwnYoutube, useHasExtension, useSessions, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
 import { useOpenStory } from "@/lib/story";
-import { PLATFORM_LABEL, TOPICS, fixHint, type Filter, type Kind, type Platform, type Sort } from "@/lib/types";
+import { PLATFORM_LABEL, TOPICS, fixHint, sortsFor, type Filter, type Kind, type Platform, type Sort } from "@/lib/types";
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
 import { useNow } from "@/lib/useNow";
 
@@ -52,10 +52,11 @@ const SEARCH_HEADING: Record<Sort, string> = { hot: "Results", latest: "Newest r
 
 export function Feed() {
   const [filter, setFilter] = useState<Filter>("all");
-  const [sort, setSort] = useState<Sort>("hot");
+  const [pickedSort, setSort] = useState<Sort>("hot");
   const [kind, setKind] = useState<Kind>();
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
+  const sort = sortsFor(filter, query !== "").includes(pickedSort) ? pickedSort : "hot"; // a tab without this order shows Hot
   const [picked, setPicked] = useState<string[]>([]); // topics saved for the custom feed
   const [topics, setTopics] = useState<string[]>([]); // topics on screen: the saved feed, less any removed tags
   const [includeSeen, setIncludeSeen] = useState(false);
@@ -106,6 +107,8 @@ export function Feed() {
   );
   const { statuses: serverStatuses, connection } = useLiveStatus(onNew);
   const extension = useHasExtension();
+  const accounts = useSessions();
+  const loginChanges = LIVE.map((p) => (p === filter ? (accounts.changes[p] ?? 0) : 0)).join(""); // another login on this tab: its posts are read anew
   const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
 
   const showSeen = useCallback(() => setIncludeSeen(true), []);
@@ -193,6 +196,7 @@ export function Feed() {
       customActive={customActive}
       filter={filter}
       statuses={statuses}
+      sessions={accounts.sessions}
       now={now}
       onHome={goHome}
       onCustom={openCustom}
@@ -245,7 +249,7 @@ export function Feed() {
           <span aria-hidden="true" className={`size-2 rounded-full ${LIVE_DOT[connection]}`} />
           <span className="sr-only sm:not-sr-only">{STATUS_TEXT[connection]}</span>
         </p>
-        <SettingsMenu />
+        <SettingsMenu accounts={extension ? accounts : null} />
       </header>
 
       <aside
@@ -272,6 +276,8 @@ export function Feed() {
       <div className={`pt-14 ${guideCollapsed ? "lg:pl-18" : "lg:pl-60"}`}>
         <main id="stories" className="px-4 pt-4 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:px-6 lg:pb-16">
           <FilterBar
+            filter={filter}
+            searching={query !== ""}
             kind={kind}
             sort={sort}
             tags={tags}
@@ -291,7 +297,7 @@ export function Feed() {
           )}
 
           <FeedList
-            key={`${filter}|${kind}|${sort}|${query}|${topics.join()}|${includeSeen}|${version}`}
+            key={`${filter}|${kind}|${sort}|${query}|${topics.join()}|${includeSeen}|${version}|${loginChanges}`}
             filter={filter}
             sort={sort}
             kind={kind}

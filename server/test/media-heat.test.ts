@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { interleave, seededRandom, shuffleByHeat } from "../src/feed.js";
-import { engagement, scoreItems } from "../src/heat.js";
+import { engagement, rebase, scoreItems } from "../src/heat.js";
 import { clip, findNumber, findVideoFile, stripHtml, videoFor, youtubeId } from "../src/media.js";
 import type { RawItem } from "../src/types.js";
 
@@ -89,6 +89,24 @@ describe("heat", () => {
     expect(b!.rising).toBe(true);
     expect(a!.rising).toBe(false);
     expect(b!.heat).toBe(100); // +40/hour beats a static 500 points
+  });
+
+  it("measures growth over at least 15 minutes, so one upvote within a minute is not 60 an hour", () => {
+    const items = [raw("https://busy", { score: 300 }, 5), raw("https://one-vote", { score: 5 }, 5)];
+    const minuteAgo = new Map([["hackernews:https://busy", { engagement: 300, at: NOW - HOUR / 60 }], ["hackernews:https://one-vote", { engagement: 4, at: NOW - HOUR / 60 }]]);
+    expect(scoreItems(items, minuteAgo, NOW)[0]!.heat).toBe(100);
+    const first = rebase(undefined, { engagement: 1, at: 0 });
+    const soon = rebase(first, { engagement: 2, at: HOUR / 10 });
+    expect(soon).toBe(first);
+    const later = rebase(soon, { engagement: 3, at: HOUR / 4 });
+    expect(later).toMatchObject({ engagement: 1, at: 0, next: { engagement: 3 } });
+    expect(rebase(later, { engagement: 9, at: HOUR / 2 })).toMatchObject({ engagement: 3, at: HOUR / 4 }); // always 15-30 min back
+  });
+
+  it("keeps a ranked platform's own order, and cools an undated story once the platform stops listing it", () => {
+    const items = [raw("https://first", { score: 14 }, null), raw("https://second", { score: 9000 }, null)];
+    expect(scoreItems(items, new Map(), NOW, { ranked: true }).map((i) => i.heat)).toEqual([100, 50]);
+    expect(scoreItems(items, new Map(), NOW, { ranked: true, lastSeen: [NOW - 24 * HOUR, NOW] }).map((i) => i.heat)).toEqual([8, 100]);
   });
 
   it("does not mutate its input", () => {

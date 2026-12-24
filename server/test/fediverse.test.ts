@@ -88,6 +88,13 @@ describe("Mastodon", () => {
     expect(url.searchParams.getAll("any[]")).toEqual(["windsmeet", "winds", "meet"]);
   });
 
+  it("reads a question's own hashtag, and keeps the marks of Bangla words in it", async () => {
+    fetchJson.mockResolvedValue([status("30", "<p>What is a borrow?</p>")]);
+    expect(await searchMastodon("how to learn rust", 0)).toHaveLength(1); // tagged #learnrust, whatever its words
+    await searchMastodon("বাংলাদেশ", 0);
+    expect(fetchJson.mock.calls.map((c) => decodeURIComponent(new URL(c[0] as string).pathname.split("/").at(-1)!))).toEqual(["learnrust", "বাংলাদেশ"]);
+  });
+
   it("refreshes from trending posts plus one interest's hashtags, then pages trends, then interests", async () => {
     fetchJson.mockImplementation(async (url: string) => (url.includes("/trends/") ? [status("t", "<p>trending</p>")] : [status("h", "<p>tagged</p>")]));
     const first = await fetchMastodon(null);
@@ -113,9 +120,10 @@ describe("Lemmy", () => {
     expect(parseLemmyPost(lemmyPost(4, "x", {}, { nsfw: true }))).toBeNull();
   });
 
-  it("pages the Hot list and ends when Lemmy has nothing more", async () => {
-    fetchJson.mockResolvedValueOnce({ posts: [lemmyPost(1, "a")] });
-    expect(await fetchLemmy(null)).toMatchObject({ next: "2" });
+  it("refreshes from Hot plus the day's top posts, pages Hot and ends when Lemmy has nothing more", async () => {
+    fetchJson.mockResolvedValueOnce({ posts: [lemmyPost(1, "a")] }).mockResolvedValueOnce({ posts: [lemmyPost(2, "b")] });
+    expect(await fetchLemmy(null)).toMatchObject({ items: [{ title: "a" }, { title: "b" }], next: "2" });
+    expect(fetchJson.mock.calls.map((c) => new URL(c[0] as string).searchParams.get("sort"))).toEqual(["Hot", "TopDay"]);
     expect(fetchJson.mock.calls[0]![0]).toContain("page=1");
     fetchJson.mockResolvedValueOnce({ posts: [] });
     expect((await fetchLemmy("2")).next).toBeNull();
@@ -127,6 +135,7 @@ describe("Lemmy", () => {
     const url = new URL(fetchJson.mock.calls[0]![0] as string);
     expect(url.searchParams.get("q")).toBe("rice price rising");
     expect(url.searchParams.get("sort")).toBe("New");
+    expect(url.searchParams.get("post_title_only")).toBe("true");
     expect(url.searchParams.get("page")).toBe("1");
   });
 });

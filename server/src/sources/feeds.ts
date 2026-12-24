@@ -1,10 +1,12 @@
 import { filterByQuery } from "../feed.js";
 import { clip } from "../media.js";
-import type { Page, Platform, RawItem } from "../types.js";
+import type { Page, Platform, RawItem, Sort } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchJson, fetchText } from "./http.js";
 import { stepOf } from "./interests.js";
 import { parseOutletFeed } from "./outlets.js";
+import { QueryPager, windowPage, type WindowCursor } from "./pager.js";
+import { spaced } from "./spaced.js";
 
 /** Platforms that are plain RSS / Atom feeds: Product Hunt and Substack publications. */
 const FEED_MAX_BYTES = 5 * 1024 * 1024;
@@ -66,8 +68,35 @@ export function parseSubstackPost(p: SubstackPost): RawItem | null {
   });
 }
 
-/** Substack's own post search across every publication. */
-export async function searchSubstack(query: string, page: number): Promise<RawItem[]> {
-  const res = await fetchJson<{ results?: SubstackPost[] }>(`https://substack.com/api/v1/post/search?query=${encodeURIComponent(query)}&page=${page}&includePlatformResults=true`);
+const DATE_RANGE = new Map([[1, "day"], [7, "week"], [30, "month"], [365, "year"]]);
+const WINDOW_READS = 3; // 12 posts each, by relevance
+const MANY = 6; // posts of a page that say the topic: with fewer, the next page has none
+const queue = spaced(500); // Substack answered 429 to about 20 searches in 15 s
+
+async function substackPage(query: string, page: number, days: number | null = null): Promise<RawItem[]> {
+  const params = new URLSearchParams({ query, page: String(page), includePlatformResults: "true", ...(days ? { dateRange: DATE_RANGE.get(days)! } : {}) });
+  const res = await queue(() => fetchJson<{ results?: SubstackPost[] }>(`https://substack.com/api/v1/post/search?${params}`));
   return (res.results ?? []).flatMap((p) => parseSubstackPost(p) ?? []);
+}
+
+const latestPager = new QueryPager<WindowCursor>();
+const about = (items: RawItem[], query: string) => filterByQuery(items, (i) => `${i.title} ${i.description}`, query);
+
+/**
+ * Substack's own post search across every publication: best matches first. Latest: the posts of the last day, then week,
+ * month and year; Substack fills those up with loose matches, so they are re-checked.
+ */
+export async function searchSubstack(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
+  if (sort !== "latest") return substackPage(query, page);
+  return latestPager.page(query, page, (cursor) =>
+    windowPage(cursor, async (days, n) => {
+      let last = await substackPage(query, n, days);
+      const found = [...last];
+      for (let read = 1; days && read < WINDOW_READS && about(last, query).length >= MANY; read += 1) {
+        last = await substackPage(query, read, days).catch(() => []);
+        found.push(...last);
+      }
+      return about(found, query);
+    }),
+  );
 }

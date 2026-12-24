@@ -1,6 +1,6 @@
-import { EXTENSION_ONLY, extensionFacebookSearch, extensionInstagramSearch, extensionQuoraSearch, extensionRedditSearch, extensionXSearch, extensionYoutubeSearch, hasExtension, reachedByExtension } from "./extension";
+import { LIVE, extensionSearch, hasExtension, isExtensionOnly, reachedByExtension, type LivePlatform } from "./extension";
 import { hiddenKeys } from "./hidden";
-import type { FeedPage, Filter, Kind, Platform, SearchPage, Sort, Story, SuggestPage } from "./types";
+import { postOrder, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type Story, type SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -31,72 +31,69 @@ export function newSeed(): number {
   return Math.floor(Math.random() * 2_147_483_647);
 }
 
+const held = new Map<string, NewsItem[]>(); // "All" searches, newest first: the reader's own posts older than every page shown so far
+
+/** The reader's own posts among a page of the server's, in the pill's order. Newest first, one older than the page waits for the page it belongs on. */
+function merge(query: string, page: SearchPage, own: readonly NewsItem[], sort: Exclude<Sort, "hot">): NewsItem[] {
+  const all = [...page.items, ...own].sort(postOrder(sort, Date.now()));
+  const last = page.items.at(-1);
+  const end = sort === "latest" && page.hasMore && last ? all.indexOf(last) + 1 : all.length;
+  if (end < all.length) held.set(query, all.slice(end));
+  else held.delete(query);
+  return all.slice(0, end);
+}
+
 /** `fast`: answer within ~1.5s with what the quick platforms found (`partial`); ask again without it for the full page. */
 export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false, signal?: AbortSignal): Promise<SearchPage> {
   const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
-  const viaExtension = hasExtension() && page === 0;
-  const own: Partial<Record<Filter, () => Promise<SearchPage>>> = {
-    x: () => extensionXSearch(query, page, sort),
-    instagram: () => extensionInstagramSearch(query, page),
-    facebook: () => extensionFacebookSearch(query, page),
-    quora: () => extensionQuoraSearch(query, page),
-    reddit: () => extensionRedditSearch(query, page, sort),
-  };
-  if (own[filter] && hasExtension()) {
+  if (isExtensionOnly(filter) && hasExtension()) {
     try {
-      return await own[filter]();
+      return await extensionSearch(filter, query, page, sort);
     } catch (err) {
-      console.warn(`[extension] ${filter} search failed: ${err instanceof Error ? err.message : String(err)}`);
+      const why = err instanceof Error ? err.message : String(err);
+      console.warn(`[extension] ${filter} search failed: ${why}`);
       // a server set up with its own X or Instagram login can answer the first page
       if (page === 0 && (filter === "x" || filter === "instagram")) {
         const result = await server().catch(() => null);
-        const why = err instanceof Error ? err.message : String(err);
         // the server's pages do not continue into the extension's: this one is all, and the reader is told why
         if (result && result.items.length > 0) return { ...result, hasMore: false, errors: [...result.errors.filter((e) => e.platform !== filter), { platform: filter, error: why }] };
       }
       throw err; // shown with "Try again": an empty answer would read as the end of the results
     }
   }
-  // YouTube: the reader's own results, else the server's. Newest-first stays with the server, which reads upload windows.
-  if (filter === "youtube" && hasExtension() && sort !== "latest" && (page === 0 || reachedByExtension(query, page))) {
+  // YouTube: the reader's own best matches, else the server's. The pills about dates stay with the server, which asks by upload date.
+  if (filter === "youtube" && hasExtension() && sort === "hot" && (page === 0 || reachedByExtension("youtube", query, page, sort))) {
     try {
-      return await extensionYoutubeSearch(query, page);
+      return await extensionSearch("youtube", query, page, sort);
     } catch (err) {
       if (page > 0) throw err;
       console.warn(`[extension] youtube search failed: ${err instanceof Error ? err.message : String(err)}`);
       return server();
     }
   }
-  // "All": the reader's Instagram and X posts on the topic join the server's results (not on the quick first look)
-  if (filter === "all" && viaExtension && !fast) {
-    // a hidden source is not searched: no reading an account to throw the posts away
-    const hidden = hiddenKeys();
-    const read = (platform: Platform, search: () => Promise<SearchPage>): Promise<SearchPage> => (hidden.includes(platform) ? Promise.resolve({ items: [], hasMore: false, errors: [] }) : search());
-    const [found, insta, tweets, fb, quora, reddit, youtube] = await Promise.allSettled([
-      server(),
-      read("instagram", () => extensionInstagramSearch(query)),
-      read("x", () => extensionXSearch(query, 0, sort)),
-      read("facebook", () => extensionFacebookSearch(query)),
-      read("quora", () => extensionQuoraSearch(query)),
-      read("reddit", () => extensionRedditSearch(query, 0, sort)),
-      sort === "latest" ? Promise.reject(new Error("the server's")) : read("youtube", () => extensionYoutubeSearch(query)),
-    ]);
-    if (found.status === "rejected") throw found.reason;
-    const errors = found.value.errors.filter((e) => !EXTENSION_ONLY.includes(e.platform)); // their own searches report below
-    let items = found.value.items;
-    // the reader's own YouTube results replace the server's; without them the server's stay, with nothing to report
-    const mine = youtube.status === "fulfilled" ? youtube.value.items : [];
-    if (mine.length > 0) items = spread(items.filter((i) => i.platform !== "youtube"), mine);
-    for (const [platform, result] of [["instagram", insta], ["x", tweets], ["facebook", fb], ["quora", quora], ["reddit", reddit]] as const) {
-      if (result.status === "fulfilled") items = spread(items, result.value.items);
-      else errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
-    }
-    return { ...found.value, items, errors: mine.length > 0 ? errors.filter((e) => e.platform !== "youtube") : errors };
-  }
-  const result = await server();
-  if (filter !== "all" || !hasExtension()) return result;
+  if (filter !== "all" || !hasExtension()) return server();
+  // "All": the reader's own posts on the topic join the server's first page (not on the quick first look)
+  const hidden = hiddenKeys(); // a hidden source is not searched: no reading an account to throw the posts away
+  const asked: LivePlatform[] = page > 0 || fast ? [] : LIVE.filter((p) => !hidden.includes(p) && (p !== "youtube" || sort === "hot"));
+  const [found, ...own] = await Promise.allSettled([server(), ...asked.map((p) => extensionSearch(p, query, 0, sort))]);
+  if (found.status === "rejected") throw found.reason;
   // the extension reads these with the reader's own login: the server lacking its own cookies is not the reader's problem
-  return { ...result, errors: result.errors.filter((e) => !EXTENSION_ONLY.includes(e.platform)) };
+  let errors = found.value.errors.filter((e) => !isExtensionOnly(e.platform));
+  let items = found.value.items;
+  const posts = new Map<LivePlatform, NewsItem[]>();
+  asked.forEach((platform, i) => {
+    const result = own[i]!;
+    if (result.status === "fulfilled") posts.set(platform, result.value.items);
+    else if (platform !== "youtube") errors.push({ platform, error: result.reason instanceof Error ? result.reason.message : String(result.reason) });
+  });
+  if (posts.get("youtube")?.length) {
+    // the reader's own YouTube results replace the server's; without them the server's stay, with nothing to report
+    items = items.filter((i) => i.platform !== "youtube");
+    errors = errors.filter((e) => e.platform !== "youtube");
+  }
+  if (sort === "hot") for (const list of posts.values()) items = spread(items, list);
+  else if (!fast) items = merge(query, { ...found.value, items }, page > 0 ? (held.get(query) ?? []) : [...posts.values()].flat(), sort);
+  return { ...found.value, items, errors };
 }
 
 function spread<T>(items: T[], extra: T[]): T[] {

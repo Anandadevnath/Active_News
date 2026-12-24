@@ -1,46 +1,47 @@
 // Instagram requests with the reader's own instagram.com login, sent the way Instagram's web app sends them.
 // Read-only: nothing is posted, liked or followed. Request shapes mirror server/src/sources/instagram.ts.
 
-import { SAFE_FEED_MS, SAFE_SEARCH_MS, accountTag, cached, cookie, forget, guard, keepFor, pause, restIfLimited, sleep, spacedQueue } from "./guard.js";
-import { GRAPHQL, HOME_QUERY, HOME_URL, IG_APP_ID, INSTAGRAM_ACCOUNTS, PROFILE_POSTS_QUERY, SEARCH_QUERY, WEB, feedItems, homeBody, homeItems, nextFeedCursor, onTopic, parseFeedCursor, keywordItems, keywordRequest, parseHomeCursor, parseKeywordCursor, parseSearchCursor, profileBody, searchAccounts, searchBody, webTokens } from "./instagram.js";
+import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, forget, keepFor, newestOr, signedIn, spacedQueue } from "./guard.js";
+import { GRAPHQL, HOME_QUERY, HOME_URL, IG_APP_ID, INSTAGRAM_ACCOUNTS, PROFILE_POSTS_QUERY, SEARCH_QUERY, WEB, feedItems, firstScreen, homeBody, homeItems, nextFeedCursor, onTopic, parseFeedCursor, keywordItems, keywordRequest, parseHomeCursor, parseKeywordCursor, parseSearchCursor, profileBody, searchAccounts, searchBody, webTokens } from "./instagram.js";
 
 const GAP_MS = 2_000; // Instagram answers bursts with a checkpoint: one request at a time, spaced
 const FIRST_PAGE_MS = 20 * 60_000; // an account's newest posts, kept so the feed and a reload share one read
 const SEARCH_MS = 2 * 60_000; // one topic is read once per two minutes however many tabs ask
-const HOME_FIRST_PAGE_MS = 60_000; // the reader's own feed: a reload within a minute reuses it, anything later is read fresh
 const TOKEN_TTL_MS = 30 * 60_000;
-const LOGIN_MESSAGE = "Log in to instagram.com in this browser to see Instagram posts here";
 const queue = spacedQueue(GAP_MS);
 
-const RETRY_WAITS_MS = [20_000, 60_000, 180_000]; // after a rate limit or a server error: wait quietly, then ask again
-
-/** One queued request, spaced. A rate limit or Instagram error is waited out and retried (the reader just sees loading); a login or checkpoint is reported. */
-function request(url, init) {
-  return queue(async () => {
-    for (let attempt = 0; ; attempt += 1) {
-      await guard("instagram");
-      const res = await fetch(url, { ...init, credentials: "include", headers: { "x-ig-app-id": IG_APP_ID, ...init.headers } });
-      if (res.url.includes("/accounts/login") || res.status === 401) throw new Error(LOGIN_MESSAGE);
-      if (res.status === 403) await pause("instagram", 30 * 60_000, "Instagram showed a security check"); // stop asking a flagged account
-      if (res.status === 403) throw new Error("Instagram showed a security check: open instagram.com and clear it");
-      await restIfLimited("instagram", res.status);
-      if ((res.status === 429 || res.status >= 500) && attempt < RETRY_WAITS_MS.length) {
-        await sleep(RETRY_WAITS_MS[attempt]);
-        continue;
-      }
-      if (res.status === 429) throw new Error("Instagram rate limit: try again in a moment");
-      if (!res.ok) throw new Error(`Instagram answered ${res.status}`);
-      return res;
-    }
-  });
+/** What an Instagram answer says beside its status: its refusals come as a redirect or as a 400 or 401 with the reason inside. */
+async function verdict(res) {
+  if (res.url.includes("/accounts/login")) return "out";
+  if (res.status === 403 || res.url.includes("/challenge/")) return "check";
+  if (res.status !== 400 && res.status !== 401) return null;
+  const said = await res.text();
+  if (/checkpoint_required|challenge_required/.test(said)) return "check";
+  if (/wait a few minutes/i.test(said)) return "slow";
+  return res.status === 401 ? "out" : null;
 }
+
+/** One queued request, spaced. */
+const request = (url, init) => queue(() => ask("instagram", (signal) => fetch(url, { ...init, signal, credentials: "include", headers: { "x-ig-app-id": IG_APP_ID, ...init.headers } }), verdict));
+
+/** The reader's account and the token Instagram's web app sends with every query. */
+async function session() {
+  const who = await signedIn("instagram");
+  const csrf = await cookie(WEB, "csrftoken");
+  if (!csrf) throw new SignedOut("instagram");
+  return { who, csrf };
+}
+
+let start = null; // { who, at, items }: the home feed's first posts, as the start page last read held them
+const TOP = "top"; // in a cursor's place: the page after those is the feed's own first one. The start page's cursor was never tried on a real account
 
 /** The fb_dtsg / lsd / av tokens Instagram's web app sends, read from its logged-in start page. */
 function tokens(who) {
   return cached(`ig:tokens:${who}`, TOKEN_TTL_MS, async () => {
     const html = await (await request(WEB, { headers: { accept: "text/html" } })).text();
     const found = webTokens(html);
-    if (!found) throw new Error(LOGIN_MESSAGE);
+    if (!found) throw new SignedOut("instagram");
+    start = { who, at: Date.now(), items: firstScreen(html) };
     return found;
   });
 }
@@ -51,34 +52,46 @@ async function nextTurn(store = chrome.storage.session) {
   return turn;
 }
 
-/** One page of the reader's own home feed (what their followed accounts posted). */
+/** A GraphQL query as the web app sends it; throws when it fails. */
+async function graphql(csrf, t, friendly, body, url = GRAPHQL) {
+  const res = await request(url, {
+    method: "POST",
+    headers: { accept: "*/*", "content-type": "application/x-www-form-urlencoded", "x-csrftoken": csrf, "x-fb-lsd": t.lsd, "x-fb-friendly-name": friendly, "x-requested-with": "XMLHttpRequest" },
+    body,
+  });
+  const data = await res.json();
+  if (data?.errors?.length || data?.status === "fail") {
+    const message = String(data.message ?? JSON.stringify(data.errors ?? "").slice(0, 200));
+    await forget("ig:tokens"); // stale tokens fail like this: Try again reads new ones
+    throw new Error(`Instagram: ${message || "the query failed"}`);
+  }
+  return data;
+}
+
+/** One page of the reader's own home feed (posts of followed accounts and those Instagram suggests); for Latest, its "Following" view, newest first. */
 async function homeFeed(who, csrf, home, fresh) {
-  const read = async () => {
+  const read = async (at) => {
     const t = await tokens(who);
-    const res = await request(HOME_URL, {
-      method: "POST",
-      headers: { accept: "*/*", "content-type": "application/x-www-form-urlencoded", "x-csrftoken": csrf, "x-fb-lsd": t.lsd, "x-fb-friendly-name": HOME_QUERY, "x-requested-with": "XMLHttpRequest" },
-      body: homeBody(t, home.after, crypto.randomUUID().toUpperCase()),
-    });
-    const data = await res.json();
-    if (data?.errors?.length || data?.status === "fail") {
-      const message = String(data.message ?? JSON.stringify(data.errors ?? "").slice(0, 200));
-      await forget("ig:tokens"); // stale tokens fail like this: Try again reads new ones
-      throw new Error(`Instagram: ${message || "the query failed"}`);
-    }
-    return homeItems(data);
+    const page = homeItems(await graphql(csrf, t, HOME_QUERY, homeBody(t, at, crypto.randomUUID().toUpperCase()), HOME_URL), at.variant);
+    return { items: page.items, after: page.next };
   };
-  const page = home.after ? await read() : await cached(`ig:home:${who}`, keepFor(HOME_FIRST_PAGE_MS, SAFE_FEED_MS), read, fresh);
-  return { items: page.items, after: page.next };
+  // a later page is kept like the first: a reload shows what was already read without asking Instagram again
+  if (home.after) return cached(`ig:${home.variant}:${who}:${home.after}`, keepFor(FEED_MS, SAFE_FEED_MS), () => read(home.after === TOP ? { ...home, after: null } : home));
+  const first = async () => {
+    await tokens(who); // when this just read the start page, the first posts came with it: no second request, some 5 s, before they show
+    const items = start?.who === who && Date.now() - start.at < FEED_MS ? start.items : [];
+    start = null;
+    return items.length > 0 ? { items, after: `h:${TOP}` } : read({ after: null, variant: "home" });
+  };
+  const usual = () => cached(`ig:home:${who}`, keepFor(FEED_MS, SAFE_FEED_MS), first, fresh);
+  return home.variant === "following" ? newestOr(`ig:following:${who}`, () => read(home), usual, fresh) : usual();
 }
 
 /** One page of the Instagram feed: the reader's own home feed, else (a feed with no posts) each preset account's posts in turn. */
-export async function instagramFeed({ after, fresh = false }) {
-  const csrf = await cookie(WEB, "csrftoken");
-  const who = await accountTag(WEB, "sessionid");
-  if (!csrf || !who) throw new Error(LOGIN_MESSAGE);
-  if (after === null || after === undefined || (typeof after === "string" && after.startsWith("h:"))) {
-    const home = parseHomeCursor(after);
+export async function instagramFeed({ after, sort, fresh = false }) {
+  const { who, csrf } = await session();
+  if (after === null || after === undefined || (typeof after === "string" && /^[hn]:/.test(after))) {
+    const home = parseHomeCursor(after, sort);
     if (!home) throw new Error("bad Instagram cursor");
     const page = await homeFeed(who, csrf, home, fresh === true);
     if (page.items.length > 0 || home.after) return page;
@@ -87,45 +100,11 @@ export async function instagramFeed({ after, fresh = false }) {
   if (!position) throw new Error("bad Instagram cursor");
   const read = async () => {
     const t = await tokens(who);
-    const res = await request(GRAPHQL, {
-      method: "POST",
-      headers: {
-        accept: "*/*",
-        "content-type": "application/x-www-form-urlencoded",
-        "x-csrftoken": csrf,
-        "x-fb-lsd": t.lsd,
-        "x-fb-friendly-name": PROFILE_POSTS_QUERY,
-        "x-requested-with": "XMLHttpRequest",
-      },
-      body: profileBody(t, INSTAGRAM_ACCOUNTS[position.index], position.after),
-    });
-    const data = await res.json();
-    if (data?.errors?.length || data?.status === "fail") {
-      const message = String(data.message ?? JSON.stringify(data.errors ?? "").slice(0, 200));
-      await forget("ig:tokens"); // stale tokens fail like this: Try again reads new ones
-      throw new Error(`Instagram: ${message || "the query failed"}`);
-    }
-    return feedItems(data); // { items, next: the account's own end cursor }
+    return feedItems(await graphql(csrf, t, PROFILE_POSTS_QUERY, profileBody(t, INSTAGRAM_ACCOUNTS[position.index], position.after))); // { items, next: the account's own end cursor }
   };
   // an account's newest page is shared by every visit, whichever account that visit started at
   const page = position.after ? await read() : await cached(`ig:first:${who}:${position.index}`, FIRST_PAGE_MS, read);
   return { items: page.items, after: nextFeedCursor(position, page.next) };
-}
-
-/** The GraphQL query the web app sends; throws when it fails. */
-async function graphql(csrf, t, friendly, body) {
-  const res = await request(GRAPHQL, {
-    method: "POST",
-    headers: { accept: "*/*", "content-type": "application/x-www-form-urlencoded", "x-csrftoken": csrf, "x-fb-lsd": t.lsd, "x-fb-friendly-name": friendly, "x-requested-with": "XMLHttpRequest" },
-    body,
-  });
-  const data = await res.json();
-  if (data?.errors?.length || data?.status === "fail") {
-    const message = String(data.message ?? JSON.stringify(data.errors ?? "").slice(0, 200));
-    await forget("ig:tokens");
-    throw new Error(`Instagram: ${message || "the query failed"}`);
-  }
-  return data;
 }
 
 const SEARCH_STEP = 2; // accounts read per page of the fallback search
@@ -146,9 +125,7 @@ async function accountSearch(who, csrf, t, topic, start) {
 
 /** Live topic search with the reader's own login: Instagram's post search (about 24 posts a page, paged by its cursor). */
 export async function instagramSearch({ query, after = null }) {
-  const csrf = await cookie(WEB, "csrftoken");
-  const who = await accountTag(WEB, "sessionid");
-  if (!csrf || !who) throw new Error(LOGIN_MESSAGE);
+  const { who, csrf } = await session();
   const topic = String(query).trim();
   const t = await tokens(who);
   if (typeof after === "string" && after.startsWith("s:")) {
@@ -166,7 +143,7 @@ export async function instagramSearch({ query, after = null }) {
     });
     if (page.items.length > 0 || position.after) return { items: page.items, after: page.next };
   } catch (err) {
-    if (err instanceof Error && err.message === LOGIN_MESSAGE) throw err;
+    if (err instanceof SignedOut) throw err;
     if (position.after) throw err; // a later page of a working search: report it
   }
   return accountSearch(who, csrf, t, topic.toLowerCase(), 0); // post search empty or failing: the topic's accounts instead

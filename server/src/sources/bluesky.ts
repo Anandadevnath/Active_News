@@ -1,14 +1,14 @@
-import { filterByQuery, keywords } from "../feed.js";
+import { filterByQuery, searchText } from "../feed.js";
 import { clip, headline, videoFor, withoutLinks, youtubeThumb } from "../media.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { fetchJson } from "./http.js";
 import { INTERESTS, rotation, topicAt } from "./interests.js";
-import { QueryPager, type CursorPage } from "./pager.js";
+import { QueryPager, dayAgo, type CursorPage } from "./pager.js";
 
 /**
  * Bluesky through its public API, no login. Search answers on api.bsky.app (public.api.bsky.app refuses it), but
  * its cursor needs a login, so deeper pages ask for posts older than the oldest one shown (`until`). The feed is
- * Bluesky's own "What's Hot" list, which pages with a cursor, plus one interest per refresh.
+ * Bluesky's own "What's Hot" list, which pages with a cursor, plus one interest's top and newest posts per refresh.
  * Bluesky videos are HLS streams browsers cannot play without a player library: they show their thumbnail.
  */
 const SEARCH_URL = "https://api.bsky.app/xrpc/app.bsky.feed.searchPosts";
@@ -86,9 +86,10 @@ export function parseBskyPost(p: BskyPost): RawItem | null {
 
 const toItems = (posts: BskyPost[]) => posts.map(parseBskyPost).filter((i): i is RawItem => i !== null);
 
-async function searchPosts(q: string, sort: "top" | "latest", until?: string): Promise<BskyPost[]> {
+async function searchPosts(q: string, sort: "top" | "latest", until?: string, since?: string): Promise<BskyPost[]> {
   const params = new URLSearchParams({ q, sort, limit: String(LIMIT) });
   if (until) params.set("until", until);
+  if (since) params.set("since", since);
   return (await fetchJson<{ posts: BskyPost[] }>(`${SEARCH_URL}?${params}`)).posts;
 }
 
@@ -97,8 +98,10 @@ async function searchPosts(q: string, sort: "top" | "latest", until?: string): P
 const searchPager = new QueryPager<string>();
 
 export async function searchBluesky(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
+  const { text, name } = searchText(query);
+  const asked = name ? `"${text}"` : text; // quoted: Bluesky then wants the exact phrase ("one piece", not "one corrupt piece of")
   const items = await searchPager.page(`${sort}\u0000${query}`, page, async (until): Promise<CursorPage<string>> => {
-    const posts = await searchPosts(keywords(query).join(" "), sort === "latest" ? "latest" : "top", until);
+    const posts = await searchPosts(asked, sort === "latest" ? "latest" : "top", until, sort === "top" ? new Date(dayAgo()).toISOString() : undefined);
     if (sort !== "latest") return { items: toItems(posts), next: null };
     const oldest = posts.map(postTime).filter((t): t is string => t !== null).sort()[0]; // Bluesky's `until` compares this same time
     return { items: toItems(posts), next: oldest ?? null };
@@ -113,13 +116,14 @@ async function hotPage(cursor?: string): Promise<Page> {
 
 const nextInterest = rotation(INTERESTS.length, 1);
 
-/** cursor null (live refresh): What's Hot plus the top posts of the next interest in turn; deeper: What's Hot pages. */
+/** cursor null (live refresh): What's Hot plus the top and newest posts of the next interest in turn; deeper: What's Hot pages. */
 export async function fetchBluesky(cursor: string | null): Promise<Page> {
   if (cursor !== null) return hotPage(cursor);
-  const [hot, topic] = await Promise.allSettled([hotPage(), searchPosts(topicAt(nextInterest()[0]!), "top")]);
-  if (hot.status === "rejected" && topic.status === "rejected") throw hot.reason;
+  const topic = topicAt(nextInterest()[0]!);
+  const [hot, ...found] = await Promise.allSettled([hotPage(), searchPosts(topic, "top"), searchPosts(topic, "latest")]);
+  if (hot.status === "rejected" && found.every((f) => f.status === "rejected")) throw hot.reason;
   return {
-    items: [...(hot.status === "fulfilled" ? hot.value.items : []), ...(topic.status === "fulfilled" ? toItems(topic.value) : [])],
+    items: [...(hot.status === "fulfilled" ? hot.value.items : []), ...found.flatMap((f) => (f.status === "fulfilled" ? toItems(f.value) : []))],
     next: hot.status === "fulfilled" ? hot.value.next : "", // "" = What's Hot from the start, so one failure does not end the feed
   };
 }

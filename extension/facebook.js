@@ -1,7 +1,8 @@
 // Facebook web JSON -> Active News NewsItem, and the Facebook requests the worker sends: the reader's own News Feed
-// (CometNewsFeedPaginationQuery) and Facebook's post search (SearchCometResultsPaginatedResultsQuery), as the web app sends them.
+// (CometNewsFeedPaginationQuery), their Reels tab (FBUnifiedVideoContainerQuery) and Facebook's post search
+// (SearchCometResultsPaginatedResultsQuery), as the web app sends them.
 
-import { clip, scoreRaw } from "./util.js";
+import { clip, find, scoreRaw } from "./util.js";
 
 export const WEB = "https://www.facebook.com";
 export const GRAPHQL = `${WEB}/api/graphql/`;
@@ -9,7 +10,9 @@ export const FEED_QUERY = "CometNewsFeedPaginationQuery";
 export const FEED_DOC = "29125085703859895"; // current web build; `cursor: null` is the first page
 export const SEARCH_QUERY = "SearchCometResultsPaginatedResultsQuery";
 export const SEARCH_DOC = "29683516857965664";
-const PAGE_COUNT = 10; // stories asked per request; Facebook adds ads and suggestions, which are dropped
+export const REELS_QUERY = "FBUnifiedVideoContainerQuery"; // "For you" in the Reels tab of a logged-in reader; logged-out pages use another query
+export const REELS_DOC = "29461920476811591";
+const PAGE_COUNT = 10; // stories asked per request; the News Feed answers with two posts and a row of six reels whatever is asked, the Reels tab with up to ten
 const CURSOR_RE = /^[\x20-\x7e]{1,20000}$/; // Facebook's own opaque cursor: it only goes back into the JSON variables
 
 /** The tokens the web app sends with its GraphQL queries, read from the logged-in start page; null when logged out. */
@@ -57,6 +60,27 @@ const RELAY = {
   __relay_internal__pv__StoriesShouldEnablePhotosensitiveContentWarningrelayprovider: true,
   __relay_internal__pv__ShouldEnableBakedInTextStoriesrelayprovider: false,
   __relay_internal__pv__StoriesShouldIncludeFbNotesrelayprovider: true,
+};
+// the same for the Reels tab's query
+const REELS_RELAY = {
+  __relay_internal__pv__CometReels_enable_e2e_logging_gkrelayprovider: false,
+  __relay_internal__pv__FBUnifiedVideoMediaContentContainer_comet_video_document_picture_in_picture_gkrelayprovider: false,
+  __relay_internal__pv__FBUnifiedVideoMediaContentContainer_enable_chapters_pill_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoCometVideoMedia_comet_photosensitive_content_warning_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoMediaHeaderControls_enable_chapters_pill_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoMediaFooter_comet_enable_reels_ads_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoMediaFooter_organic_ad_cta_on_comet_gkrelayprovider: false,
+  __relay_internal__pv__FBUnifiedVideoMediaFooter_enable_meta_ai_pill_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoMediaFooter_enable_ai_embodiment_chat_pill_gkrelayprovider: false,
+  __relay_internal__pv__FBUnifiedVideoMediaFooter_enable_video_augment_pills_gkrelayprovider: true,
+  __relay_internal__pv__CometFBSeries_comet_fb_series_prototype_gkrelayprovider: false,
+  __relay_internal__pv__FBUnifiedVideoPlayerScrubber_fb_comet_vpv_heatmap_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoDescriptionWithEntities_comet_translations_revamp_sync_caption_with_audio_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoFeedbackBar_comet_reels_save_button_gkrelayprovider: false,
+  __relay_internal__pv__usePushPipEngagementCounts_comet_video_document_picture_in_picture_gkrelayprovider: false,
+  __relay_internal__pv__FBReels_enable_view_dubbed_audio_type_gkrelayprovider: true,
+  __relay_internal__pv__FBUnifiedVideoMenu_fb_reels_ranking_debug_tool_gkrelayprovider: false,
+  __relay_internal__pv__CometAudioLanguageUtils_comet_translations_revamp_preferred_languages_gkrelayprovider: true,
 };
 
 function form(tokens, userId, friendly, doc, variables) {
@@ -108,6 +132,36 @@ export function feedBody(tokens, userId, cursor, clientQueryId) {
   });
 }
 
+/** The form body for one page of the reader's Reels tab. */
+export function reelsBody(tokens, userId, cursor, sessionId) {
+  return form(tokens, userId, REELS_QUERY, REELS_DOC, {
+    count: PAGE_COUNT,
+    cursor,
+    scale: 1,
+    should_include_comet_reels_seo_llm_content: false,
+    should_use_stream: false,
+    stream_initial_count: 0,
+    useDefaultActor: false,
+    video_feed_context_data: {
+      arltw_feed_section_type: "FB_SHORTS_CHAINING",
+      client_viewer_session_id: sessionId,
+      in_session_watched_video: null,
+      is_async_ads_enabled: true,
+      is_async_ads_headload_coupling_enabled: true,
+      player_behavior: "UNIFIED_PLAYER_VDD",
+      real_time_ranking_context_data: { recent_vpvs_v2: [] },
+      referral_source: "fb_shorts_tab",
+      request_type: "NORMAL",
+      seed_video_id: null,
+      shorts_search_params: {},
+      surface_type: "TAB",
+      tracking_code: "",
+      video_channel_entry_point: "VIDEOS_TAB",
+    },
+    ...REELS_RELAY,
+  });
+}
+
 /** The form body for one page of a post search. */
 export function searchBody(tokens, userId, query, cursor, sessionId) {
   return form(tokens, userId, SEARCH_QUERY, SEARCH_DOC, {
@@ -138,7 +192,7 @@ export function searchBody(tokens, userId, query, cursor, sessionId) {
   });
 }
 
-/** `f:<cursor>` (feed) or `s:<cursor>` (search) -> the cursor; null = the first page; undefined = refused. */
+/** `f:<cursor>` (feed), `r:<cursor>` (Reels tab) or `s:<cursor>` (search) -> the cursor; null = the first page; undefined = refused. */
 export function parseCursor(after, kind) {
   if (after === null || after === undefined) return null;
   if (typeof after !== "string" || !after.startsWith(`${kind}:`)) return undefined;
@@ -154,17 +208,6 @@ export function firstLine(text) {
 }
 
 // ---- parsing ----
-
-/** The first value stored under `key` anywhere in `o` that passes `ok`. */
-function find(o, key, ok = () => true, depth = 0) {
-  if (!o || typeof o !== "object" || depth > 18) return undefined;
-  if (!Array.isArray(o) && key in o && ok(o[key])) return o[key];
-  for (const v of Array.isArray(o) ? o : Object.values(o)) {
-    const hit = v && typeof v === "object" ? find(v, key, ok, depth + 1) : undefined;
-    if (hit !== undefined) return hit;
-  }
-  return undefined;
-}
 
 const https = (v) => (typeof v === "string" && v.startsWith("https://") ? v : null);
 const fbUrl = (v) => (typeof v === "string" && /^https:\/\/(www\.)?facebook\.com\//.test(v) ? v : null);
@@ -182,22 +225,22 @@ export function parseStory(bag) {
   const attachments = find(bag, "attachments", Array.isArray);
   if (hasAd(attachments)) return null;
   const url = fbUrl(find(bag, "wwwURL", fbUrl) ?? find(bag, "permalink_url", fbUrl)) ?? `${WEB}/${postId}`;
-  const author = find(bag, "actors", (a) => Array.isArray(a) && typeof a[0]?.name === "string")?.[0].name ?? find(bag, "owning_profile", (p) => typeof p?.name === "string")?.name ?? "";
+  const author = find(bag, "actors", (a) => Array.isArray(a) && typeof a[0]?.name === "string")?.[0].name ?? ["owning_profile", "video_owner"].map((key) => find(bag, key, (p) => typeof p?.name === "string")?.name).find(Boolean) ?? "";
   const message = clip(find(bag, "message", (m) => typeof m?.text === "string" && m.text.trim() !== "")?.text ?? "", 4000);
   const headlineText = find(bag, "title", (t) => typeof t?.text === "string" && t.text.trim() !== "")?.text ?? "";
-  const title = clip(message, 140) || clip(headlineText, 140) || (author ? `${author} on Facebook` : "Facebook post");
+  const videoUrl = https(find(attachments, "browser_native_hd_url", https) ?? find(attachments, "browser_native_sd_url", https) ?? find(attachments, "playable_url", https));
+  const title = clip(message, 140) || clip(headlineText, 140) || (author ? `${author} on Facebook` : videoUrl ? "Facebook video" : "Facebook post");
   let thumbnail = null;
   for (const key of ["photo_image", "viewer_image", "large_share_image", "flexible_height_share_image", "image"]) {
     thumbnail = https(find(attachments, key, (v) => https(v?.uri))?.uri);
     if (thumbnail) break;
   }
-  const videoUrl = https(find(attachments, "browser_native_hd_url", https) ?? find(attachments, "browser_native_sd_url", https) ?? find(attachments, "playable_url", https));
   const metrics = {};
-  const reactions = find(bag, "reaction_count", (v) => typeof v?.count === "number")?.count;
+  const reactions = ["reaction_count", "unified_reactors"].map((key) => find(bag, key, (v) => typeof v?.count === "number")?.count).find(Boolean);
   if (reactions) metrics.score = reactions;
-  const comments = find(bag, "comments", (v) => typeof v?.total_count === "number")?.total_count;
+  const comments = find(bag, "comments", (v) => typeof v?.total_count === "number")?.total_count ?? find(bag, "total_comment_count", Number.isFinite);
   if (comments) metrics.comments = comments;
-  const seconds = find(bag, "creation_time", Number.isFinite);
+  const seconds = find(bag, "creation_time", Number.isFinite) ?? find(bag, "publish_time", Number.isFinite);
   return {
     platform: "facebook",
     title,
@@ -212,9 +255,19 @@ export function parseStory(bag) {
   };
 }
 
+const videoId = (o) => /\/(?:reel|videos)\/(\d+)/.exec(find(o, "permalink_url", fbUrl))?.[1];
+
+/** The reels row between the News Feed's posts, as posts; one without a link or a file that plays is left out. */
+const reels = (row) =>
+  (row.showcase_item ?? [])
+    .map((item) => parseStory({ post_id: videoId(item), attachments: [item?.attachment], item }))
+    .filter((i) => i?.video);
+
 function toPage(edges, pageInfo, kind, now) {
   const seen = new Set();
-  const posts = (edges ?? []).map((e) => parseStory(e?.node?.__typename === "Story" || kind === "s" ? e : null)).filter((i) => i !== null && !seen.has(i.url) && seen.add(i.url));
+  const posts = (edges ?? [])
+    .flatMap((e) => (e?.node?.__typename === "ShowcaseFeedUnit" ? reels(e.node) : [parseStory(e?.node?.__typename === "Story" || kind === "s" ? e : null)]))
+    .filter((i) => i !== null && !seen.has(i.url) && seen.add(i.url));
   const end = pageInfo?.has_next_page ? pageInfo.end_cursor : null;
   return { items: scoreRaw(posts, now), next: typeof end === "string" && CURSOR_RE.test(end) ? `${kind}:${end}` : null };
 }
@@ -223,6 +276,20 @@ function toPage(edges, pageInfo, kind, now) {
 export function feedItems(json, now = Date.now()) {
   const feed = json?.data?.viewer?.news_feed;
   return toPage(feed?.edges, feed?.page_info, "f", now);
+}
+
+/**
+ * A Reels tab answer as NewsItems plus the next cursor. Its first line holds the videos; who posted each, the text, the date and the
+ * counts come in later lines, each with its place (`path`).
+ */
+export function reelItems(text, now = Date.now()) {
+  const feed = firstLine(text)?.data?.viewer?.video_feed_unit_feed;
+  const edges = (feed?.edges ?? []).map((e) => ({ post_id: videoId(e), ...e, told: [] }));
+  for (const line of text.split("\n").slice(1)) {
+    const { path, data } = line.trim() ? JSON.parse(line) : {};
+    if (path?.length === 5 && path[2] === "edges" && path[4] === "node") edges[path[3]]?.told.push(data);
+  }
+  return toPage(edges.filter((e) => !find(e, "sponsored_data", Boolean)), feed?.page_info, "r", now);
 }
 
 /** A post-search answer as NewsItems plus the next cursor. */

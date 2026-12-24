@@ -56,7 +56,13 @@ test("addresses, refused cursors, login and security check", () => {
   assert.equal(feedUrl(null), "https://www.reddit.com/svc/shreddit/feeds/interest-home-feed?feed=for-you");
   assert.equal(searchUrl("a b", "hot", null), "https://www.reddit.com/search/?q=a+b&type=posts");
   assert.equal(searchUrl("a", "latest", "s:Zz="), "https://www.reddit.com/svc/shreddit/search/?q=a&type=posts&sort=new&cursor=Zz%3D");
-  for (const bad of ["f:4", "f:x:t3_a", "f:4:t5_a", "s:a", 4]) assert.equal(feedUrl(bad), undefined, String(bad));
+  assert.deepEqual(["rising", "top", "discussed"].map((sort) => new URL(searchUrl("a", sort, null)).search), ["?q=a&type=posts&sort=hot", "?q=a&type=posts&sort=top&t=day", "?q=a&type=posts&sort=comments"]);
+  assert.equal(feedUrl(null, "latest"), "https://www.reddit.com/new/?feed=home");
+  assert.equal(feedItems(page(post() + more("/svc/shreddit/feeds/x?after=1"))).items.length, 1); // a cursor it cannot read costs no post
+  const newer = "/svc/shreddit/feeds/home-feed?after=dDNfMQ%3D%3D&sort=NEW";
+  assert.equal(feedItems(page(post() + more(newer)), "latest").next, `n:${newer}`);
+  assert.equal(feedUrl(`n:${newer}`), `https://www.reddit.com${newer}`);
+  for (const bad of ["n:", "n:/api/vote?id=1", "n:/svc/shreddit/feeds/../../api/vote?id=1", "n://evil.example/svc/shreddit/feeds/a?b=1", "f:4", "f:x:t3_a", "f:4:t5_a", "s:a", 4]) assert.equal(feedUrl(bad), undefined, String(bad));
   for (const bad of ["f:4:t3_a", "s:", "s:a&b", 4]) assert.equal(searchUrl("a", "hot", bad), undefined, String(bad));
   assert.equal(isLoggedIn(page("")), true);
   assert.equal(isLoggedIn('<shreddit-app></shreddit-app><shreddit-post user-logged-in=""></shreddit-post>'), false);
