@@ -11,9 +11,10 @@ import { PLATFORM_LABEL, type Comment, type Filter, type NewsItem, type Platform
 import { useNow } from "@/lib/useNow";
 
 import { ChatIcon, ChevronDownIcon, ChevronLeftIcon, ExternalIcon, LogoMark, ShareIcon, ThumbUpIcon } from "@/components/icons";
-import { metricsText, PlatformAvatar } from "@/components/feed/NewsCard";
+import { AuthorName, metricsText, PlatformAvatar, viewsText } from "@/components/feed/NewsCard";
 import { ACCENT, FOCUS } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
+import { VideoBadge } from "@/components/VideoPlayer";
 
 const COMMENTS_PAGE = 40; // top-level comments shown before "Show more"
 const UP_NEXT = 20;
@@ -204,10 +205,13 @@ function UpNextCard({ item, now }: { item: NewsItem; now: number | null }) {
               <PlatformAvatar item={item} className="size-9" />
             </span>
           )}
+          <VideoBadge item={item} />
         </span>
         <span className="min-w-0 py-0.5">
           <span className="line-clamp-2 text-sm leading-snug font-medium text-zinc-100 [overflow-wrap:anywhere]">{item.title}</span>
-          <span className="mt-1 block truncate text-xs text-zinc-400">{item.author || PLATFORM_LABEL[item.platform]}</span>
+          <span className="mt-1 block text-xs text-zinc-400">
+            <AuthorName name={item.author || PLATFORM_LABEL[item.platform]} verified={item.verified} />
+          </span>
           <span className="block truncate text-xs text-zinc-400">
             <span className={ACCENT[item.platform].text}>{PLATFORM_LABEL[item.platform]}</span>
             {meta && ` · ${meta}`}
@@ -326,7 +330,7 @@ export function StoryView({ open }: { open: OpenStory }) {
   const linkHost = link !== source ? hostOf(link) : null;
   const sourceName = open.platform === "news" ? (hostOf(source) ?? platform) : platform;
   const text = story?.text ?? (item?.description || null);
-  const meta = [item?.metrics.views ? `${compact(item.metrics.views)} views` : null, item ? timeAgo(item.publishedAt, now) : null, platform].filter(Boolean).join("  ");
+  const meta = [item ? viewsText(item) : null, item ? timeAgo(item.publishedAt, now) : null, platform].filter(Boolean).join(" · ");
   const score = item?.metrics.score;
   const commentCount = item?.metrics.comments ?? story?.comments.length;
 
@@ -360,7 +364,9 @@ export function StoryView({ open }: { open: OpenStory }) {
             <div className="flex min-w-0 items-center gap-3">
               {item ? <PlatformAvatar item={item} className="size-10" /> : <Avatar name={platform} className="size-10" />}
               <div className="min-w-0">
-                <p className="truncate font-medium text-zinc-100">{item?.author || hostOf(link) || platform}</p>
+                <p className="font-medium text-zinc-100">
+                  <AuthorName name={item?.author || (open.platform !== "youtube" && hostOf(link)) || platform} verified={item?.verified} />
+                </p>
                 <p className={`truncate text-xs ${ACCENT[open.platform].text}`}>{platform}</p>
               </div>
             </div>

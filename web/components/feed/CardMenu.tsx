@@ -15,7 +15,7 @@ export function CardMenu({ item, ownTab }: { item: NewsItem; ownTab: boolean }) 
   if (ownTab && !item.author) return null;
   return (
     <>
-      <button type="button" popoverTarget={id} aria-label={`More options: ${item.title}`} className={`-mr-2 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-xl leading-none text-zinc-400 hover:bg-white/10 hover:text-white ${FOCUS}`}>
+      <button type="button" popoverTarget={id} aria-label={`More options: ${item.title}`} className={`relative -mr-2 -mb-3 grid size-9 shrink-0 cursor-pointer place-items-center rounded-full text-xl leading-none text-zinc-400 hover:bg-white/10 hover:text-white ${FOCUS}`}>
         ⋯
       </button>
       <div id={id} popover="auto" className="inset-auto m-0 w-56 rounded-xl border border-white/10 bg-zinc-900 p-1 shadow-xl shadow-black/60 [position-area:bottom_span-left] [position-try-fallbacks:flip-block]">

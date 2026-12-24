@@ -25,6 +25,12 @@ export function compact(n: number): string {
   return new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 1 }).format(n);
 }
 
+/** 11231 -> "3:07:11", 45 -> "0:45". */
+export function clock(seconds: number): string {
+  const two = (n: number) => String(Math.floor(n % 60)).padStart(2, "0");
+  return seconds < 3600 ? `${Math.floor(seconds / 60)}:${two(seconds)}` : `${Math.floor(seconds / 3600)}:${two(seconds / 60)}:${two(seconds)}`;
+}
+
 /** Only allow http(s) links from scraped data; anything else becomes inert. */
 export function safeUrl(url: string | null | undefined): string | undefined {
   return url && /^https?:\/\//i.test(url) ? url : undefined;

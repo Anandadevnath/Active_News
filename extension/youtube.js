@@ -1,12 +1,13 @@
 // YouTube pages and API answers -> Active News NewsItem: the reader's own home feed and YouTube's search, as the web app
 // loads them. Item shape matches the server's (server/src/sources/youtube.ts), so seen and story lookup agree.
 
-import { clip, scoreRaw } from "./util.js";
+import { clip, find, scoreRaw } from "./util.js";
 
 export const WEB = "https://www.youtube.com";
 const ID_RE = /^[\w-]{11}$/;
 const CURSOR_RE = /^c:([\w%=+/-]{1,16000})$/; // YouTube's own opaque continuation token
-const AGE_RE = /(\d+)\s*(second|minute|hour|day|week|month|year|[smhdwy])s?\b/i;
+const CLOCK_RE = /^\d+(:\d\d)+$/;
+const AGE_RE = /(\d+)\s*(second|minute|hour|day|week|month|year|sec|min|mo|[smhdwy])s?\b/i;
 const UNIT_MS = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5, y: 31536e6, mo: 2592e6 };
 const SCALE = { k: 1e3, m: 1e6, b: 1e9, thousand: 1e3, million: 1e6, billion: 1e9 };
 
@@ -74,17 +75,27 @@ function viewCount(value) {
   return n ? Math.round(Number(n.replaceAll(",", "")) * (SCALE[scale?.toLowerCase()] ?? 1)) || 0 : 0;
 }
 
-function story({ id, short = false, title, author = "", description = "", publishedAt = null, views = 0 }) {
+/** "3:07:11" -> 11231; undefined without a length. */
+const seconds = (value) => (CLOCK_RE.test(value) ? value.split(":").reduce((sum, n) => sum * 60 + Number(n), 0) : undefined);
+
+/** The first picture in a part of an answer; its links to pages start with "/". */
+const picture = (node) => find(node, "url", (url) => /^https:/.test(url));
+
+function story({ id, short = false, title, author = "", avatar, verified, description = "", publishedAt = null, duration, live, views = 0 }) {
   if (!ID_RE.test(id ?? "") || !title) return null;
   return {
     platform: "youtube",
     title,
     url: short ? `${WEB}/shorts/${id}` : `${WEB}/watch?v=${id}`,
     author,
+    avatar,
+    verified: verified || undefined,
     description: clip(description),
     publishedAt,
     discussionUrl: null,
     video: { kind: "youtube", id },
+    duration,
+    live: live || undefined,
     thumbnail: `https://i.ytimg.com/vi/${id}/hqdefault.jpg`,
     metrics: { views },
   };
@@ -97,21 +108,31 @@ const PARSERS = {
       id: v.videoId,
       title: text(v.title),
       author: text(v.ownerText ?? v.longBylineText ?? v.shortBylineText),
+      avatar: picture(v.channelThumbnailSupportedRenderers),
+      verified: v.ownerBadges?.length > 0,
       description: text(v.detailedMetadataSnippets?.[0]?.snippetText ?? v.descriptionSnippet),
       publishedAt: isoTime(text(v.publishedTimeText), now),
+      duration: seconds(text(v.lengthText)),
+      live: v.badges?.some((b) => b.metadataBadgeRenderer?.style === "BADGE_STYLE_TYPE_LIVE_NOW"),
       views: viewCount(text(v.viewCountText)),
     }),
   lockupViewModel: (v, now) => {
     if (v.contentType !== "LOCKUP_CONTENT_TYPE_VIDEO") return null; // playlists and mixes
     const about = v.metadata?.lockupMetadataViewModel;
-    const rows = (about?.metadata?.contentMetadataViewModel?.metadataRows ?? []).map((r) => (r.metadataParts ?? []).map((p) => p.accessibilityLabel ?? text(p.text)));
-    const parts = rows.flat();
+    // home writes channel, views and age in one row, the watch page in two; only the counts and the age carry words to be read aloud
+    const parts = (about?.metadata?.contentMetadataViewModel?.metadataRows ?? []).flatMap((r) => r.metadataParts ?? []);
+    const channel = parts.find((p) => !p.accessibilityLabel);
+    const facts = parts.flatMap((p) => p.accessibilityLabel ?? []);
     return story({
       id: v.contentId,
       title: text(about?.title),
-      author: rows.length > 1 ? (rows[0][0] ?? "") : "",
-      publishedAt: isoTime(parts.find((p) => /\bago$/.test(p)), now),
-      views: viewCount(parts.find((p) => /view|watching/i.test(p))),
+      author: text(channel?.text).trim(),
+      avatar: picture(about?.image),
+      verified: Boolean(channel?.icon),
+      publishedAt: isoTime(facts.find((p) => /\bago$/.test(p)), now),
+      duration: seconds(find(v.contentImage, "text", (t) => CLOCK_RE.test(t))),
+      live: find(v.contentImage, "badgeStyle", (s) => /_LIVE$/.test(s)) !== undefined,
+      views: viewCount(facts.find((p) => /view|watching/i.test(p))),
     });
   },
   shortsLockupViewModel: (v, now) => {
@@ -126,6 +147,14 @@ const PARSERS = {
     });
   },
 };
+
+/** What a Short's own answer tells of it: the lists show one without its channel, age or length. */
+export function shortDetails(answer) {
+  const author = (find(answer, "author") ?? find(answer, "simpleText") ?? "").trim();
+  if (!author) return {};
+  const posted = Date.parse(find(answer, "publishDate"));
+  return { author, avatar: picture(answer), duration: Number(find(answer, "lengthSeconds")) || undefined, ...(posted && { publishedAt: new Date(posted).toISOString() }) };
+}
 
 /** Every video in a page or API answer, in order, plus the next cursor. Ads are not entered. */
 export function videoItems(data, now = Date.now()) {

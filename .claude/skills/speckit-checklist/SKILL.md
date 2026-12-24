@@ -14,7 +14,7 @@ disable-model-invocation: false
 
 ## Checklist Purpose: "Unit Tests for English"
 
-**CRITICAL CONCEPT**: Checklists are **UNIT TESTS FOR REQUIREMENTS WRITING** - they validate the quality, clarity, and completeness of requirements in a given domain.
+Checklists are unit tests for requirements writing: they validate the quality, clarity, and completeness of requirements in a given domain.
 
 **NOT for verification/testing**:
 
@@ -48,7 +48,7 @@ disable-model-invocation: false
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
+Consider the user input before proceeding (if not empty).
 
 ## Pre-Execution Checks
 
@@ -250,7 +250,7 @@ You **MUST** consider the user input before proceeding (if not empty).
    - ❌ Any item starting with "Verify", "Test", "Confirm", "Check" + implementation behavior
    - ❌ References to code execution, user actions, system behavior
    - ❌ "Displays correctly", "works properly", "functions as expected"
-   - ❌ "Click", "navigate", "render", "load", "execute"
+   - ❌ "Click", "navigate", "render", "load", "execute" as actions to perform (naming them inside a question about the requirements is fine)
    - ❌ Test cases, test plans, QA procedures
    - ❌ Implementation details (frameworks, APIs, algorithms)
 

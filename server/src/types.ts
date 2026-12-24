@@ -17,10 +17,14 @@ export interface RawItem {
   title: string;
   url: string;
   author: string;
+  avatar?: string; // the author's picture
+  verified?: boolean; // the platform's own tick beside the author
   description: string;
   publishedAt: string | null;
   discussionUrl: string | null;
   video: Video | null;
+  duration?: number; // of the video, in seconds
+  live?: boolean; // on air: `metrics.views` are the people watching
   thumbnail: string | null;
   metrics: Metrics;
 }

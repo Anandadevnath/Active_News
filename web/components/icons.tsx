@@ -72,6 +72,21 @@ export const ExternalIcon = (p: IconProps) => (
   </Svg>
 );
 
+/** On air: a dot with broadcast rings. */
+export const LiveIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <circle cx="12" cy="12" r="2" fill="currentColor" />
+    <path d="M8 8a5.7 5.7 0 0 0 0 8M16 8a5.7 5.7 0 0 1 0 8M5 5a9.9 9.9 0 0 0 0 14M19 5a9.9 9.9 0 0 1 0 14" />
+  </Svg>
+);
+
+/** The tick beside a verified author. */
+export const VerifiedIcon = (p: IconProps) => (
+  <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" {...p}>
+    <path fillRule="evenodd" d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.6 14.6-4.2-4.2 1.5-1.5 2.7 2.7 5.9-5.9 1.5 1.5z" />
+  </svg>
+);
+
 /** The live-signal mark from docs/logo.svg: a dot with broadcast rings. */
 export const LogoMark = (p: IconProps) => (
   <svg viewBox="0 0 120 120" aria-hidden="true" {...p}>

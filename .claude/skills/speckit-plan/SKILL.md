@@ -18,7 +18,7 @@ disable-model-invocation: false
 $ARGUMENTS
 ```
 
-You **MUST** consider the user input before proceeding (if not empty).
+Consider the user input before proceeding (if not empty).
 
 ## Pre-Execution Checks
 
@@ -60,7 +60,7 @@ You **MUST** consider the user input before proceeding (if not empty).
 
 1. **Setup**: Run `.specify/scripts/bash/setup-plan.sh --json` from repo root and parse JSON for FEATURE_SPEC, IMPL_PLAN, FEATURE_DIR, BRANCH. For single quotes in args like "I'm Groot", use escape syntax: e.g 'I'\''m Groot' (or double-quote if possible: "I'm Groot").
 
-2. **Load context**: Read FEATURE_SPEC and `.specify/memory/constitution.md`. Load IMPL_PLAN template (already copied).
+2. **Load context**: Read FEATURE_SPEC and `.specify/memory/constitution.md`. If the file still contains template placeholders such as `[PRINCIPLE_1_NAME]`, it has not been filled in: skip the constitution checks and say so in the report. Load IMPL_PLAN template (already copied).
 
 3. **Execute plan workflow**: Follow the structure in IMPL_PLAN template to:
    - Fill Technical Context (mark unknowns as "NEEDS CLARIFICATION")
@@ -113,19 +113,9 @@ Command ends after Phase 1 design. Report branch, IMPL_PLAN path, and generated 
 
 ### Phase 0: Outline & Research
 
-1. **Extract unknowns from Technical Context** above:
-   - For each NEEDS CLARIFICATION → research task
-   - For each dependency → best practices task
-   - For each integration → patterns task
+1. **Extract unknowns from Technical Context** above: every NEEDS CLARIFICATION, plus any dependency or integration the codebase does not already show how to use.
 
-2. **Generate and dispatch research agents**:
-
-   ```text
-   For each unknown in Technical Context:
-     Task: "Research {unknown} for {feature context}"
-   For each technology choice:
-     Task: "Find best practices for {tech} in {domain}"
-   ```
+2. **Resolve them yourself**: start with the code and docs in the repository, then the dependency's own documentation. Use a subagent only for a large, independent question, such as a wide multi-file investigation, not for work you could finish in a handful of tool calls or to double-check your own findings. Choose one subagent over several, brief it precisely the first time, and do not redo its work once it reports back.
 
 3. **Consolidate findings** in `research.md` using format:
    - Decision: [what was chosen]

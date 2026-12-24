@@ -5,6 +5,8 @@ const UNKNOWN_AGE_HOURS = 6;
 /** HN-style gravity: older items need much more engagement to stay hot. */
 const GRAVITY = 1.5;
 const RISING_TOP_N = 3;
+/** A stream no list has shown for this long has most likely ended: YouTube's lists are all read again in about 40 minutes. */
+const LIVE_HOURS = 1;
 const MS_PER_HOUR = 3_600_000;
 /** Growth is measured over at least this long: within one minute, a single upvote would read as 60 an hour. */
 const GROWTH_WINDOW_MS = 15 * 60_000;
@@ -53,8 +55,8 @@ export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<stri
     const before = previous.get(id);
     const growth = before ? ((eng - before.engagement) * MS_PER_HOUR) / Math.max(now - before.at, GROWTH_WINDOW_MS) : 0;
     const unlisted = Math.max(0, now - (lastSeen[rank] ?? now)) / MS_PER_HOUR;
-    if (ranked || eng <= 0) return { item, id, rank, growth, raw: 1 / ((rank + 1) * (1 + unlisted)) };
-    return { item, id, rank, growth, raw: Math.max(eng / (ageHours(item.publishedAt, now, unlisted) + 2) ** GRAVITY, growth) };
+    if (ranked || eng <= 0) return { item, id, rank, growth, unlisted, raw: 1 / ((rank + 1) * (1 + unlisted)) };
+    return { item, id, rank, growth, unlisted, raw: Math.max(eng / (ageHours(item.publishedAt, now, unlisted) + 2) ** GRAVITY, growth) };
   });
 
   const maxRaw = Math.max(...measured.map((m) => m.raw), Number.EPSILON);
@@ -66,8 +68,10 @@ export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<stri
       .map((m) => m.id),
   );
 
-  return measured.map(({ item, id, rank, raw }) => ({
+  return measured.map(({ item, id, rank, unlisted, raw }) => ({
     ...item,
+    // an ended stream: its count was of people watching, never its views
+    ...(item.live && unlisted >= LIVE_HOURS && { live: undefined, metrics: { ...item.metrics, views: undefined } }),
     id,
     rank,
     heat: Math.round((100 * raw) / maxRaw),

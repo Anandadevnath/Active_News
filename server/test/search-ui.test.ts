@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import { timeAgo } from "../../web/lib/format.js";
+import { clock, timeAgo } from "../../web/lib/format.js";
 import { placeInOrder, postOrder, rescored, searchFailure, sortsFor } from "../../web/lib/types.js";
 import { isAuthor, orderOf } from "../src/feed.js";
 import { scoreItems } from "../src/heat.js";
@@ -45,6 +45,10 @@ describe("search and card text", () => {
     expect(timeAgo("2026-09-23T00:00:00Z", now)).toBe("3mo ago");
     expect(timeAgo("2025-06-23T00:00:00Z", now)).toBe("1y ago");
   });
+});
+
+it("writes a video's length as YouTube does", () => {
+  expect([9, 65, 600, 1604, 3600, 11231, 71617.4].map(clock)).toEqual(["0:09", "1:05", "10:00", "26:44", "1:00:00", "3:07:11", "19:53:37"]);
 });
 
 it("leaves an impossible character reference as written instead of throwing", () => {

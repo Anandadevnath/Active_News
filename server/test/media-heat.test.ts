@@ -109,6 +109,13 @@ describe("heat", () => {
     expect(scoreItems(items, new Map(), NOW, { ranked: true, lastSeen: [NOW - 24 * HOUR, NOW] }).map((i) => i.heat)).toEqual([8, 100]);
   });
 
+  it("no longer calls a stream live once no list has shown it for an hour", () => {
+    const streams = ["https://ended", "https://on-air"].map((url) => ({ ...raw(url, { views: 714 }, null), live: true }));
+    const [ended, onAir] = scoreItems(streams, new Map(), NOW, { lastSeen: [NOW - 2 * HOUR, NOW] });
+    expect([ended!.live, ended!.metrics.views]).toEqual([undefined, undefined]); // 714 were watching: not its views
+    expect([onAir!.live, onAir!.metrics.views]).toEqual([true, 714]);
+  });
+
   it("does not mutate its input", () => {
     const input = [raw("https://a", { score: 1 })];
     const copy = structuredClone(input);

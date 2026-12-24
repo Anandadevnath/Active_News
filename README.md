@@ -271,7 +271,7 @@ After changing the extension, run `npm run pack:extension` so the site serves th
 How it keeps accounts safe:
 
 - Read-only: it never posts, likes or follows. The page can send only a platform, a sort and the platform's own paging token, never a URL.
-- One request at a time per platform, at least 2 s apart, and only while the site is open.
+- One request at a time per platform, at least 2 s apart, and only while the site is open. The one exception carries no login: YouTube's lists do not say who posted a Short, so the extension asks for each Short's channel, age and length, all at once, as a signed-out visitor.
 - When a platform refuses the login or shows a security check, the extension stops asking it: 30 minutes, or 5 for a check on Quora or Reddit. Logging in again ends the pause for a refused login, never the one for a security check.
 - After a rate limit (429) it asks once more 20 seconds later, then leaves the platform alone for 2 minutes.
 - It notices by itself when you log in, log out or switch accounts. The guide on the left marks platforms that need a login or are paused, and the settings menu lists every account with its state.

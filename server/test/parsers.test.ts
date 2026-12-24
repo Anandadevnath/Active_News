@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { parseThread } from "../src/sources/fourchan.js";
 import { parseMetaDescription } from "../src/sources/article.js";
 import { parseHnItem } from "../src/sources/hackernews.js";
-import { parseEntry, relativeToIso, videoToEntry } from "../src/sources/youtube.js";
+import { parseEntry, relativeToIso, shortDetails, videoToEntry } from "../src/sources/youtube.js";
 
 describe("hacker news", () => {
   it("uses the discussion link when a story has no url", () => {
@@ -61,6 +61,8 @@ describe("youtube", () => {
     expect(relativeToIso("5 minutes ago", now)).toBe("2026-11-26T11:55:00.000Z");
     expect(relativeToIso("1 month ago", now)).toBe("2026-10-27T12:00:00.000Z");
     expect(relativeToIso("2y ago", now)).toBe("2024-11-26T12:00:00.000Z");
+    expect(relativeToIso("2mo ago", now)).toBe("2026-09-27T12:00:00.000Z");
+    expect(relativeToIso("Streamed 57 min ago", now)).toBe("2026-11-26T11:03:00.000Z");
     expect(relativeToIso(undefined, now)).toBeNull();
   });
 
@@ -68,6 +70,25 @@ describe("youtube", () => {
     const text = (s: string) => ({ toString: () => s });
     const entry = videoToEntry({ id: "dQw4w9WgXcQ", title: text("T"), author: { name: "C" }, view_count: text("4,196,544 views"), published: text("2y ago") });
     expect(entry).toMatchObject({ id: "dQw4w9WgXcQ", title: "T", channel: "C", view_count: 4196544, published: "2y ago" });
+  });
+
+  it("tells the channel's picture and tick, the length, or that a video is on air and how many watch", () => {
+    const text = (s: string) => ({ toString: () => s });
+    const video = { id: "dQw4w9WgXcQ", title: text("T"), author: { name: "C", is_verified: true, best_thumbnail: { url: "https://yt3.ggpht.com/c" } } };
+    expect(parseEntry(videoToEntry({ ...video, duration: { seconds: 1604 }, view_count: text("13,204 views") }))).toMatchObject({ avatar: "https://yt3.ggpht.com/c", verified: true, duration: 1604, live: undefined, metrics: { views: 13204 } });
+    expect(parseEntry(videoToEntry({ ...video, duration: { seconds: 0 }, badges: [{ style: "BADGE_STYLE_TYPE_LIVE_NOW" }], view_count: text("714 watching") }))).toMatchObject({ duration: undefined, live: true, metrics: { views: 714 } });
+    const ytDlp = { id: "dQw4w9WgXcQ", title: "T", channel_is_verified: null };
+    expect(parseEntry({ ...ytDlp, live_status: "is_live", duration: null, concurrent_view_count: 714 })).toMatchObject({ verified: undefined, duration: undefined, live: true, metrics: { views: 714 } });
+    expect(parseEntry({ ...ytDlp, live_status: "was_live", duration: 60, view_count: 9 })).toMatchObject({ duration: 60, live: undefined, metrics: { views: 9 } });
+  });
+
+  it("reads who posted a Short, when, and its length from the Short's own answer", () => {
+    const header = { videoDescriptionHeaderRenderer: { channel: { simpleText: "Rankrushtier " }, channelThumbnail: { thumbnails: [{ url: "https://yt3.ggpht.com/r" }] } } };
+    const engagementPanels = [{}, { engagementPanelSectionListRenderer: { content: { structuredDescriptionContentRenderer: { items: [{}, header] } } } }];
+    const playerResponse = { videoDetails: { author: "Rankrushtier", lengthSeconds: "65" }, microformat: { playerMicroformatRenderer: { publishDate: "2026-09-19T06:00:19-07:00" } } };
+    expect(shortDetails({ playerResponse, engagementPanels })).toEqual({ author: "Rankrushtier", avatar: "https://yt3.ggpht.com/r", duration: 65, publishedAt: "2026-09-19T13:00:19.000Z" });
+    expect(shortDetails({ engagementPanels })).toEqual({ author: "Rankrushtier", avatar: "https://yt3.ggpht.com/r" }); // no player: the listed age stays
+    expect(() => shortDetails({})).toThrow("names no channel"); // asked for again later, not remembered
   });
 });
 

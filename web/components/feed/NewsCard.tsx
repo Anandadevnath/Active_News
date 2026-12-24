@@ -1,5 +1,6 @@
 "use client";
 
+/* eslint-disable @next/next/no-img-element -- pictures come from many external hosts */
 import { memo, useState } from "react";
 
 import { compact, safeUrl, timeAgo } from "@/lib/format";
@@ -7,7 +8,7 @@ import { openStory, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 
 import { CardMenu } from "./CardMenu";
-import { ExternalIcon, TrendingIcon } from "@/components/icons";
+import { ExternalIcon, TrendingIcon, VerifiedIcon } from "@/components/icons";
 import { ACCENT } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
 import { MEDIA, Thumb, VideoPlayer } from "@/components/VideoPlayer";
@@ -20,10 +21,13 @@ interface NewsCardProps {
   cardRef?: (el: HTMLElement | null) => void | (() => void);
 }
 
+/** "13K views", or for a stream on air "714 watching". */
+export const viewsText = ({ metrics, live }: NewsItem) => (metrics.views ? `${compact(metrics.views)} ${live ? "watching" : "views"}` : null);
+
 export function metricsText(item: NewsItem): string {
-  const { score, comments, views } = item.metrics;
+  const { score, comments } = item.metrics;
   return [
-    views ? `${compact(views)} views` : null,
+    viewsText(item),
     score ? `${compact(score)} points` : null,
     comments ? `${compact(comments)} ${item.platform === "4chan" ? "replies" : "comments"}` : null,
   ]
@@ -37,11 +41,29 @@ export function hostOf(item: NewsItem, href: string | undefined): string | null 
   return href ? new URL(href).hostname.replace(/^www\./, "") : null;
 }
 
-/** The platform's logo, white on a black disc, where YouTube shows the channel avatar. */
+/** The author's picture, else the platform's logo, white on a black disc. */
 export function PlatformAvatar({ item, className }: { item: NewsItem; className: string }) {
+  const [failed, setFailed] = useState(false);
+  const picture = failed ? undefined : safeUrl(item.avatar);
+  if (picture) return <img src={picture} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={`shrink-0 rounded-full bg-white/10 object-cover ${className}`} />;
   return (
     <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-black text-white ring-1 ring-white/20 ${className}`}>
       <PlatformLogo platform={item.platform} className="size-[55%]" />
+    </span>
+  );
+}
+
+/** Who posted it, with the platform's own tick; a long name is cut short before the tick. */
+export function AuthorName({ name, verified }: { name: string; verified?: boolean }) {
+  return (
+    <span className="flex items-center gap-1">
+      <span className="truncate">{name}</span>
+      {verified && (
+        <>
+          <VerifiedIcon className="size-3.5 shrink-0" />
+          <span className="sr-only">verified</span>
+        </>
+      )}
     </span>
   );
 }
@@ -54,6 +76,7 @@ function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
   const comments = item.platform === "news" ? 0 : (item.metrics.comments ?? 0); // news sites have no comments
   const metrics = metricsText({ ...item, metrics: { ...item.metrics, comments: 0 } }).split(" · ")[0]; // views, else points: one line
   const host = hostOf(item, href);
+  const by = item.author || (item.platform === "youtube" ? null : host || PLATFORM_LABEL[item.platform]); // "youtube.com" is no channel
   const story = storyHref(item);
 
   return (
@@ -63,7 +86,7 @@ function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
       className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow] duration-300 ease-out has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06]`} data-platform={item.platform} data-id={item.id}>
       {/* Show only what the platform gives: video, else image, else the post's own text in the same 16:9 slot. */}
       {item.video ? (
-        <VideoPlayer video={item.video} thumbnail={item.thumbnail} title={item.title} onOpen={(e) => openStory(item, e)} />
+        <VideoPlayer item={item} onOpen={(e) => openStory(item, e)} />
       ) : thumb ? (
         <a href={story} onClick={(e) => openStory(item, e)} tabIndex={-1} aria-hidden="true" className="group block">
           <Thumb className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} loading="lazy" referrerPolicy="no-referrer" onFail={() => setImageFailed(true)} />
@@ -87,16 +110,32 @@ function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
         </a>
       )}
 
-      <div>
-        <div className="flex gap-3">
-          <h3 className="min-w-0 flex-1 min-h-[2.5em] font-serif text-[17px] leading-[1.25] font-semibold text-zinc-50 [overflow-wrap:anywhere]">
-            <a href={story} onClick={(e) => openStory(item, e)} className="line-clamp-2 rounded-sm underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
-              {item.title}
-            </a>
-          </h3>
-          <CardMenu item={item} ownTab={ownTab} />
-        </div>
-          <p className="mt-1 truncate text-[13px] text-zinc-400">{item.author || host || PLATFORM_LABEL[item.platform]}</p>
+      <div className="flex gap-3">
+        {item.avatar && (
+          <span className="relative mt-0.5 size-9 shrink-0">
+            <PlatformAvatar item={item} className={`size-full ${item.live ? "outline-2 outline-offset-2 outline-red-600" : ""}`} />
+            {item.live && (
+              <span aria-hidden="true" className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-sm bg-red-600 px-1 text-[9px]/[13px] font-bold text-white">
+                LIVE
+              </span>
+            )}
+          </span>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex gap-3">
+            <h3 className="min-w-0 flex-1 font-serif text-[17px] leading-snug font-semibold text-zinc-50 [overflow-wrap:anywhere]">
+              {/* room above the first line: the clamp would cut off the tops of Bengali and Hindi letters */}
+              <a href={story} onClick={(e) => openStory(item, e)} className="-mt-1 line-clamp-2 rounded-sm pt-1 underline-offset-4 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-sky-400/80">
+                {item.title}
+              </a>
+            </h3>
+            <CardMenu item={item} ownTab={ownTab} />
+          </div>
+          {by && (
+            <p className="mt-1 text-[13px] text-zinc-400">
+              <AuthorName name={by} verified={item.verified} />
+            </p>
+          )}
           <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-400">
             <span className={`font-medium ${ACCENT[item.platform].text}`}>{PLATFORM_LABEL[item.platform]}</span>
             {metrics && <span>· {metrics}</span>}
@@ -116,6 +155,7 @@ function NewsCardImpl({ item, now, ownTab, cardRef }: NewsCardProps) {
               <TrendingIcon className="size-3.5" /> Rising
             </p>
           )}
+        </div>
       </div>
     </article>
   );

@@ -3,20 +3,35 @@
 /* eslint-disable @next/next/no-img-element -- thumbnails come from many external hosts */
 import { useRef, useState, type ImgHTMLAttributes, type MouseEvent, type PointerEvent } from "react";
 
-import { isYoutubeId, safeUrl } from "@/lib/format";
-import type { Video } from "@/lib/types";
+import { clock, isYoutubeId, safeUrl } from "@/lib/format";
+import type { NewsItem, Video } from "@/lib/types";
 
+import { LiveIcon } from "./icons";
 import { FOCUS } from "./platformStyle";
 
 interface VideoPlayerProps {
-  video: Video;
-  thumbnail: string | null;
-  title: string;
+  item: NewsItem;
   /** A click opens the story page, which plays the video, instead of playing it in the card. */
   onOpen?: (e: MouseEvent) => void;
 }
 
 export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10";
+
+/** What a video is and how long: "26:44", "Short · 0:45", "LIVE"; empty where the platform does not say. */
+const videoNote = (item: NewsItem) => (item.live ? "LIVE" : [item.url.includes("youtube.com/shorts/") && "Short", item.duration && clock(item.duration)].filter(Boolean).join(" · "));
+
+/** That note in the corner of the video's picture, where YouTube has it. */
+export function VideoBadge({ item }: { item: NewsItem }) {
+  const note = videoNote(item);
+  return (
+    note && (
+      <span className={`absolute right-2 bottom-2 flex items-center gap-1 rounded-md px-1.5 text-xs/5 font-medium text-white tabular-nums ${item.live ? "bg-red-600" : "bg-black/75"}`}>
+        {item.live && <LiveIcon className="size-3.5" />}
+        {note}
+      </span>
+    )
+  );
+}
 
 /** The click-to-load iframe for YouTube videos; null for kinds without an embed. */
 function embedSrc(video: Video): string | null {
@@ -40,12 +55,14 @@ export function Thumb({ src, onFail, ...props }: Omit<ImgHTMLAttributes<HTMLImag
   return <img alt="" {...props} src={sharpThumb(src)} onError={(e) => retry(e.currentTarget)} onLoad={(e) => e.currentTarget.naturalWidth <= 120 && retry(e.currentTarget)} />;
 }
 
-export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProps) {
+export function VideoPlayer({ item, onOpen }: VideoPlayerProps) {
+  const { video, thumbnail, title } = item;
   const [open, setOpen] = useState(false);
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const poster = safeUrl(thumbnail);
+  const label = `Play video: ${[title, videoNote(item)].filter(Boolean).join(", ")}`;
   const startPreview = (e: PointerEvent, start: () => void) => {
     if (!wantsPreview(e)) return;
     clearTimeout(timer.current);
@@ -56,6 +73,7 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
     stop();
   };
 
+  if (!video) return null;
   if (video.kind === "file") {
     const src = safeUrl(video.url);
     if (!src) return null;
@@ -63,7 +81,7 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
       <button
         type="button"
         className={`${MEDIA} cursor-pointer ${FOCUS}`}
-        aria-label={`Play video: ${title}`}
+        aria-label={label}
         data-previewing={preview || undefined}
         onPointerEnter={(e) => {
           const el = e.currentTarget.querySelector("video"); // React clears currentTarget once the handler returns, before the delay ends
@@ -95,7 +113,7 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
       <button
         type="button"
         className={`${MEDIA} relative cursor-pointer ${FOCUS}`}
-        aria-label={`Play video: ${title}`}
+        aria-label={label}
         data-previewing={preview || undefined}
         onPointerEnter={(e) => startPreview(e, () => setPreview(true))}
         onPointerLeave={() =>
@@ -111,6 +129,7 @@ export function VideoPlayer({ video, thumbnail, title, onOpen }: VideoPlayerProp
         }}
       >
         {poster && <Thumb src={poster} loading="lazy" className="size-full object-cover" />}
+        <VideoBadge item={item} />
         {/* muted, chrome-less preview like YouTube's home page; a click opens the real player with sound */}
         {preview && (
           <iframe

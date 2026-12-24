@@ -14,7 +14,7 @@ const SNAPSHOT_MAX = 3_000; // stories per platform kept across restarts (best r
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60_000; // older stories beat an empty "offline" tab while the live refresh runs; older than a day is ignored
 const EMPTY_RETRY_MS = 30_000; // a platform with nothing to show retries this soon after a failed refresh, not its full interval
 const SUGGEST_MAX_TITLE = 80;
-const SNAPSHOT_VERSION = 8; // bump when RawItem changes shape, so old files are ignored
+const SNAPSHOT_VERSION = 10; // bump when RawItem changes shape, so old files are ignored
 
 /** The pool on disk, so a restart serves stories at once while the live refreshes run. */
 export interface Snapshot {

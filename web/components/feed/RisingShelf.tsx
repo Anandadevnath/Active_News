@@ -11,6 +11,7 @@ import { TrendingIcon } from "@/components/icons";
 import { metricsText, PlatformAvatar } from "./NewsCard";
 import { ACCENT, FOCUS } from "@/components/platformStyle";
 import { ScrollRow } from "@/components/ScrollRow";
+import { VideoBadge } from "@/components/VideoPlayer";
 
 function ShelfCard({ item, now }: { item: NewsItem; now: number | null }) {
   const [imageFailed, setImageFailed] = useState(false);
@@ -20,7 +21,7 @@ function ShelfCard({ item, now }: { item: NewsItem; now: number | null }) {
   return (
     <li className="w-44 shrink-0 snap-start sm:w-52">
       <a href={storyHref(item)} onClick={(e) => openStory(item, e)} className={`group block rounded-xl ${FOCUS}`}>
-        <span className="block aspect-3/4 overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10">
+        <span className="relative block aspect-3/4 overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10">
           {thumb ? (
             <img src={thumb} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setImageFailed(true)} className="size-full object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.03]" />
           ) : (
@@ -28,8 +29,9 @@ function ShelfCard({ item, now }: { item: NewsItem; now: number | null }) {
               <PlatformAvatar item={item} className="size-12 text-sm" />
             </span>
           )}
+          <VideoBadge item={item} />
         </span>
-        <span className="mt-2 line-clamp-2 font-serif text-[15px] leading-snug font-semibold text-zinc-50 group-hover:underline group-hover:underline-offset-4 [overflow-wrap:anywhere]">{item.title}</span>
+        <span className="mt-1 line-clamp-2 pt-1 font-serif text-[15px] leading-snug font-semibold text-zinc-50 group-hover:underline group-hover:underline-offset-4 [overflow-wrap:anywhere]">{item.title}</span>
         <span className="mt-1 block truncate text-xs text-zinc-400">
           <span className={ACCENT[item.platform].text}>{PLATFORM_LABEL[item.platform]}</span>
           {meta && ` · ${meta}`}

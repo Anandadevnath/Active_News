@@ -34,7 +34,7 @@ credentials/tokens/PII before saving any screenshot.
 3. Verify no 4xx/5xx in network requests
 4. Screenshot above-the-fold on desktop + mobile viewport
 5. Check Core Web Vitals: LCP < 2.5s, CLS < 0.1, INP < 200ms
-   (INP replaced FID in March 2024; thresholds per web.dev)
+   (thresholds per web.dev)
 ```
 
 ### Phase 2: Interaction Test
@@ -97,9 +97,7 @@ credentials/tokens/PII before saving any screenshot.
 
 ## Integration
 
-Works with any browser MCP:
-- `mChild__claude-in-chrome__*` tools (preferred — uses your actual Chrome)
-- Playwright via `mcp__browserbase__*`
+Works with any browser tool the session has:
+- `mcp__claude-in-chrome__*` tools (uses your actual Chrome)
+- Playwright via `mcp__playwright__*`
 - Direct Puppeteer scripts
-
-Pair with `/canary-watch` for post-deploy monitoring.

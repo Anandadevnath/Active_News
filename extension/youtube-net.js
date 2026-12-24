@@ -2,10 +2,14 @@
 // Read-only: nothing is watched, liked or subscribed to.
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, keepFor, signedIn, spacedQueue } from "./guard.js";
-import { WEB, answeredSignedOut, parseCursor, readPageHtml, searchPageUrl, videoItems } from "./youtube.js";
+import { WEB, answeredSignedOut, parseCursor, readPageHtml, searchPageUrl, shortDetails, videoItems } from "./youtube.js";
 
 const GAP_MS = 2_000;
 const SEARCH_MS = 2 * 60_000;
+const SHORTS_MS = 4_000; // a page waits no longer than this to learn who posted its Shorts
+// what is asked for of a Short's answer, which is 600 KB when whole
+const SHORT_FIELDS =
+  "playerResponse(videoDetails(author,lengthSeconds),microformat.playerMicroformatRenderer.publishDate),engagementPanels.engagementPanelSectionListRenderer.content.structuredDescriptionContentRenderer.items.videoDescriptionHeaderRenderer(channel.simpleText,channelThumbnail.thumbnails.url)";
 const queue = spacedQueue(GAP_MS);
 
 /** Which account is active, hashed, so one account's saved videos are never shown to another. */
@@ -20,6 +24,7 @@ const send = (url, init) =>
   ask("youtube", (signal) => fetch(url, { credentials: "include", signal, ...init }), ({ status }) => (status === 401 ? "out" : status === 403 ? "refused" : null), 0);
 
 const configKey = (who) => `youtube:config:${who}`;
+const savedConfig = async (who) => (await chrome.storage.session.get(configKey(who)))[configKey(who)];
 
 /** A home or results page; also keeps what the following pages are asked with, past a worker restart. */
 async function readPage(url, who) {
@@ -40,8 +45,7 @@ async function authorization() {
 
 /** The next page of a feed (`browse`) or a search, by YouTube's continuation token. */
 async function readMore(endpoint, token, who) {
-  const saved = async () => (await chrome.storage.session.get(configKey(who)))[configKey(who)];
-  const config = (await saved()) ?? (await readPage(`${WEB}/`, who), await saved());
+  const config = (await savedConfig(who)) ?? (await readPage(`${WEB}/`, who), await savedConfig(who));
   const res = await send(`${WEB}/youtubei/v1/${endpoint}?prettyPrint=false`, {
     method: "POST",
     headers: {
@@ -57,11 +61,31 @@ async function readMore(endpoint, token, who) {
   return data;
 }
 
+/**
+ * The Shorts among these with their channel, age and length, one small request each. Asked as a visitor nobody knows, without the
+ * reader's login: so outside its budget and pauses too. A Short whose request fails stays as YouTube listed it.
+ */
+async function describeShorts(items, who) {
+  const { clientName, clientVersion } = (await savedConfig(who))?.context.client ?? {};
+  const signal = AbortSignal.timeout(SHORTS_MS);
+  const describe = async (item) => {
+    const res = await fetch(`${WEB}/youtubei/v1/reel/reel_item_watch?prettyPrint=false`, {
+      method: "POST",
+      credentials: "omit",
+      signal,
+      headers: { "content-type": "application/json", "x-goog-fieldmask": SHORT_FIELDS },
+      body: JSON.stringify({ context: { client: { clientName, clientVersion } }, playerRequest: { videoId: item.video.id } }),
+    });
+    return { ...item, ...shortDetails(await res.json()) };
+  };
+  return Promise.all(items.map((item) => (item.url.startsWith(`${WEB}/shorts/`) ? describe(item).catch(() => item) : item)));
+}
+
 async function page(url, endpoint, token, who) {
   const data = await queue(async () => (token ? readMore(endpoint, token, who) : (await readPage(url, who)).data));
   const got = videoItems(data);
   if (!token && got.items.length === 0) throw new Error("YouTube sent no videos: watch history may be off");
-  return { items: got.items, after: got.next };
+  return { items: await describeShorts(got.items, who), after: got.next };
 }
 
 /** One page of the reader's own home feed. */

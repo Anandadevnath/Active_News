@@ -9,4 +9,4 @@ Compare, report mismatches only, change nothing:
 - Platform list and item types: `server/src/types.ts` vs `web/lib/types.ts`.
 - `server/src/sources/interests.ts` vs `TOPICS` in `web/lib/types.ts`.
 - `RawItem` or normalisation changed in `git diff` but `SNAPSHOT_VERSION` in `server/src/store.ts` not bumped.
-- `fixHint()` in `web/lib/types.ts` substrings (`Arctic Shift`, `Google News`, `X rate limit`) still present in server error messages.
+- Every substring `fixHint()` in `web/lib/types.ts` tests for still appears in a server error message.

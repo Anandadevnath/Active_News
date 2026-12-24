@@ -2,6 +2,7 @@ import { Innertube, Log, type Types } from "youtubei.js";
 
 import { config } from "../config.js";
 import { clip, epochIso, videoFor, youtubeThumb } from "../media.js";
+import { SearchCache } from "../search-cache.js";
 import type { Page, RawItem, Sort } from "../types.js";
 import { runCli } from "./http.js";
 import { INTERESTS, rotation } from "./interests.js";
@@ -25,19 +26,29 @@ const REGION = "US"; // results still lean toward the caller's IP region
 const LANGUAGE = "en";
 const PAGE_SIZE = 20; // yt-dlp fallback only
 const YTDLP_TIMEOUT_MS = 90_000;
-const RELATIVE_RE = /(\d+)\s*(second|minute|hour|day|week|month|year|[smhdwy])s?\b/i;
+const SHORT_TIMEOUT_MS = 5_000;
+// what is asked for of a Short's answer, which is 600 KB when whole
+const SHORT_FIELDS =
+  "playerResponse(videoDetails(author,lengthSeconds),microformat.playerMicroformatRenderer.publishDate),engagementPanels.engagementPanelSectionListRenderer.content.structuredDescriptionContentRenderer.items.videoDescriptionHeaderRenderer(channel.simpleText,channelThumbnail.thumbnails.url)";
+const RELATIVE_RE = /(\d+)\s*(second|minute|hour|day|week|month|year|sec|min|mo|[smhdwy])s?\b/i;
 const UNIT_MS: Record<string, number> = { s: 1e3, m: 6e4, h: 36e5, d: 864e5, w: 6048e5, y: 31536e6, mo: 2592e6 };
 
 Log.setLevel(Log.Level.ERROR); // the library warns about every unknown renderer
 
+/** Named as yt-dlp names them. */
 interface YtEntry {
   id?: string;
   url?: string;
   title?: string;
   channel?: string;
   uploader?: string;
+  channel_is_verified?: boolean | null;
+  avatar?: string; // from the web API only
   description?: string;
-  view_count?: number;
+  duration?: number | null; // seconds
+  live_status?: string | null;
+  view_count?: number | null;
+  concurrent_view_count?: number | null; // in place of view_count while on air
   published?: string | null; // relative, e.g. "3 hours ago"
   timestamp?: number | null; // epoch seconds, from yt-dlp
 }
@@ -60,12 +71,16 @@ export function parseEntry(e: YtEntry): RawItem | null {
     title: e.title,
     url,
     author: e.channel ?? e.uploader ?? "",
+    avatar: e.avatar,
+    verified: e.channel_is_verified || undefined,
     description: clip(e.description),
     publishedAt: e.timestamp ? epochIso(e.timestamp) : relativeToIso(e.published),
     discussionUrl: null,
     video,
+    duration: e.duration || undefined,
+    live: e.live_status === "is_live" || undefined,
     thumbnail: youtubeThumb(video),
-    metrics: { views: e.view_count ?? 0 },
+    metrics: { views: e.view_count ?? e.concurrent_view_count ?? 0 },
   };
 }
 
@@ -74,7 +89,9 @@ export function parseEntry(e: YtEntry): RawItem | null {
 interface YtVideo {
   id?: string;
   title?: { toString(): string };
-  author?: { name?: string };
+  author?: { name?: string; is_verified?: boolean; is_verified_artist?: boolean; best_thumbnail?: { url: string } };
+  duration?: { seconds: number };
+  badges?: { style?: string }[];
   view_count?: { toString(): string };
   published?: { toString(): string };
   description_snippet?: { toString(): string };
@@ -119,7 +136,11 @@ export function videoToEntry(v: YtVideo): YtEntry {
     id: v.id,
     title: v.title?.toString(),
     channel: v.author?.name,
+    channel_is_verified: v.author?.is_verified || v.author?.is_verified_artist,
+    avatar: v.author?.best_thumbnail?.url,
     description: v.description_snippet?.toString(),
+    duration: v.duration?.seconds, // 0 on air
+    live_status: v.badges?.some((b) => b.style === "BADGE_STYLE_TYPE_LIVE_NOW") ? "is_live" : null,
     view_count: digits(v.view_count?.toString()),
     published: v.published?.toString() ?? null,
   };
@@ -134,9 +155,59 @@ export function dropRepeats(items: readonly RawItem[]): RawItem[] {
   });
 }
 
+interface ShortAnswer {
+  playerResponse?: { videoDetails?: { author?: string; lengthSeconds?: string }; microformat?: { playerMicroformatRenderer?: { publishDate?: string } } };
+  engagementPanels?: {
+    engagementPanelSectionListRenderer?: {
+      content?: { structuredDescriptionContentRenderer?: { items?: { videoDescriptionHeaderRenderer?: { channel?: { simpleText?: string }; channelThumbnail?: { thumbnails?: { url: string }[] } } }[] } };
+    };
+  }[];
+}
+
+/** What a Short's own answer tells of it: the lists show one without its channel, exact age or length. */
+export function shortDetails({ playerResponse, engagementPanels }: ShortAnswer): Partial<RawItem> {
+  const items = engagementPanels?.flatMap((p) => p.engagementPanelSectionListRenderer?.content?.structuredDescriptionContentRenderer?.items ?? []);
+  const header = items?.find((i) => i.videoDescriptionHeaderRenderer)?.videoDescriptionHeaderRenderer;
+  const author = (playerResponse?.videoDetails?.author ?? header?.channel?.simpleText)?.trim();
+  if (!author) throw new Error("the answer names no channel");
+  const posted = Date.parse(playerResponse?.microformat?.playerMicroformatRenderer?.publishDate ?? "");
+  return {
+    author,
+    avatar: header?.channelThumbnail?.thumbnails?.[0]?.url,
+    duration: Number(playerResponse?.videoDetails?.lengthSeconds) || undefined,
+    ...(posted && { publishedAt: new Date(posted).toISOString() }),
+  };
+}
+
+// a list read again asks only for the Shorts new to it, and one failed request does not take a known name away
+const knownShorts = new SearchCache<Partial<RawItem>>({ ttlMs: DAY_MS, staleMs: 30 * DAY_MS, max: 5_000 });
+
+async function describeShort(item: RawItem): Promise<RawItem> {
+  if (item.author || item.video?.kind !== "youtube") return item; // an ordinary video comes with its channel
+  const videoId = item.video.id;
+  const details = await knownShorts.get(videoId, async () => {
+    const res = await (await innertube()).session.http.fetch("/reel/reel_item_watch", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Goog-FieldMask": SHORT_FIELDS },
+      body: JSON.stringify({ playerRequest: { videoId } }),
+      signal: AbortSignal.timeout(SHORT_TIMEOUT_MS),
+    });
+    return shortDetails((await res.json()) as ShortAnswer);
+  });
+  return { ...item, ...details };
+}
+
+/** The Shorts among these with their channel, age and length, one small request each; one that fails stays as YouTube listed it. */
+async function describeShorts(items: RawItem[]): Promise<RawItem[]> {
+  const read = await Promise.allSettled(items.map(describeShort));
+  const failed = read.filter((r) => r.status === "rejected");
+  if (failed[0]) console.error(`[youtube] ${failed.length} Shorts without a channel: ${String(failed[0].reason).slice(0, 200)}`);
+  return read.map((r, i) => (r.status === "fulfilled" ? r.value : items[i]!));
+}
+
 async function searchPage(query: string, filters: SearchFilters, cursor: YtSearch | undefined): Promise<CursorPage<YtSearch>> {
   const result = cursor ? await cursor.getContinuation() : ((await (await innertube()).search(query, filters)) as unknown as YtSearch);
-  const items = dropRepeats(result.videos.map(videoToEntry).map(parseEntry).filter((i): i is RawItem => i !== null));
+  const items = dropRepeats(await describeShorts(result.videos.map(videoToEntry).map(parseEntry).filter((i): i is RawItem => i !== null)));
   return { items, next: result.has_continuation ? result : null };
 }
 
