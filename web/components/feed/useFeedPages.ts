@@ -1,17 +1,16 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
-import { getFeed, newSeed, searchNews } from "@/lib/api";
+import { UNREACHABLE, getFeed, newSeed, searchNews } from "@/lib/api";
 import { LIVE, extensionExtras, extensionFeedPage, extensionNew, extensionOwnPage, hasExtension, hasOwnVideos, hasServerFeed, isExtensionOnly, prefetchLive, type LivePlatform } from "@/lib/extension";
-import { safeUrl } from "@/lib/format";
+import { inTab, prefetched, readView, saveView, viewKey, type CachedView } from "@/lib/cache";
+import { pickShelf, smoothScroll } from "@/lib/format";
 import { isShown, useHidden } from "@/lib/hidden";
 import { loadSeen } from "@/lib/seen";
 import { kindOf, placeInOrder, postOrder, searchFailure, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort } from "@/lib/types";
 
 const PAGE_SIZE = 30;
-const SHELF_MIN = 4; // fewer rising stories with pictures than this: no shelf
-const SHELF_MAX = 12;
 const MAX_EMPTY_PAGES = 5; // stop auto-skipping after this many pages of already-seen stories
 // an empty screen keeps skipping seen stories much longer, so it never sits on loading cards; past this it says so
 const MAX_FIRST_SCREEN_PAGES = 60;
@@ -25,6 +24,7 @@ export interface FeedQuery {
   query: string; // empty = live feed, otherwise search
   topics?: string[]; // custom feed: search each of these and interleave, instead of `query`
   includeSeen: boolean;
+  initial?: CachedView | null; // stories already in the server's HTML
 }
 
 /**
@@ -32,8 +32,8 @@ export interface FeedQuery {
  * seen (snapshot taken on mount, so a reload starts with fresh stories). Search mode pages /api/search.
  * Remount (change `key`) to start over.
  */
-export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }: FeedQuery) {
-  const [items, setItems] = useState<NewsItem[]>([]);
+export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, initial }: FeedQuery) {
+  const [items, setItems] = useState<NewsItem[]>(() => initial?.items ?? []);
   const [hasMore, setHasMore] = useState(true);
   const [paused, setPaused] = useState(false); // stopped with more to read: only the reader's click goes on
   const [error, setError] = useState<string | null>(null);
@@ -41,8 +41,13 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
   const [hiddenCount, setHiddenCount] = useState(0);
   const [searchErrors, setSearchErrors] = useState<SearchPage["errors"]>([]);
   const [pending, setPending] = useState<Platform[]>([]); // platforms still searching while a quick first page shows
-  const [shelf, setShelf] = useState<NewsItem[]>([]); // rising stories picked once from the first page
+  const [shelf, setShelf] = useState<NewsItem[]>(() => initial?.shelf ?? []); // rising stories picked once from the first page
   const [loads, setLoads] = useState(0); // pages with something to show: after each one, the list looks again whether its end is in reach
+  const [savedAt, setSavedAt] = useState<number | null>(null); // when the stories on screen were read, while they are the cached ones
+  const stale = useRef<NewsItem[] | null>(null); // the cached stories on screen, until the server's replace them
+  const cached = useRef<CachedView | null>(null); // the same, seen ones included: what a failed read falls back to
+  const [abort] = useState(() => new AbortController()); // a list that is gone asks for nothing more
+  const key = viewKey(filter, sort, kind, query);
 
   const cursor = useRef(0); // feed: server offset; search: page index
   const seed = useRef<number | null>(null); // one order per visit; set on first load
@@ -59,9 +64,36 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
   const shown = useCallback((i: NewsItem) => isShown(i, hiddenKeys, filter), [hiddenKeys, filter]);
   const ofKind = useCallback((list: NewsItem[]) => (kind ? list.filter((i) => kindOf(i) === kind) : list), [kind]);
 
+  // a view read before is on screen at once; the server's answer then takes its place
+  useLayoutEffect(() => {
+    let held = readView(key);
+    if (initial && (!held?.items.length || initial.at >= held.at)) held = initial; // the newer of the two
+    // a platform not opened yet starts with its stories from the normal feed
+    if (!held?.items.length && filter !== "all" && sort === "hot" && !kind && !query) {
+      const all = readView(viewKey("all", "hot"));
+      if (all) held = { ...all, items: all.items.filter((i) => i.platform === filter) };
+    }
+    if (!held?.items.length) return;
+    const kept = readView(key);
+    cached.current = kept && kept.items.length > held.items.length ? kept : held; // the server's copy is newer but shorter
+    // from an earlier visit or the server: "Hot" leaves out what was seen, here as in the pages that follow
+    if (sort === "hot" && !includeSeen && !query && !inTab(key)) {
+      const seen = loadSeen();
+      const unseen = (list: NewsItem[]) => list.filter((i) => !seen.has(i.id));
+      held = { ...held, items: unseen(held.items), shelf: held.shelf && unseen(held.shelf) };
+    }
+    stale.current = held.items.length > 0 ? held.items : null;
+    if (!hasExtension()) seed.current = held.seed; // same order again; with the extension a seed also says which of its posts were given
+    /* eslint-disable react-hooks/set-state-in-effect -- storage only exists after mount */
+    setItems(held.items);
+    setShelf(topics ? [] : (held.shelf ?? pickShelf(held.items))); // with the cards, or it would push them down later
+    setSavedAt(stale.current ? held.at : null);
+    /* eslint-enable react-hooks/set-state-in-effect */
+  }, [key, initial, filter, sort, kind, query, topics, includeSeen]);
+
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
   const firstSearchPage = useCallback(async () => {
-    let full = await searchNews(query, filter, 0, sort, true);
+    let full = await searchNews(query, filter, 0, sort, !stale.current); // no quick look over cached results
     if (full.partial) {
       setItems(ofKind(full.items));
       setPending(full.pending ?? []);
@@ -97,7 +129,7 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
         return { items, ok, pending, partial: ok.some((r) => r.partial) };
       };
       // first page: show what the quick platforms found within ~1.5s, then swap in the full page
-      let m = await merge(page === 0);
+      let m = await merge(page === 0 && !stale.current);
       if (page === 0 && m.partial) {
         setItems(ofKind(m.items));
         setPending(m.pending);
@@ -124,14 +156,19 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
       const replaced = new Set(platform === "youtube" ? shown.filter((i) => i.platform === "youtube" && !found.some((e) => e.id === i.id)).map((i) => i.id) : []);
       const offset = (LIVE.indexOf(platform) + 1) / (LIVE.length + 1); // each platform has its own places on the page
       setItems((prev) => {
-        if (sort !== "hot") return placeInOrder(prev, anchors, extras, postOrder(sort, Date.now()));
+        // posts that arrive late join below the screen only: nothing the reader is looking at moves
+        const onScreen = new Set([...document.querySelectorAll<HTMLElement>("article[data-id]")].filter((el) => el.getBoundingClientRect().top < innerHeight).map((el) => el.dataset.id));
+        const floor = prev.findLastIndex((i) => onScreen.has(i.id)) + 1;
+        const free = anchors.filter((a) => !onScreen.has(a.id));
+        const spots = free.length > 0 ? free : anchors;
+        if (sort !== "hot") return [...prev.slice(0, floor), ...placeInOrder(prev.slice(floor), spots, extras, postOrder(sort, Date.now()))];
         const out = [...prev];
         extras.forEach((item, j) => {
-          const anchor = anchors[Math.floor(((j + offset) * anchors.length) / extras.length)];
+          const anchor = spots[Math.floor(((j + offset) * spots.length) / extras.length)];
           const at = out.findIndex((i) => i.id === anchor?.id);
-          out.splice(at < 0 ? out.length : at + 1, 0, item);
+          out.splice(at < 0 ? out.length : Math.max(at + 1, floor), 0, item);
         });
-        return out.filter((i) => !replaced.has(i.id));
+        return out.filter((i) => onScreen.has(i.id) || !replaced.has(i.id));
       });
     },
     [sort, ofKind, hiddenKeys],
@@ -146,6 +183,9 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
     const viaExtension = !isSearch && isExtensionOnly(filter) && hasExtension();
     // only Hot leaves out what was seen: "Latest" without the newest stories, or "Most discussed" without the first, is neither
     hidden.current ??= includeSeen || isSearch || viaExtension || sort !== "hot" ? new Set() : new Set(loadSeen().keys());
+    // a prefetch of this view still on its way is this list's first page, in its order
+    let ahead = !isSearch && cursor.current === 0 && !hasExtension() ? prefetched(key) : undefined;
+    if (ahead) seed.current = ahead.seed;
     seed.current ??= newSeed();
     if (!isSearch) prefetchLive(filter, seed.current, sort, hiddenKeys, hidden.current, kind); // live posts load while the server page does
     try {
@@ -167,14 +207,17 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
           : viaExtension
           ? await extensionFeedPage(filter, seed.current, sort, PAGE_SIZE, kind)
           : !isSearch
-          ? await getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort, undefined, kind)
+          ? await ((cursor.current === 0 && ahead?.page) || getFeed(filter, cursor.current, PAGE_SIZE, seed.current, sort, abort.signal, kind))
           : topics
             ? await searchTopics(cursor.current)
             : cursor.current === 0
             ? await firstSearchPage()
             : await searchNews(query, filter, cursor.current, sort);
+        ahead = undefined; // used once
         const failure = "errors" in page ? searchFailure(page, filter, cursor.current) : null;
         if (failure) throw new Error(failure); // "Try again" asks for this page again
+        const mine = own !== null || viaExtension || (isSearch && hasExtension()); // may hold the reader's own posts
+        if (!mine && cursor.current === 0 && page.items.length > 0) saveView(key, { at: Date.now(), seed: seed.current, items: page.items }, !isSearch);
         // the server's pages of Threads start at their own first one, after the reader's posts
         cursor.current += own && filter !== "youtube" ? 0 : isSearch ? 1 : page.items.length + ((page as { dropped?: number }).dropped ?? 0);
         if ("errors" in page && attempt === 0 && cursor.current === 1) setSearchErrors(page.errors);
@@ -182,13 +225,24 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
         const unique = ofKind(page.items).filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id)));
         const visible = own ? unique : unique.filter((i) => !hidden.current!.has(i.id)); // seen ones too: no burst on the account
         setHiddenCount((n) => n + unique.length - visible.length);
-        setItems((prev) => [...prev, ...visible]);
+        const held = stale.current;
+        if (held && visible.length > 0) {
+          stale.current = null;
+          setSavedAt(null);
+          if (isSearch || window.scrollY < 200) setItems(visible);
+          else {
+            // the reader is down the cached list: nothing above them moves, the new ones join below
+            const on = new Set(held.map((i) => i.id));
+            on.forEach((id) => ids.current.add(id));
+            shelfDecided.current = true;
+            setItems((prev) => [...prev, ...visible.filter((i) => !on.has(i.id))]);
+          }
+        } else setItems((prev) => [...prev, ...visible]);
         if (!isSearch && filter === "all") for (const p of LIVE) void mixInExtras(visible, p); // each on its own: no waiting on a slower platform
         if (visible.length > 0) shownAny.current = true;
         if (!shelfDecided.current && visible.length > 0 && !topics) { // not for the custom feed: its stories are already picked by topic
           shelfDecided.current = true; // decided once, so the shelf never pops in above where the reader is
-          const rising = visible.filter((i) => i.rising && safeUrl(i.thumbnail) && shown(i));
-          if (rising.length >= SHELF_MIN) setShelf(rising.slice(0, SHELF_MAX));
+          setShelf(pickShelf(visible.filter(shown)));
         }
         // a kind filter reads only a few pages of the account for one screen
         ended.current = !page.hasMore || page.items.length === 0 || Boolean(own && kind && attempt + 1 >= MAX_KIND_PAGES);
@@ -201,12 +255,20 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
       return ended.current;
     } catch (err) {
       setPending([]);
+      // no live stories: the saved ones, read or not, rather than an empty page
+      const saved = cached.current;
+      if (saved && !shownAny.current) {
+        stale.current = saved.items;
+        setItems(saved.items);
+        setShelf(topics ? [] : (saved.shelf ?? pickShelf(saved.items)));
+        setSavedAt(saved.at);
+      }
       setError(err instanceof Error ? err.message : "Could not load stories.");
       return true;
     } finally {
       busy.current = false;
     }
-  }, [filter, sort, kind, ofKind, shown, hiddenKeys, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras]);
+  }, [filter, sort, kind, ofKind, shown, hiddenKeys, query, topics, includeSeen, isSearch, firstSearchPage, searchTopics, mixInExtras, abort, key]);
 
   // A platform's own tab checks the reader's feed every 3 minutes and offers what is new, like the sites' "N new" button.
   // Not in the orders by likes or comments: what has just arrived has none. Nor in a list of videos: every read of it brings others.
@@ -238,7 +300,7 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
     const fresh = liveNew.filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id))); // a page loaded since may have brought some
     setItems((prev) => (sort === "hot" ? [...fresh, ...prev] : [...fresh, ...prev].sort(postOrder(sort, Date.now()))));
     setLiveNew([]);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: smoothScroll() });
   };
 
   // A list that failed tries again when the reader comes back, say from logging in. While a platform rests it also tries every
@@ -246,16 +308,33 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
   useEffect(() => {
     if (!error) return;
     const retry = () => document.visibilityState === "visible" && void loadMore();
-    const timer = /paused for|limit is reached|refused this browser|security check/.test(error) ? setInterval(retry, 60_000) : undefined;
+    const timer = /paused for|limit is reached|refused this browser|security check/.test(error) ? setInterval(() => void retry(), 60_000) : undefined;
+    // an unreachable server is asked again after 2, 4, 8 … 60 s
+    let backoff: ReturnType<typeof setTimeout> | undefined;
+    const later = (ms: number) => (backoff = setTimeout(() => (retry(), later(Math.min(ms * 2, 60_000))), ms));
+    if (error === UNREACHABLE) later(2000);
     document.addEventListener("visibilitychange", retry);
     window.addEventListener("focus", retry);
-    return () => (clearInterval(timer), document.removeEventListener("visibilitychange", retry), window.removeEventListener("focus", retry));
+    return () => (clearInterval(timer), clearTimeout(backoff), document.removeEventListener("visibilitychange", retry), window.removeEventListener("focus", retry));
   }, [error, loadMore]);
 
   useEffect(() => {
     gone.current = false;
-    return () => void (gone.current = true);
-  }, []);
+    return () => {
+      gone.current = true;
+      setTimeout(() => gone.current && abort.abort()); // not at once: React's dev double mount comes straight back
+    };
+  }, [abort]);
+
+  // cached stories fill the screen, so the end-of-list trigger is out of reach: ask for the fresh ones here
+  useEffect(() => {
+    if (stale.current) void loadMore();
+  }, [loadMore]);
+
+  // without the extension every story here is public: keep the whole list, so coming back finds it as it was
+  useEffect(() => {
+    if (!stale.current && items.length > 0 && seed.current !== null && !hasExtension()) saveView(key, { at: Date.now(), seed: seed.current, items });
+  }, [key, items]);
 
   useEffect(() => {
     const el = sentinel.current;
@@ -276,5 +355,5 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
     void loadMore();
   };
 
-  return { items, shown, shelf, hasMore, paused, error, liveNew, hiddenCount, searchErrors, pending, sentinel, tryAgain, keepLooking, showLiveNew };
+  return { savedAt, items, shown, shelf, hasMore, paused, error, liveNew, hiddenCount, searchErrors, pending, sentinel, tryAgain, keepLooking, showLiveNew };
 }

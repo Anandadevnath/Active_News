@@ -29,24 +29,26 @@ interface FilterBarProps {
   tags: FilterTag[];
   onKind: (kind: Kind | undefined) => void;
   onSort: (sort: Sort) => void;
+  /** A pointer is on a pill: its view may be read ahead. */
+  onPrefetch: (next: { kind?: Kind; sort?: Sort }) => void;
 }
 
 /** Everything that narrows or orders the stories, in one place above them: type, sort, and what is active. */
-export function FilterBar({ filter, searching, kind, sort, tags, onKind, onSort }: FilterBarProps) {
+export function FilterBar({ filter, searching, kind, sort, tags, onKind, onSort, onPrefetch }: FilterBarProps) {
   const sorts = sortsFor(filter, searching);
   return (
     <div className="mb-6 flex flex-col gap-3">
       <div className="flex items-center justify-between gap-4 overflow-x-auto p-1 [scrollbar-width:none]">
         <div role="group" aria-label="Story type" className="flex gap-1">
           {[undefined, ...KINDS].map((k) => (
-            <button key={k ?? "all"} type="button" className={PLAIN} aria-pressed={kind === k} onClick={() => onKind(k)}>
+            <button key={k ?? "all"} type="button" className={PLAIN} aria-pressed={kind === k} onClick={() => onKind(k)} onPointerEnter={() => onPrefetch({ kind: k })}>
               {k ? KIND_LABEL[k] : "All"}
             </button>
           ))}
         </div>
         <div role="group" aria-label="Sort by" className="flex gap-1">
           {SORTS.filter((s) => sorts.includes(s.sort)).map((s) => (
-            <button key={s.sort} type="button" className={PLAIN} aria-pressed={sort === s.sort} title={s.title} onClick={() => onSort(s.sort)}>
+            <button key={s.sort} type="button" className={PLAIN} aria-pressed={sort === s.sort} title={s.title} onClick={() => onSort(s.sort)} onPointerEnter={() => onPrefetch({ sort: s.sort })}>
               {s.label}
             </button>
           ))}

@@ -1,5 +1,6 @@
 import { Feed } from "@/components/feed/Feed";
+import { firstStories } from "@/lib/firstStories";
 
-export default function Home() {
-  return <Feed />;
+export default async function Home() {
+  return <Feed first={await firstStories()} />;
 }

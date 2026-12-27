@@ -22,6 +22,7 @@ interface SidebarProps {
   onHome: () => void;
   onCustom: () => void;
   onFilter: (platform: Platform) => void;
+  onPrefetch: (platform: Platform) => void;
 }
 
 function Avatar({ platform, down }: { platform: Platform; down: boolean }) {
@@ -44,7 +45,7 @@ function Group({ title, mini, fill, children }: { title?: string; mini: boolean;
 }
 
 /** YouTube-style guide: Home, My topics, then platforms in place of subscriptions. Only one that needs something is marked. `mini` is the narrow icon rail. */
-export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions, now, onHome, onCustom, onFilter }: SidebarProps) {
+export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions, now, onHome, onCustom, onFilter, onPrefetch }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
   const icon = "size-6 shrink-0";
   const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
@@ -77,7 +78,7 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions
           const detail = session?.resting ?? (mark ? "you are not logged in there in this browser" : browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading")));
           return (
             <li key={p}>
-              <button type="button" className={row} aria-pressed={filter === p} onClick={() => onFilter(p)} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
+              <button type="button" className={row} aria-pressed={filter === p} onClick={() => onFilter(p)} onPointerEnter={() => onPrefetch(p)} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
                 <Avatar platform={p} down={down(p)} />
                 {mini ? (
                   <span className="max-w-full truncate">{PLATFORM_LABEL[p].split(" ")[0]}</span>

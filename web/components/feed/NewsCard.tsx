@@ -19,6 +19,8 @@ interface NewsCardProps {
   ownTab: boolean;
   /** Called with the card element, e.g. to track which stories were on screen. */
   cardRef?: (el: HTMLElement | null) => void | (() => void);
+  /** The first card: its picture is what the page is waiting for. */
+  first?: boolean;
 }
 
 /** "13K views", or for a stream on air "714 watching". */
@@ -80,7 +82,7 @@ export function AuthorName({ name, verified }: { name: string; verified?: boolea
   );
 }
 
-function NewsCardImpl({ item, ownTab, cardRef }: NewsCardProps) {
+function NewsCardImpl({ item, ownTab, cardRef, first }: NewsCardProps) {
   const href = safeUrl(item.url);
   const age = useAge(item.publishedAt);
   const [imageFailed, setImageFailed] = useState(false); // hotlink-protected images: fall back to the text view
@@ -95,13 +97,13 @@ function NewsCardImpl({ item, ownTab, cardRef }: NewsCardProps) {
     <article
       ref={cardRef}
       // a playing preview lifts the whole card over its neighbours, like YouTube's home page; the ring widens its panel without moving the grid
-      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow,opacity,translate] duration-300 ease-out-expo starting:opacity-0 motion-safe:starting:translate-y-4 has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06]`} data-platform={item.platform} data-id={item.id}>
+      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow,opacity,translate] duration-300 ease-out-expo starting:opacity-0 motion-safe:starting:translate-y-4 has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06] supports-[overflow-clip-margin:2rem]:[content-visibility:auto] supports-[overflow-clip-margin:2rem]:[overflow-clip-margin:2rem] [contain-intrinsic-size:auto_360px] has-[[data-previewing]]:![content-visibility:visible]`} data-platform={item.platform} data-id={item.id}>
       {/* Show only what the platform gives: video, else image, else the post's own text in the same 16:9 slot. */}
       {item.video ? (
-        <VideoPlayer item={item} onOpen={(e) => openStory(item, e)} />
+        <VideoPlayer item={item} first={first} onOpen={(e) => openStory(item, e)} />
       ) : thumb ? (
         <a href={story} onClick={(e) => openStory(item, e)} tabIndex={-1} aria-hidden="true" className="group block">
-          <Thumb className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} loading="lazy" referrerPolicy="no-referrer" onFail={() => setImageFailed(true)} />
+          <Thumb className={`${MEDIA} object-cover transition-transform duration-300 motion-safe:group-hover:scale-[1.02]`} src={thumb} loading={first ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} referrerPolicy="no-referrer" onFail={() => setImageFailed(true)} />
         </a>
       ) : (
         <a href={story} onClick={(e) => openStory(item, e)} tabIndex={-1} aria-hidden="true" className={`${MEDIA} p-4 transition-colors hover:bg-white/[0.07]`}>

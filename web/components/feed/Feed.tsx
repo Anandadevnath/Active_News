@@ -1,10 +1,14 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { LIVE, readingOwn, useHasExtension, useSessions, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
+import { dropViews, prefetchView, type CachedView } from "@/lib/cache";
+import { smoothScroll } from "@/lib/format";
 import { useOpenStory } from "@/lib/story";
+import { useViewHistory } from "@/lib/useViewHistory";
 import { toast } from "@/lib/toast";
 import { PLATFORM_LABEL, TOPICS, fixHint, sortsFor, type Filter, type Kind, type Platform, type Sort } from "@/lib/types";
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
@@ -19,12 +23,14 @@ import { ArrowUpIcon, MenuIcon } from "@/components/icons";
 import { FOCUS, SLIDE_RIGHT } from "@/components/platformStyle";
 import { SettingsMenu } from "@/components/layout/SettingsMenu";
 import { Sidebar } from "@/components/layout/Sidebar";
-import { StoryView } from "@/components/story/StoryView";
 import { TopicsDialog } from "@/components/filters/TopicsDialog";
 import { Toaster } from "@/components/Toaster";
 import { Wordmark } from "@/components/Wordmark";
 
-const WIDE_GUIDE = "(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
+// its own bundle, fetched when the first story is opened
+const StoryView = dynamic(() => import("@/components/story/StoryView").then((m) => m.StoryView));
+
+const WIDE_GUIDE ="(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
 
 const CUSTOM_KEY = "active-news:custom-feed"; // picked topic labels, kept in this browser
 const ICON_BUTTON = `grid size-10 shrink-0 place-items-center rounded-full text-zinc-200 transition-[background-color,color,scale] hover:bg-white/10 motion-safe:active:scale-90 hover:text-white ${FOCUS}`;
@@ -44,7 +50,8 @@ const STATUS_TEXT: Record<ConnectionStatus, string> = {
 const FEED_HEADING: Record<Sort, string> = { hot: "Being discussed", latest: "Newest first", rising: "Rising now", top: "Top today", discussed: "Most discussed" };
 const SEARCH_HEADING: Record<Sort, string> = { hot: "Results", latest: "Newest results", rising: "Rising results", top: "Top results", discussed: "Most discussed results" };
 
-export function Feed() {
+/** `first`: the normal feed's opening stories, read by the server. */
+export function Feed({ first }: { first: CachedView | null }) {
   const [filter, setFilter] = useState<Filter>("all");
   const [pickedSort, setSort] = useState<Sort>("hot");
   const [kind, setKind] = useState<Kind>();
@@ -62,10 +69,16 @@ export function Feed() {
   const story = useOpenStory();
   const searchBox = useRef<HTMLInputElement>(null);
   const now = useNow();
+  const changeView = useViewHistory({ filter, sort: pickedSort, kind }, (v) => {
+    setFilter(v.filter);
+    setSort(v.sort);
+    setKind(v.kind);
+  });
 
   // restore the saved custom feed once, after mount (localStorage is not there during server render); a layout effect,
   // so the list never starts on the normal feed first
   useLayoutEffect(() => {
+    delete document.documentElement.dataset.ownView; // whatever is restored here is drawn before the next paint
     const shared = new URLSearchParams(location.search).get("q")?.trim().slice(0, 120); // a shared search link beats the saved custom feed
     if (shared) {
       /* eslint-disable react-hooks/set-state-in-effect -- the address bar only exists after mount */
@@ -159,8 +172,7 @@ export function Feed() {
 
   const closeDrawer = () => drawer.current?.close();
   const goHome = () => {
-    setFilter("all");
-    setKind(undefined);
+    changeView({ filter: "all", kind: undefined });
     clearSearch();
     closeDrawer();
   };
@@ -170,7 +182,8 @@ export function Feed() {
   };
 
   const showNew = () => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: smoothScroll() });
+    dropViews(); // the new stories, not the ones held
     reload();
   };
 
@@ -197,20 +210,21 @@ export function Feed() {
       onHome={goHome}
       onCustom={openCustom}
       onFilter={(p) => {
-        setFilter(p);
+        changeView({ filter: p });
         closeDrawer();
       }}
+      onPrefetch={(p) => query === "" && prefetchView(p, sortsFor(p, false).includes(pickedSort) ? pickedSort : "hot", kind)}
     />
   );
 
   const pickKind = (next: Kind | undefined) => {
-    setKind(next);
+    changeView({ kind: next });
     window.scrollTo({ top: 0 });
   };
 
   const tags = [
     ...topics.map((label) => ({ label, remove: () => showTopics(topics.filter((t) => t !== label)) })),
-    ...(filter !== "all" ? [{ label: PLATFORM_LABEL[filter], remove: () => setFilter("all") }] : []),
+    ...(filter !== "all" ? [{ label: PLATFORM_LABEL[filter], remove: () => changeView({ filter: "all" }) }] : []),
   ];
 
   return (
@@ -278,7 +292,8 @@ export function Feed() {
             sort={sort}
             tags={tags}
             onKind={pickKind}
-            onSort={setSort}
+            onSort={(next) => changeView({ sort: next })}
+            onPrefetch={(next) => query === "" && prefetchView(filter, next.sort ?? sort, "kind" in next ? next.kind : kind)}
           />
 
           {selected?.error && !(filter !== "all" && readingOwn(filter)) && (
@@ -301,6 +316,7 @@ export function Feed() {
             topics={customTopics}
             heading={heading}
             includeSeen={includeSeen}
+            initial={filter === "all" && sort === "hot" && !kind && !query && !includeSeen && version === 0 ? first : null}
             onShowSeen={showSeen}
           />
         </main>

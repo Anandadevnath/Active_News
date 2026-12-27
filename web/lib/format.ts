@@ -1,3 +1,5 @@
+import type { NewsItem } from "./types";
+
 const YOUTUBE_ID_RE = /^[\w-]{11}$/;
 const UNITS: [number, string][] = [
   [60, "s"],
@@ -5,6 +7,15 @@ const UNITS: [number, string][] = [
   [24, "h"],
   [7, "d"],
 ];
+
+/** How a script scrolls: at once for a reader who asked for less motion. */
+export const smoothScroll = (): ScrollBehavior => (matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth");
+
+/** The first page's rising stories with a picture, for the shelf; fewer than four make none. */
+export function pickShelf(items: readonly NewsItem[]): NewsItem[] {
+  const rising = items.slice(0, 30).filter((i) => i.rising && safeUrl(i.thumbnail));
+  return rising.length >= 4 ? rising.slice(0, 12) : [];
+}
 
 /** "12m ago" style relative time; null for missing or bad timestamps. */
 export function timeAgo(iso: string | null, now: number | null): string | null {

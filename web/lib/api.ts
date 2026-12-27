@@ -5,10 +5,20 @@ import { PLATFORMS, postOrder, type FeedPage, type Filter, type Kind, type NewsI
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
+/** The request never got an answer from the server: worth asking again by itself. */
+export const UNREACHABLE = "The news server cannot be reached right now.";
+// the server itself waits up to 30 s for a platform
+const TIMEOUT_MS = 40_000;
+const EXTENSION_WAIT_MS = 20_000; // "All" search: the longest one platform of the reader's is waited for
+
 async function request<T>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
-  const resp = await fetch(`${API_URL}${path}?${new URLSearchParams(params)}`, { signal, cache: "no-store" });
+  const timeout = AbortSignal.timeout(TIMEOUT_MS);
+  const resp = await fetch(`${API_URL}${path}?${new URLSearchParams(params)}`, { signal: signal ? AbortSignal.any([signal, timeout]) : timeout, cache: "no-store" }).catch((err: unknown) => {
+    if (signal?.aborted) throw err;
+    throw new Error(UNREACHABLE);
+  });
   const body = (await resp.json().catch(() => null)) as (T & { error?: string }) | null;
-  if (!resp.ok) throw new Error(body?.error ?? `The news server answered ${resp.status}.`);
+  if (!resp.ok) throw new Error(body?.error ?? ([502, 503, 504].includes(resp.status) ? UNREACHABLE : `The news server answered ${resp.status}.`));
   if (!body) throw new Error("The news server sent an unexpected response.");
   return body;
 }
@@ -79,7 +89,9 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   // "All": the reader's own posts on the topic join the server's first page (not on the quick first look)
   const hidden = hiddenKeys(); // a hidden source is not searched: no reading an account to throw the posts away
   const asked: LivePlatform[] = page > 0 || fast ? [] : LIVE.filter((p) => !hidden.includes(p) && (!hasServerFeed(p) || sort === "hot"));
-  const [found, ...own] = await Promise.allSettled([server(), ...asked.map((p) => extensionSearch(p, query, 0, sort))]);
+  // a slow platform must not hold back the others: its posts are left out of this page
+  const inTime = <R>(read: Promise<R>) => Promise.race([read, new Promise<never>((_, reject) => setTimeout(() => reject(new Error("The extension did not answer in time")), EXTENSION_WAIT_MS))]);
+  const [found, ...own] = await Promise.allSettled([server(), ...asked.map((p) => inTime(extensionSearch(p, query, 0, sort)))]);
   if (found.status === "rejected") throw found.reason;
   // the extension reads these with the reader's own login: the server lacking its own cookies is not the reader's problem
   let errors = found.value.errors.filter((e) => !isExtensionOnly(e.platform));

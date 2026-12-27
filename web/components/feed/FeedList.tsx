@@ -3,8 +3,10 @@
 import { Fragment, memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { LOGIN_URL, hasExtension, isExtensionOnly, type LivePlatform } from "@/lib/extension";
+import { timeAgo } from "@/lib/format";
 import { recordSeen } from "@/lib/seen";
 import { PLATFORM_LABEL, fixHint } from "@/lib/types";
+import { useNow } from "@/lib/useNow";
 
 import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
@@ -25,9 +27,19 @@ interface FeedListProps extends FeedQuery {
   onShowSeen: () => void;
 }
 
+/** Says how old the stories are when they are the cached ones. Its own component: the clock redraws only this line. */
+function SavedNote({ at }: { at: number }) {
+  const age = timeAgo(new Date(at).toISOString(), useNow());
+  return (
+    <p data-saved role="status" className="mb-4 text-sm text-amber-300">
+      Showing stories saved {age}.
+    </p>
+  );
+}
+
 /** The stories as an endless grid, and what stands at its end. useFeedPages reads the pages. */
-function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen, onShowSeen }: FeedListProps) {
-  const { items, shown, shelf, hasMore, paused, error, liveNew, hiddenCount, searchErrors, pending, sentinel, tryAgain, keepLooking, showLiveNew } = useFeedPages({ filter, sort, kind, query, topics, includeSeen });
+function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen, initial, onShowSeen }: FeedListProps) {
+  const { savedAt, items, shown, shelf, hasMore, paused, error, liveNew, hiddenCount, searchErrors, pending, sentinel, tryAgain, keepLooking, showLiveNew } = useFeedPages({ filter, sort, kind, query, topics, includeSeen, initial });
   const [cols, setCols] = useState(1); // grid columns right now: the shelf goes after the first row
   const pendingSeen = useRef(new Set<string>());
   const cardObserver = useRef<IntersectionObserver | null>(null);
@@ -131,6 +143,7 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
               </ul>
             </details>
           )}
+          {savedAt !== null && error && <SavedNote at={savedAt} />}
           {liveNew.length > 0 && (
             <button type="button" onClick={showLiveNew} className={`mb-4 flex animate-rise items-center gap-1.5 motion-reduce:animate-none rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
               <ArrowUpIcon className="size-4" />
@@ -143,10 +156,10 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
               {pending.length} {pending.length === 1 ? "source" : "sources"} loading
             </p>
           )}
-          <div ref={gridRef} className={GRID}>
+          <div ref={gridRef} className={`${GRID} [grid-auto-flow:dense] [html[data-own-view]_&]:invisible`}>
             {gridItems.map((item, i) => (
               <Fragment key={item.id}>
-                <NewsCard item={item} ownTab={filter === item.platform} cardRef={observeCard} />
+                <NewsCard item={item} ownTab={filter === item.platform} cardRef={observeCard} first={i === 0} />
                 {i === shelfAfter && shelfShown.length > 0 && <RisingShelf items={shelfShown} />}
               </Fragment>
             ))}

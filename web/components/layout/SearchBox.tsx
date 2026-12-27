@@ -100,7 +100,11 @@ export function SearchBox({ inputRef, draft, query, filter, onDraft, onSearch, o
 
   return (
     <form className="relative mx-auto flex h-10 max-w-160 min-w-0 flex-1 items-stretch" role="search" onSubmit={onSubmit}>
-      <div className="flex min-w-0 flex-1 items-center rounded-l-full border border-white/15 bg-black/40 pl-4 transition-colors focus-within:border-sky-400/70">
+      {/* open, the pill and the list below it are one panel */}
+      <div className={`flex min-w-0 flex-1 items-center gap-1 border px-1.5 transition-colors ${shown ? "rounded-t-lg border-white/15 border-b-transparent bg-black/40 backdrop-blur-xl" : "rounded-lg border-white/15 bg-transparent hover:bg-white/5 focus-within:border-white/35"}`}>
+        <button type="submit" aria-label="Search" disabled={!draft.trim()} className={`grid size-8 shrink-0 place-items-center rounded-md text-zinc-400 enabled:hover:bg-white/10 enabled:hover:text-white ${FOCUS}`}>
+          <SearchIcon className="size-4.5" />
+        </button>
         <input
           ref={inputRef}
           type="search"
@@ -121,24 +125,16 @@ export function SearchBox({ inputRef, draft, query, filter, onDraft, onSearch, o
           className="min-w-0 flex-1 bg-transparent text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500 [&::-webkit-search-cancel-button]:hidden"
         />
         {(draft || query) && (
-          <button type="button" onClick={onClear} aria-label="Clear search" className={`mr-1 grid size-8 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white ${FOCUS}`}>
+          <button type="button" onClick={onClear} aria-label="Clear search" className={`grid size-8 shrink-0 place-items-center rounded-md text-zinc-400 hover:bg-white/10 hover:text-white ${FOCUS}`}>
             <CloseIcon className="size-5" />
           </button>
         )}
       </div>
-      <button
-        type="submit"
-        aria-label="Search"
-        disabled={!draft.trim()}
-        className={`grid w-14 shrink-0 place-items-center rounded-r-full border border-l-0 border-white/15 bg-white/[0.08] text-zinc-100 transition-colors hover:bg-white/15 disabled:text-zinc-500 disabled:hover:bg-white/[0.08] sm:w-16 ${FOCUS}`}
-      >
-        <SearchIcon className="size-5" />
-      </button>
       {shown && (
         // keep the input's focus, so blur does not close the list before the click lands
-        <div onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-[calc(100%+0.5rem)] z-40 overflow-hidden rounded-2xl border border-white/10 bg-zinc-950 py-1 shadow-xl shadow-black/50">
+        <div onMouseDown={(e) => e.preventDefault()} className="absolute inset-x-0 top-full z-40 rounded-b-lg border border-t-0 border-white/15 bg-black/40 pb-1.5 backdrop-blur-xl shadow-2xl shadow-black">
           {showingRecent && (
-            <div className="flex items-center justify-between px-4 py-1.5 text-xs text-zinc-500">
+            <div className="flex items-center justify-between border-t border-white/10 pt-2 pr-2.5 pb-1 pl-4 text-xs text-zinc-500">
               Recent searches
               <button
                 type="button"
@@ -146,13 +142,13 @@ export function SearchBox({ inputRef, draft, query, filter, onDraft, onSearch, o
                   clearRecentSearches();
                   setRecent([]);
                 }}
-                className={`cursor-pointer rounded-full px-2 py-0.5 hover:bg-white/10 hover:text-white ${FOCUS}`}
+                className={`cursor-pointer rounded-md px-2 py-0.5 hover:bg-white/10 hover:text-white ${FOCUS}`}
               >
                 Clear
               </button>
             </div>
           )}
-          <ul id="search-suggestions" role="listbox" aria-label={showingRecent ? "Recent searches" : "Search suggestions"}>
+          <ul id="search-suggestions" className={showingRecent ? "" : "border-t border-white/10 pt-1.5"} role="listbox" aria-label={showingRecent ? "Recent searches" : "Search suggestions"}>
             {rows.map((row, i) => (
               <li
                 key={`${row.platform}-${row.title}`}
@@ -161,7 +157,7 @@ export function SearchBox({ inputRef, draft, query, filter, onDraft, onSearch, o
                 aria-selected={i === active}
                 onMouseEnter={() => setActive(i)}
                 onClick={() => search(row.title)}
-                className={`flex cursor-pointer items-center gap-2.5 px-4 py-2 text-sm ${i === active ? "bg-white/10 text-white" : "text-zinc-200"}`}
+                className={`mx-1.5 flex cursor-pointer items-center gap-3 rounded-md px-2.5 py-2 text-sm ${i === active ? "bg-white/10 text-white" : "text-zinc-300"}`}
               >
                 <SearchIcon className="size-3.5 shrink-0 text-zinc-500" />
                 <span className="min-w-0 flex-1 truncate">{row.title}</span>

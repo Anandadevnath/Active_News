@@ -19,21 +19,43 @@ import { Avatar, Discussion, PILL, PILL_SHAPE, Paragraphs, type Load } from "./C
 import { UpNext } from "./UpNext";
 
 const LONG_DESCRIPTION = 300; // characters before the description box folds behind "...more"
+const PLAYER_WAIT_MS = 10_000; // an embed still not loaded by now gets a link beside it
 
 function Media({ item }: { item: NewsItem }) {
   const [failed, setFailed] = useState(false); // the picture
   const [unplayable, setUnplayable] = useState(false); // the video file
+  const [player, setPlayer] = useState<"loading" | "slow" | "loaded">("loading"); // the YouTube embed
   const poster = safeUrl(item.thumbnail);
-  if (item.video?.kind === "youtube" && isYoutubeId(item.video.id)) {
+  const original = safeUrl(item.url);
+  const fallback = original && (
+    <a href={original} target="_blank" rel="noopener noreferrer" className={`rounded font-medium text-zinc-100 underline underline-offset-4 ${FOCUS}`}>
+      Open it on {PLATFORM_LABEL[item.platform]}
+    </a>
+  );
+  const embed = item.video?.kind === "youtube" && isYoutubeId(item.video.id) ? item.video.id : null;
+  useEffect(() => {
+    if (!embed) return;
+    const timer = setTimeout(() => setPlayer((p) => (p === "loaded" ? p : "slow")), PLAYER_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [embed]);
+  if (embed) {
     return (
-      <iframe
-        className="aspect-video w-full rounded-xl bg-black"
-        src={`https://www.youtube-nocookie.com/embed/${item.video.id}?autoplay=1&rel=0`}
-        title={item.title}
-        allow="autoplay; encrypted-media; picture-in-picture"
-        referrerPolicy="strict-origin-when-cross-origin"
-        allowFullScreen
-      />
+      <>
+        <iframe
+          className="aspect-video w-full rounded-xl bg-black"
+          src={`https://www.youtube-nocookie.com/embed/${embed}?autoplay=1&rel=0`}
+          title={item.title}
+          allow="autoplay; encrypted-media; picture-in-picture"
+          referrerPolicy="strict-origin-when-cross-origin"
+          allowFullScreen
+          onLoad={() => setPlayer("loaded")}
+        />
+        {player === "slow" && (
+          <p role="status" className="mt-2 text-sm text-zinc-400">
+            The player is slow to load. {fallback}
+          </p>
+        )}
+      </>
     );
   }
   const file = item.video?.kind === "file" ? safeUrl(item.video.url) : undefined;
@@ -43,7 +65,7 @@ function Media({ item }: { item: NewsItem }) {
       {poster && !failed && <img src={poster} alt="" referrerPolicy="no-referrer" onError={() => setFailed(true)} className="max-h-[70vh] w-full rounded-xl bg-black object-contain" />}
       {file && (
         <p role="status" className="mt-2 text-sm text-zinc-400">
-          This video could not be played here. Open it on {PLATFORM_LABEL[item.platform]} instead.
+          This video could not be played here. {fallback}
         </p>
       )}
     </>

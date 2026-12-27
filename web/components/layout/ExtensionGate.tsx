@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { hasExtension } from "@/lib/extension";
 
+import { CloseIcon } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
 
 // set on the site host (Vercel) once the extension has a store page; without it the popup gives the manual install steps
@@ -11,24 +12,59 @@ const INSTALL_URL = process.env.NEXT_PUBLIC_EXTENSION_URL;
 
 const SKIPPED = "extension-gate-skipped";
 
-/** Offers the Active News extension on desktop: it loads live X, Instagram, Facebook, Quora and Reddit with the reader's own logins. Skippable; asked once per session. */
+/** Desktop Chrome, Edge, Brave and other Chromium browsers: the ones that can load the extension. */
+function canInstall(): boolean {
+  const ua = (navigator as { userAgentData?: { mobile: boolean; brands: { brand: string }[] } }).userAgentData;
+  return Boolean(ua && !ua.mobile && ua.brands.some((b) => b.brand === "Chromium"));
+}
+
+/**
+ * Offers the Active News extension: it loads live X, Instagram, Facebook, Quora and Reddit with the reader's own logins.
+ * A banner once stories are on screen, with the install steps behind it; dismissed for the session.
+ */
 export function ExtensionGate() {
   const dialog = useRef<HTMLDialogElement>(null);
+  const [offered, setOffered] = useState(false);
 
   useEffect(() => {
     // the extension's content script marks <html> at document_start, before this runs
-    // phones cannot run extensions, so they skip the offer
-    const phone = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent);
-    if (!phone && !hasExtension() && !sessionStorage.getItem(SKIPPED)) dialog.current?.showModal();
+    if (!canInstall() || hasExtension() || sessionStorage.getItem(SKIPPED)) return;
+    const main = document.querySelector("main");
+    if (!main) return;
+    const offer = () => {
+      if (!main.querySelector("article")) return false;
+      setOffered(true);
+      return true;
+    };
+    if (offer()) return;
+    const observer = new MutationObserver(() => offer() && observer.disconnect());
+    observer.observe(main, { childList: true, subtree: true });
+    return () => observer.disconnect();
   }, []);
 
+  const dismiss = () => {
+    sessionStorage.setItem(SKIPPED, "1");
+    setOffered(false);
+  };
+
+  if (!offered) return null;
   return (
-    <dialog
-      ref={dialog}
-      aria-labelledby="extension-gate-title"
-      onClose={() => sessionStorage.setItem(SKIPPED, "1")}
-      className="m-auto w-[min(28rem,92vw)] rounded-2xl border border-white/10 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/80 backdrop:backdrop-blur-sm"
-    >
+    <>
+      <aside aria-label="Browser extension" className="fixed right-4 bottom-4 z-20 flex max-w-[min(28rem,calc(100vw-2rem))] animate-rise items-center gap-3 rounded-2xl border border-white/10 bg-zinc-950 py-2 pr-2 pl-4 text-sm text-zinc-300 shadow-xl shadow-black/60 motion-reduce:animate-none">
+        <p>Add the extension for live X, Instagram, Facebook, Quora and Reddit.</p>
+        <button type="button" onClick={() => dialog.current?.showModal()} className={`shrink-0 rounded-full bg-white px-4 py-1.5 font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
+          Add
+        </button>
+        <button type="button" onClick={dismiss} aria-label="Dismiss" className={`grid size-8 shrink-0 place-items-center rounded-full text-zinc-400 hover:bg-white/10 hover:text-white ${FOCUS}`}>
+          <CloseIcon className="size-4" />
+        </button>
+      </aside>
+      <dialog
+        ref={dialog}
+        aria-labelledby="extension-gate-title"
+        onClose={dismiss}
+        className="m-auto w-[min(28rem,92vw)] rounded-2xl border border-white/10 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/80 backdrop:backdrop-blur-sm"
+      >
       <h2 id="extension-gate-title" className="text-lg font-semibold text-white">
         Add the Active News extension
       </h2>
@@ -76,6 +112,7 @@ export function ExtensionGate() {
           </a>
         )}
       </div>
-    </dialog>
+      </dialog>
+    </>
   );
 }

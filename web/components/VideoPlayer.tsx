@@ -2,6 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element -- thumbnails come from many external hosts */
 import { useRef, useState, type ImgHTMLAttributes, type MouseEvent, type PointerEvent } from "react";
+import { preconnect } from "react-dom";
 
 import { clock, isYoutubeId, safeUrl } from "@/lib/format";
 import type { NewsItem } from "@/lib/types";
@@ -13,6 +14,7 @@ interface VideoPlayerProps {
   item: NewsItem;
   /** A click opens the story page, which plays the video, instead of playing it in the card. */
   onOpen: (e: MouseEvent) => void;
+  first?: boolean;
 }
 
 export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10";
@@ -46,10 +48,12 @@ const sharpThumb = (url: string) => url.replace(/^(https:\/\/i\.ytimg\.com\/vi\/
 export function Thumb({ src, onFail, ...props }: Omit<ImgHTMLAttributes<HTMLImageElement>, "src"> & { src: string; onFail?: () => void }) {
   const retry = (img: HTMLImageElement) => (img.src !== src ? (img.src = src) : onFail?.());
   // a missing hq720 can answer with YouTube's 120x90 grey placeholder instead of an error
-  return <img alt="" {...props} src={sharpThumb(src)} onError={(e) => retry(e.currentTarget)} onLoad={(e) => e.currentTarget.naturalWidth <= 120 && retry(e.currentTarget)} />;
+  // a server-rendered picture can have failed before React was there to hear it
+  const check = (img: HTMLImageElement | null) => void (img?.complete && img.naturalWidth === 0 && img.getAttribute("src") && retry(img));
+  return <img alt="" {...props} ref={check} src={sharpThumb(src)} onError={(e) => retry(e.currentTarget)} onLoad={(e) => e.currentTarget.naturalWidth <= 120 && retry(e.currentTarget)} />;
 }
 
-export function VideoPlayer({ item, onOpen }: VideoPlayerProps) {
+export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
   const { video, thumbnail, title } = item;
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
@@ -104,7 +108,10 @@ export function VideoPlayer({ item, onOpen }: VideoPlayerProps) {
       className={`${MEDIA} relative cursor-pointer ${FOCUS}`}
       aria-label={label}
       data-previewing={preview || undefined}
-      onPointerEnter={(e) => startPreview(e, () => setPreview(true))}
+      onPointerEnter={(e) => {
+        preconnect("https://www.youtube-nocookie.com"); // the likely next player: its connection is opened now
+        startPreview(e, () => setPreview(true));
+      }}
       onPointerLeave={() =>
         stopPreview(() => {
           setPreview(false);
@@ -116,7 +123,7 @@ export function VideoPlayer({ item, onOpen }: VideoPlayerProps) {
         onOpen(e);
       }}
     >
-      {poster && <Thumb src={poster} loading="lazy" className="size-full object-cover" />}
+      {poster && <Thumb src={poster} loading={first ? "eager" : "lazy"} fetchPriority={first ? "high" : undefined} className="size-full object-cover" />}
       <VideoBadge item={item} />
       {/* muted, chrome-less preview like YouTube's home page; a click opens the real player with sound */}
       {preview && (
