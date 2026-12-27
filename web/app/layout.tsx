@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { Geist, Newsreader } from "next/font/google";
 
 import "./globals.css";
+import { LoadingScreen } from "@/components/LoadingScreen";
 
 const sans = Geist({ variable: "--font-geist", subsets: ["latin"] });
 const serif = Newsreader({ variable: "--font-newsreader", subsets: ["latin"] });
@@ -21,6 +22,8 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
     <html suppressHydrationWarning lang="en" className={`${sans.variable} ${serif.variable} scheme-dark [scrollbar-color:rgb(255_255_255/0.2)_transparent]`}>
       <body className="min-h-dvh bg-ink font-sans text-[15px] leading-normal text-zinc-100 antialiased selection:bg-sky-400/30 selection:text-white">
         <script dangerouslySetInnerHTML={{ __html: OWN_VIEW }} />
+        {/* over the hidden feed until the app has put this reader's view in place */}
+        <LoadingScreen className="fixed inset-0 z-50 hidden justify-center bg-ink [html[data-own-view]_&]:flex" />
         {children}
       </body>
     </html>

@@ -13,7 +13,7 @@ const SORTS: { sort: Sort; label: string; title: string }[] = [
   { sort: "discussed", label: "Most discussed", title: "Most comments and replies" },
   { sort: "latest", label: "Latest", title: "Newest posts first" },
 ];
-const PILL = `shrink-0 cursor-pointer rounded-full px-3 py-1.5 text-sm font-medium whitespace-nowrap aria-pressed:bg-white aria-pressed:text-ink ${FOCUS}`;
+const PILL = `shrink-0 cursor-pointer rounded-md px-3 py-1 text-sm font-medium whitespace-nowrap aria-pressed:bg-white aria-pressed:text-ink ${FOCUS}`;
 const PLAIN = `${PILL} text-zinc-400 hover:bg-white/10 hover:text-white`;
 
 interface FilterTag {
@@ -58,7 +58,7 @@ export function FilterBar({ filter, searching, kind, sort, tags, onKind, onSort,
         <ul aria-label="Active filters" className="flex flex-wrap gap-2 px-1">
           {tags.map((t) => (
             <li key={t.label}>
-              <button type="button" onClick={t.remove} aria-label={`Remove filter ${t.label}`} className={`flex cursor-pointer items-center gap-1.5 rounded-full border border-sky-400/40 px-3 py-1 text-xs text-sky-200 hover:bg-sky-400/10 ${FOCUS}`}>
+              <button type="button" onClick={t.remove} aria-label={`Remove filter ${t.label}`} className={`flex cursor-pointer items-center gap-1.5 rounded-md border border-sky-400/40 px-3 py-1 text-xs text-sky-200 hover:bg-sky-400/10 ${FOCUS}`}>
                 {t.label}
                 <CloseIcon className="size-3.5" />
               </button>

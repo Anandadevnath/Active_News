@@ -1,3 +1,4 @@
+import { useId } from "react";
 import type { ReactNode, SVGProps } from "react";
 
 /** One stroke icon set (24px grid, 1.75 stroke, currentColor) so every control draws the same way. */
@@ -88,19 +89,22 @@ export const VerifiedIcon = (p: IconProps) => (
 );
 
 /** The live-signal mark from docs/logo.svg: a dot with broadcast rings. */
-export const LogoMark = (p: IconProps) => (
+export function LogoMark(p: IconProps) {
+  const id = useId(); // its own gradient each time: one inside a hidden copy does not paint the others
+  return (
   <svg viewBox="0 0 120 120" aria-hidden="true" {...p}>
     <defs>
-      <linearGradient id="logo-mark" x1="0" y1="0" x2="1" y2="1">
+      <linearGradient id={id} x1="0" y1="0" x2="1" y2="1">
         <stop offset="0" stopColor="#ff9a3c" />
         <stop offset="1" stopColor="#ff453a" />
       </linearGradient>
     </defs>
-    <circle cx="60" cy="60" r="12" fill="url(#logo-mark)" />
-    <path d="M39 39a30 30 0 0 0 0 42M81 39a30 30 0 0 1 0 42" fill="none" stroke="url(#logo-mark)" strokeWidth="8" strokeLinecap="round" opacity=".85" />
-    <path d="M25 25a50 50 0 0 0 0 70M95 25a50 50 0 0 1 0 70" fill="none" stroke="url(#logo-mark)" strokeWidth="8" strokeLinecap="round" opacity=".45" />
+    <circle cx="60" cy="60" r="12" fill={`url(#${id})`} />
+    <path d="M39 39a30 30 0 0 0 0 42M81 39a30 30 0 0 1 0 42" fill="none" stroke={`url(#${id})`} strokeWidth="8" strokeLinecap="round" opacity=".85" />
+    <path d="M25 25a50 50 0 0 0 0 70M95 25a50 50 0 0 1 0 70" fill="none" stroke={`url(#${id})`} strokeWidth="8" strokeLinecap="round" opacity=".45" />
   </svg>
-);
+  );
+}
 
 export const MoreIcon = (p: IconProps) => (
   <Svg {...p}>
