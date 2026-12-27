@@ -78,7 +78,7 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   if (filter !== "all" || !hasExtension()) return server();
   // "All": the reader's own posts on the topic join the server's first page (not on the quick first look)
   const hidden = hiddenKeys(); // a hidden source is not searched: no reading an account to throw the posts away
-  const asked: LivePlatform[] = page > 0 || fast ? [] : LIVE.filter((p) => !hidden.includes(p) && p !== "twitch" && (!hasServerFeed(p) || sort === "hot")); // Twitch searches alike signed out
+  const asked: LivePlatform[] = page > 0 || fast ? [] : LIVE.filter((p) => !hidden.includes(p) && (!hasServerFeed(p) || sort === "hot"));
   const [found, ...own] = await Promise.allSettled([server(), ...asked.map((p) => extensionSearch(p, query, 0, sort))]);
   if (found.status === "rejected") throw found.reason;
   // the extension reads these with the reader's own login: the server lacking its own cookies is not the reader's problem

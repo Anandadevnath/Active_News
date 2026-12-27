@@ -12,7 +12,6 @@ import { fetchNews, searchNews } from "./news.js";
 import { fetchThreads, searchThreads } from "./threads.js";
 import { fetchTrends, searchTrends } from "./trends.js";
 import { fetchX, hasX, searchX } from "./x.js";
-import { fetchTwitch, searchTwitch } from "./twitch.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
 
 const MINUTE = 60_000;
@@ -51,7 +50,6 @@ const SOURCES: Record<Platform, SourceDef> = {
   trends: { fetch: fetchTrends, search: searchTrends, intervalMs: 10 * MINUTE }, // one country per page
   substack: { fetch: fetchSubstack, search: searchSubstack, orders: ["latest"], intervalMs: 15 * MINUTE },
   threads: { fetch: fetchThreads, search: searchThreads, intervalMs: 5 * MINUTE, retryMs: 5 * MINUTE }, // signed-out pages, spaced 1.5 s
-  twitch: { fetch: fetchTwitch, search: searchTwitch, intervalMs: 3 * MINUTE, replaceOnRefresh: true }, // live only: an ended stream leaves
   devto: { fetch: fetchDevTo, search: searchDevTo, orders: ["latest", "top"], intervalMs: 2 * MINUTE }, // ~7 new articles a minute
 };
 

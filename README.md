@@ -4,7 +4,7 @@
 
 ### Everything the internet is posting, on every interest, in one live feed
 
-Active News merges 17 platforms into one endless page, ranks every story by how fast it is being discussed, and searches all of them at once.
+Active News merges 16 platforms into one endless page, ranks every story by how fast it is being discussed, and searches all of them at once.
 
 [![License](https://img.shields.io/badge/License-Apache_2.0-D22128)](LICENSE)
 [![Node.js](https://img.shields.io/badge/Node.js-22.12%2B-5FA04E?logo=nodedotjs&logoColor=white)](https://nodejs.org/)
@@ -31,7 +31,7 @@ Active News merges 17 platforms into one endless page, ranks every story by how 
 
 News, videos and discussions are spread over many sites. Active News puts them on one page.
 
-- **12 platforms work at once, without a login or an API key.** A small server reads YouTube, Hacker News, 4chan, Bluesky, Mastodon, Lemmy, news sites, Google Trends, Substack, DEV, Twitch and Threads.
+- **11 platforms work at once, without a login or an API key.** A small server reads YouTube, Hacker News, 4chan, Bluesky, Mastodon, Lemmy, news sites, Google Trends, Substack, DEV and Threads.
 - **5 more come through your own browser.** X, Instagram, Facebook, Quora and Reddit need a login, so an optional [browser extension](#browser-extension) reads them with your accounts. The server never sees those logins.
 - **There is nothing to sign up for.** Your topics, hidden sources, recent searches and seen stories are saved only in your browser.
 
@@ -122,7 +122,6 @@ Open **http://localhost:3000**. The API runs on http://127.0.0.1:4000.
 | Google Trends | Server | Every 10 min | None |
 | Substack | Server | Every 15 min | None |
 | DEV | Server | Every 2 min | None |
-| Twitch | Server | Every 3 min | None |
 | Threads | Server | Every 5 min | None |
 | X | Extension | While the page is open | Yours |
 | Instagram | Extension | While the page is open | Yours |
@@ -149,7 +148,6 @@ For a private setup, the server can also read X and Instagram itself: see [Confi
 | Google Trends | Trending searches in the US with the news articles behind them, then those of 19 more countries | The trending lists of all 20 countries |
 | Substack | The newest posts of 18 popular publications | Substack's own search, across every publication |
 | DEV | The newest articles, today's top ones and the top of the last 30 days | DEV's own article search |
-| Twitch | Live streams of the 20 most watched categories | One page of live streams |
 | Threads | The signed-out home page plus two interests at a time | One page of Threads' own search |
 | X | Your "For you" timeline (Latest: "Following"), then the newest posts of 15 interest Lists | X's own search |
 | Instagram | Your home feed with its suggested posts, without ads (Latest: "Following"); if it is empty, the accounts listed in [`instagram.js`](extension/instagram.js) | Instagram's post search |
@@ -169,7 +167,7 @@ A small Express server reads the public platforms on timers, scores every story 
 
 ```mermaid
 flowchart LR
-  PUB["<b>Public platforms, no login</b><br/>YouTube, Hacker News,<br/>4chan, Bluesky, Mastodon,<br/>Lemmy, news sites,<br/>Google Trends, DEV,<br/>Substack, Twitch,<br/>Threads"]
+  PUB["<b>Public platforms, no login</b><br/>YouTube, Hacker News,<br/>4chan, Bluesky, Mastodon,<br/>Lemmy, news sites,<br/>Google Trends, DEV,<br/>Substack,<br/>Threads"]
   subgraph SRV["Server: Express 5"]
     ST["NewsStore<br/>pool, heat score, paging"]
     SE["Searcher<br/>live search, shared cache"]
@@ -275,7 +273,7 @@ Every endpoint is a `GET` that returns JSON, except the event stream. There is n
 | Parameter | Values |
 |---|---|
 | `q` | What to search for, 1 to 120 characters |
-| `platform` | `all` (default), `youtube`, `hackernews`, `4chan`, `bluesky`, `mastodon`, `lemmy`, `news`, `trends`, `substack`, `devto`, `twitch` or `threads`; also `x` and `instagram` where the server reads them. `/api/story` needs one platform |
+| `platform` | `all` (default), `youtube`, `hackernews`, `4chan`, `bluesky`, `mastodon`, `lemmy`, `news`, `trends`, `substack`, `devto` or `threads`; also `x` and `instagram` where the server reads them. `/api/story` needs one platform |
 | `sort` | `hot` (default), `rising`, `top`, `discussed` or `latest` |
 | `kind` | `video` or `post`; leave it out for both |
 | `offset`, `limit` | Where a feed page starts (from 0) and how many stories it holds (1 to 60, default 30) |

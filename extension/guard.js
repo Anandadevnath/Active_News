@@ -16,7 +16,6 @@ const PLATFORMS = {
   instagram: { label: "Instagram", perHour: 30, url: "https://www.instagram.com", session: "sessionid", id: "ds_user_id" },
   youtube: { label: "YouTube", perHour: 60, url: "https://www.youtube.com", session: "LOGIN_INFO" },
   threads: { label: "Threads", perHour: 30, url: "https://www.threads.com", session: "sessionid", id: "ds_user_id" },
-  twitch: { label: "Twitch", perHour: 60, url: "https://www.twitch.tv", session: "auth-token", id: "login" },
 };
 const siteOf = (platform) => new URL(PLATFORMS[platform].url).hostname.replace("www.", "");
 const REFUSED_MS = HOUR_MS / 2;

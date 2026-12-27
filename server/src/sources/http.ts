@@ -86,8 +86,8 @@ export async function fetchPublicText(url: string, timeoutMs = HTTP_TIMEOUT_MS, 
   throw new Error(`too many redirects from ${new URL(url).hostname}`);
 }
 
-export async function fetchJson<T>(url: string, timeoutMs = HTTP_TIMEOUT_MS, init?: Init): Promise<T> {
-  return JSON.parse(await fetchText(url, timeoutMs, Infinity, init)) as T;
+export async function fetchJson<T>(url: string, timeoutMs = HTTP_TIMEOUT_MS): Promise<T> {
+  return JSON.parse(await fetchText(url, timeoutMs)) as T;
 }
 
 /** Run a CLI without a shell (args are passed as-is, no injection) and return stdout. */

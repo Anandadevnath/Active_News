@@ -17,7 +17,6 @@ const LOGO: Record<Platform, string> = {
   trends: "M3 17l6-6 4 4 8-8v5h2V3h-9v2h5l-6 6-4-4-7 7z",
   substack: "M3 4h18v3H3zm0 5h18v3H3zm0 5h18v7l-9-4-9 4z",
   devto: "M3 4h18v13H10l-5 4v-4H3z",
-  twitch: "M4 3h17v11l-5 5h-4l-3 3v-3H4zm6 4v6h2V7zm5 0v6h2V7z",
   threads: "M12 2a10 10 0 1 0 4.5 18.9l-.9-1.8A8 8 0 1 1 20 12v1a2 2 0 0 1-4 0V8h-2v.8a4.5 4.5 0 1 0 .6 6.6A4 4 0 0 0 22 13v-1A10 10 0 0 0 12 2zm0 12.500a2.500 2.500 0 1 1 0-5 2.500 2.500 0 0 1 0 5z",
 };
 

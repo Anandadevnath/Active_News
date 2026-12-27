@@ -8,10 +8,10 @@ import { noSubscribe } from "./subscribe";
 import { postOrder, rescored, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type SourceStatus } from "./types";
 
 // The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook, Quora and Reddit with the reader's own
-// logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube, Threads and Twitch feeds, in place of the server's.
-export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit" | "youtube" | "threads" | "twitch";
+// logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube and Threads feeds, in place of the server's.
+export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit" | "youtube" | "threads";
 const EXTENSION_ONLY: readonly LivePlatform[] = ["x", "instagram", "facebook", "quora", "reddit"];
-const HAS_SERVER: readonly LivePlatform[] = ["youtube", "threads", "twitch"]; // the server's feed stands in without a login
+const HAS_SERVER: readonly LivePlatform[] = ["youtube", "threads"]; // the server's feed stands in without a login
 export const LIVE: readonly LivePlatform[] = [...EXTENSION_ONLY, ...HAS_SERVER];
 /** Whether the server reads this platform too, so a failed read of the reader's account is not the reader's problem. */
 export const hasServerFeed = (platform: Platform): platform is LivePlatform => (HAS_SERVER as readonly Platform[]).includes(platform);
@@ -26,7 +26,6 @@ export const LOGIN_URL: Record<LivePlatform, string> = {
   reddit: "https://www.reddit.com/login/",
   youtube: "https://www.youtube.com/",
   threads: "https://www.threads.com/login",
-  twitch: "https://www.twitch.tv/login",
 };
 
 // a read is up to two requests of 25 s, each asked again once after 20 s; one with a server feed to turn to is never asked twice
@@ -34,8 +33,8 @@ const timeoutFor = (platform: LivePlatform) => (hasServerFeed(platform) ? 60_000
 const STATUS_TIMEOUT_MS = 5_000;
 // live posts kept ready beyond what is shown, so the next page swaps in at once. Not few for Instagram: its first answer can
 // be the few posts of its start page, and the next one takes 5 s
-const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 10, facebook: 2, quora: 2, reddit: 10, youtube: 10, threads: 5, twitch: 5 };
-const EXTRAS: Record<LivePlatform, number> = { x: 3, instagram: 2, facebook: 2, quora: 2, reddit: 2, youtube: 6, threads: 2, twitch: 2 }; // mixed into each page of "All"
+const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 10, facebook: 2, quora: 2, reddit: 10, youtube: 10, threads: 5 };
+const EXTRAS: Record<LivePlatform, number> = { x: 3, instagram: 2, facebook: 2, quora: 2, reddit: 2, youtube: 6, threads: 2 }; // mixed into each page of "All"
 const OWN_NEWEST: readonly LivePlatform[] = ["x", "instagram", "reddit"]; // have a newest-first feed of their own
 const MAX_READS = 3; // of the reader's account for one page of posts
 // A platform's own tab keeps more ready: an answer takes 3-5 s and can bring less than a screen (Facebook's: about 2 posts)
@@ -354,7 +353,7 @@ export const readingOwn = (platform: Platform): boolean => ownRead[platform] ===
 
 /**
  * A page of the reader's own feed where the server has one too; null = use the server's (no extension, signed out, or it
- * failed). Threads and Twitch send one batch: the server's pages follow it. YouTube's feed goes on by itself.
+ * failed). Threads sends one batch: the server's pages follow it. YouTube's feed goes on by itself.
  */
 export async function extensionOwnPage(platform: LivePlatform, seed: number, sort: Sort, limit: number): Promise<FeedPage | null> {
   const visit = `${platform}:${seed}`;

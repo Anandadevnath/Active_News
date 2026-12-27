@@ -175,7 +175,7 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
             : await searchNews(query, filter, cursor.current, sort);
         const failure = "errors" in page ? searchFailure(page, filter, cursor.current) : null;
         if (failure) throw new Error(failure); // "Try again" asks for this page again
-        // the server's pages of Threads and Twitch start at their own first one, after the reader's posts
+        // the server's pages of Threads start at their own first one, after the reader's posts
         cursor.current += own && filter !== "youtube" ? 0 : isSearch ? 1 : page.items.length + ((page as { dropped?: number }).dropped ?? 0);
         if ("errors" in page && attempt === 0 && cursor.current === 1) setSearchErrors(page.errors);
         // check and record in one step, so a repeat inside a page or from an overlapping load is dropped too

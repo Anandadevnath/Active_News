@@ -115,15 +115,14 @@ describe("the page and the extension", () => {
     return { asked, extension: await load("extension"), api: await load("api") };
   }
 
-  it("shows the reader's own Threads and Twitch posts first, then leaves each to the server on its own", async () => {
-    const { asked, extension } = await client(({ platform }) => (platform === "twitch" ? { error: "unsupported platform: twitch" } : { items: scored([post("threads", "mine", 1)]), after: null }));
-    expect(await extension.extensionOwnPage("twitch", 1, "hot", 30)).toBeNull(); // signed out, or an older extension
+  it("shows the reader's own Threads posts first, then leaves them to the server", async () => {
+    const { asked, extension } = await client(() => ({ items: scored([post("threads", "mine", 1)]), after: null }));
     expect(await extension.extensionOwnPage("threads", 1, "latest", 30)).toBeNull();
     const first = await extension.extensionOwnPage("threads", 1, "hot", 30);
     expect([names(first.items), first.hasMore, extension.readingOwn("threads")]).toEqual(["mine", true, true]);
     expect(await extension.extensionOwnPage("threads", 1, "hot", 30)).toBeNull(); // the one batch is used up
     expect(extension.readingOwn("threads")).toBe(false);
-    expect(asked.map((a) => a.platform)).toEqual(["twitch", "threads"]);
+    expect(asked.map((a) => a.platform)).toEqual(["threads"]);
   });
 
   it("shows every pill from the posts already read, and X's own newest-first feed for Latest", async () => {

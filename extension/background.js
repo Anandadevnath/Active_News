@@ -6,7 +6,6 @@ import { redditFeed, redditSearch } from "./reddit-net.js";
 import { youtubeFeed, youtubeSearch } from "./youtube-net.js";
 import { xFeed, xSearch } from "./x-net.js";
 import { threadsFeed, threadsSearch } from "./threads-net.js";
-import { twitchFeed, twitchSearch } from "./twitch-net.js";
 
 const MAX_QUERY = 200;
 const READERS = new Map([
@@ -17,7 +16,6 @@ const READERS = new Map([
   ["reddit", { feed: redditFeed, search: redditSearch }],
   ["youtube", { feed: youtubeFeed, search: youtubeSearch }],
   ["threads", { feed: threadsFeed, search: threadsSearch }],
-  ["twitch", { feed: twitchFeed, search: twitchSearch }],
 ]);
 
 // X, Instagram, Facebook and Quora check where a request comes from: the extension's own requests to them say they come from the

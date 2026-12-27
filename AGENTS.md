@@ -78,7 +78,6 @@ No shared package: the workspaces meet only at the HTTP API. The only database i
   | `trends` | Google Trends RSS, one country per page (`fetchText`) | none |
   | `substack` | publications' RSS feeds (`fetchText`) + the post search API through `spaced(500)` (`fetchJson`), in `feeds.ts` | none |
   | `devto` | public articles API + its Algolia search (`fetchJson`) | none |
-  | `twitch` | the site's own GraphQL, signed out, with its public client ID (`fetchJson` POST); no cursor paging | none |
   | `threads` | posts embedded in the signed-out home and search pages, asked with browser navigation headers (`fetchText`) | none |
   | `facebook`, `quora`, `reddit` | the browser extension only (`extension/<platform>.js`, `<platform>-net.js`); the server's `fetch` always rejects | the reader's own, in their browser |
 

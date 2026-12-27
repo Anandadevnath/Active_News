@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 
 import { graphqlItems, isLoggedIn, pageItems, searchBody } from "./threads.js";
-import { followedItems } from "./twitch.js";
 
 test("Threads: the first post of each thread, linked as the server links it; a page without a post list throws", () => {
   const post = { code: "Ab_1", caption: { text: "Hi" }, user: { username: "jo.doe" }, taken_at: 1_700_000_000, like_count: 4 };
@@ -24,11 +23,4 @@ test("Threads: a search asks the API page by page and reads its cursor", () => {
   assert.deepEqual([page.items.length, page.next], [1, "def"]);
   const variables = JSON.parse(new URLSearchParams(searchBody({ fbDtsg: "d", lsd: "l" }, "ai", "s1", "abc=")).get("variables"));
   assert.deepEqual([variables.query, variables.after, variables.serp_session_id, variables.__relay_internal__pv__BarcelonaIsLoggedInrelayprovider], ["ai", "abc=", "s1", true]);
-});
-
-test("Twitch: followed live channels become live stories; offline ones are dropped", () => {
-  const stream = { title: "Speedrun", viewersCount: 12, broadcaster: { login: "jo", displayName: "Jo" } };
-  const items = followedItems({ followedLiveUsers: { edges: [{ node: { stream } }, { node: { stream: null } }] } });
-  assert.deepEqual(items.map((i) => [i.id, i.live, i.metrics.views]), [["twitch:https://www.twitch.tv/jo", true, 12]]);
-  assert.deepEqual(followedItems({}), []);
 });

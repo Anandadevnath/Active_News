@@ -17,7 +17,6 @@ export const ACCENT: Record<Platform, { text: string; tint: string }> = {
   trends: { text: "text-trends", tint: "bg-trends/10" },
   substack: { text: "text-substack", tint: "bg-substack/10" },
   devto: { text: "text-devto", tint: "bg-devto/10" },
-  twitch: { text: "text-twitch", tint: "bg-twitch/10" },
   threads: { text: "text-threads", tint: "bg-threads/10" },
 };
 

@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "substack", "devto", "twitch", "threads"] as const;
+export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "substack", "devto", "threads"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 /** One comment or reply, with its replies nested. */
 export interface Comment {
@@ -26,7 +26,7 @@ export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
 export type Sort = (typeof SORTS)[number];
 
 // orders a platform gives nothing to sort by: YouTube and Google Trends tell no comment counts, news sites no counts at all
-const NO_DATA: Partial<Record<Filter, readonly Sort[]>> = { youtube: ["discussed"], twitch: ["discussed"], trends: ["discussed"], news: ["rising", "discussed"] };
+const NO_DATA: Partial<Record<Filter, readonly Sort[]>> = { youtube: ["discussed"], trends: ["discussed"], news: ["rising", "discussed"] };
 const NO_DATA_IN_FEED: Partial<Record<Filter, readonly Sort[]>> = { substack: ["rising", "top", "discussed"] }; // its search does tell
 
 /** The orders a tab can really show. */
@@ -145,7 +145,6 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   trends: "Google Trends",
   substack: "Substack",
   devto: "DEV",
-  twitch: "Twitch",
   threads: "Threads",
 };
 
