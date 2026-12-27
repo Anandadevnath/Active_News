@@ -5,6 +5,7 @@ import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { LIVE, readingOwn, useHasExtension, useSessions, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
 import { useOpenStory } from "@/lib/story";
+import { toast } from "@/lib/toast";
 import { PLATFORM_LABEL, TOPICS, fixHint, sortsFor, type Filter, type Kind, type Platform, type Sort } from "@/lib/types";
 import { useLiveStatus, type ConnectionStatus } from "@/lib/useLiveStatus";
 import { useNow } from "@/lib/useNow";
@@ -15,17 +16,18 @@ import { SearchBox } from "@/components/layout/SearchBox";
 import { FeedList } from "./FeedList";
 import { FilterBar } from "@/components/filters/FilterBar";
 import { ArrowUpIcon, MenuIcon } from "@/components/icons";
-import { FOCUS } from "@/components/platformStyle";
+import { FOCUS, SLIDE_RIGHT } from "@/components/platformStyle";
 import { SettingsMenu } from "@/components/layout/SettingsMenu";
 import { Sidebar } from "@/components/layout/Sidebar";
 import { StoryView } from "@/components/story/StoryView";
 import { TopicsDialog } from "@/components/filters/TopicsDialog";
+import { Toaster } from "@/components/Toaster";
 import { Wordmark } from "@/components/Wordmark";
 
 const WIDE_GUIDE = "(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
 
 const CUSTOM_KEY = "active-news:custom-feed"; // picked topic labels, kept in this browser
-const ICON_BUTTON = `grid size-10 shrink-0 place-items-center rounded-full text-zinc-200 transition-colors hover:bg-white/10 hover:text-white ${FOCUS}`;
+const ICON_BUTTON = `grid size-10 shrink-0 place-items-center rounded-full text-zinc-200 transition-[background-color,color,scale] hover:bg-white/10 motion-safe:active:scale-90 hover:text-white ${FOCUS}`;
 
 const LIVE_DOT: Record<ConnectionStatus, string> = {
   connecting: "bg-amber-400",
@@ -152,6 +154,7 @@ export function Feed() {
     setPicked(labels);
     showTopics(labels);
     reload();
+    toast(labels.length > 0 ? "Your topics are saved" : "Back to the normal feed");
   };
 
   const closeDrawer = () => drawer.current?.close();
@@ -246,7 +249,7 @@ export function Feed() {
       </header>
 
       <aside
-        className={`fixed top-14 bottom-0 left-0 z-20 hidden overflow-y-auto overscroll-contain bg-ink [scrollbar-width:none] hover:[scrollbar-width:thin] lg:block ${guideCollapsed ? "w-18" : "w-60"}`}
+        className={`fixed top-14 bottom-0 left-0 z-20 hidden overflow-y-auto overscroll-contain bg-ink [scrollbar-width:none] lg:block ${guideCollapsed ? "w-18" : "w-60"}`}
       >
         {guide(guideCollapsed)}
       </aside>
@@ -255,7 +258,7 @@ export function Feed() {
         ref={drawer}
         aria-label="Guide"
         onClick={(e) => e.target === e.currentTarget && closeDrawer()}
-        className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-64 max-w-[85vw] overflow-y-auto border-r border-white/10 bg-ink p-0 text-zinc-100 backdrop:bg-black/60"
+        className={`${SLIDE_RIGHT} fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-64 max-w-[85vw] overflow-y-auto [scrollbar-width:none] border-r border-white/10 bg-ink p-0 text-zinc-100 backdrop:bg-black/60`}
       >
         <div className="flex h-14 items-center gap-2 px-2">
           <button type="button" className={ICON_BUTTON} aria-label="Close menu" onClick={closeDrawer}>
@@ -315,6 +318,7 @@ export function Feed() {
 
       {story && <StoryView key={story.url} open={story} />}
       <ExtensionGate />
+      <Toaster />
     </>
   );
 }

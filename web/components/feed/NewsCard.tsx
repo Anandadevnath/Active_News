@@ -95,7 +95,7 @@ function NewsCardImpl({ item, ownTab, cardRef }: NewsCardProps) {
     <article
       ref={cardRef}
       // a playing preview lifts the whole card over its neighbours, like YouTube's home page; the ring widens its panel without moving the grid
-      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow] duration-300 ease-out has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06]`} data-platform={item.platform} data-id={item.id}>
+      className={`relative flex min-w-0 flex-col gap-3 rounded-xl transition-[scale,background-color,box-shadow,opacity,translate] duration-300 ease-out-expo starting:opacity-0 motion-safe:starting:translate-y-4 has-[[data-previewing]]:z-10 has-[[data-previewing]]:bg-zinc-900 has-[[data-previewing]]:shadow-2xl has-[[data-previewing]]:shadow-black/70 has-[[data-previewing]]:ring-8 has-[[data-previewing]]:ring-zinc-900 motion-safe:has-[[data-previewing]]:scale-[1.06]`} data-platform={item.platform} data-id={item.id}>
       {/* Show only what the platform gives: video, else image, else the post's own text in the same 16:9 slot. */}
       {item.video ? (
         <VideoPlayer item={item} onOpen={(e) => openStory(item, e)} />

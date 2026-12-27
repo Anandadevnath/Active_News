@@ -21,3 +21,8 @@ export const ACCENT: Record<Platform, { text: string; tint: string }> = {
 };
 
 export const FOCUS = "outline-none focus-visible:ring-2 focus-visible:ring-sky-400/80 focus-visible:ring-offset-2 focus-visible:ring-offset-ink";
+
+/** Slide and fade for a popover or dialog, in and out. `display` and `overlay` are transitioned so it stays up while leaving. */
+export const SLIDE_DOWN = "opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-200 ease-out-expo open:opacity-100 open:translate-y-0 starting:open:opacity-0 motion-safe:-translate-y-2 motion-safe:starting:open:-translate-y-2";
+export const SLIDE_UP = "opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-300 ease-out-expo open:opacity-100 open:translate-y-0 starting:open:opacity-0 motion-safe:translate-y-4 motion-safe:starting:open:translate-y-4";
+export const SLIDE_RIGHT = "opacity-0 transition-[opacity,translate,display,overlay] transition-discrete duration-300 ease-out-expo open:opacity-100 open:translate-x-0 starting:open:opacity-0 motion-safe:-translate-x-full motion-safe:starting:open:-translate-x-full";

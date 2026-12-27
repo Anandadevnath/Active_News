@@ -10,12 +10,15 @@ import { NewsCard } from "./NewsCard";
 import { RisingShelf } from "./RisingShelf";
 import { SkeletonCard } from "./SkeletonCard";
 import { useFeedPages, type FeedQuery } from "./useFeedPages";
+import { ArrowUpIcon, LogoMark } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] items-stretch gap-x-4 gap-y-10";
 const TEXT_LINK = "font-semibold text-zinc-100 underline underline-offset-4 hover:text-white";
 const SEEN_FLUSH_MS = 3000;
 const SEEN_VISIBLE_RATIO = 0.6;
+
+let storiesShownOnce = false; // the loading screen is for the first load of a visit; later tabs show the skeletons alone
 
 interface FeedListProps extends FeedQuery {
   heading: string;
@@ -30,6 +33,10 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
   const cardObserver = useRef<IntersectionObserver | null>(null);
   const gridObserver = useRef<ResizeObserver | null>(null);
   const isSearch = query.length > 0;
+  const [firstLoad] = useState(() => !storiesShownOnce);
+  useEffect(() => {
+    if (items.length > 0) storiesShownOnce = true;
+  }, [items.length]);
 
   const shownCount = useMemo(() => items.filter(shown).length, [items, shown]);
 
@@ -90,6 +97,16 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
 
   return (
     <>
+      {initialLoading && firstLoad && (
+        <div aria-hidden="true" className="mb-10 flex animate-rise flex-col items-center gap-3 py-8 motion-reduce:animate-none">
+          <LogoMark className="size-16 motion-safe:animate-pulse" />
+          <p className="font-serif text-2xl font-bold tracking-tight text-white">Active News</p>
+          <div className="h-1 w-40 overflow-hidden rounded-full bg-white/10">
+            <div className="h-full w-1/3 rounded-full bg-live motion-safe:animate-sweep" />
+          </div>
+          <p className="text-sm text-zinc-400">Gathering stories</p>
+        </div>
+      )}
       {initialLoading && (
         <div className={GRID} aria-busy="true" aria-label="Loading stories">
           {/* few enough to stay within the load trigger's 1200px reach on a phone, where each is ~350px tall */}
@@ -115,8 +132,9 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
             </details>
           )}
           {liveNew.length > 0 && (
-            <button type="button" onClick={showLiveNew} className={`mb-4 rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
-              ↑ {liveNew.length} new from {filter === "all" ? "" : PLATFORM_LABEL[filter]}
+            <button type="button" onClick={showLiveNew} className={`mb-4 flex animate-rise items-center gap-1.5 motion-reduce:animate-none rounded-full bg-white px-4 py-1.5 text-sm font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`}>
+              <ArrowUpIcon className="size-4" />
+              {liveNew.length} new from {filter === "all" ? "" : PLATFORM_LABEL[filter]}
             </button>
           )}
           {pending.length > 0 && (

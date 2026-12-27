@@ -102,6 +102,18 @@ export const LogoMark = (p: IconProps) => (
   </svg>
 );
 
+export const MoreIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M5 12h.01M12 12h.01M19 12h.01" strokeWidth={3} />
+  </Svg>
+);
+
+export const EyeOffIcon = (p: IconProps) => (
+  <Svg {...p}>
+    <path d="M10.6 6.1A9.7 9.7 0 0 1 12 6c6 0 9 6 9 6a15 15 0 0 1-2.2 3M6.5 7.6C4.200 9.3 3 12 3 12s3 6 9 6a9 9 0 0 0 4-.9M10 10a2.8 2.8 0 0 0 4 4M3 3l18 18" />
+  </Svg>
+);
+
 export const ChevronDownIcon = (p: IconProps) => (
   <Svg {...p}>
     <path d="m5 9 7 7 7-7" />

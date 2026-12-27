@@ -33,11 +33,12 @@ function Avatar({ platform, down }: { platform: Platform; down: boolean }) {
   );
 }
 
-function Group({ title, mini, children }: { title?: string; mini: boolean; children: ReactNode }) {
+/** `fill`: takes the height left in the docked guide and spaces its rows evenly over it. */
+function Group({ title, mini, fill, children }: { title?: string; mini: boolean; fill?: boolean; children: ReactNode }) {
   return (
-    <div className={`border-white/[0.08] py-3 not-first:border-t ${mini ? "px-1" : "px-3"}`}>
+    <div className={`border-white/[0.08] py-3 not-first:border-t ${mini ? "px-1" : "px-3"} ${fill ? "flex grow flex-col" : ""}`}>
       {title && !mini && <h2 className="px-3 pt-1 pb-2 text-base font-semibold text-zinc-100">{title}</h2>}
-      <ul className="flex flex-col gap-0.5">{children}</ul>
+      <ul className={`flex flex-col gap-0.5 ${fill ? "grow justify-between" : ""}`}>{children}</ul>
     </div>
   );
 }
@@ -49,7 +50,7 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions
   const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
 
   return (
-    <nav aria-label="Guide" className="pb-6">
+    <nav aria-label="Guide" className="flex flex-col pb-6 lg:min-h-full lg:pb-0">
       <Group mini={mini}>
         <li>
           <button type="button" className={row} aria-pressed={isHome} onClick={onHome} title="Every platform, every topic">
@@ -66,7 +67,7 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions
           </button>
         </li>
       </Group>
-      <Group title="Platforms" mini={mini}>
+      <Group title="Platforms" mini={mini} fill>
         {PLATFORMS.filter((p) => statuses[p]).map((p) => {
           // the server only reports platforms it can read, so an unconfigured one (Instagram without cookies) stays out
           const s = statuses[p];

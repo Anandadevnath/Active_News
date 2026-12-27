@@ -4,7 +4,7 @@ import { useState, type RefObject } from "react";
 
 import { TOPICS } from "@/lib/types";
 
-import { FOCUS } from "@/components/platformStyle";
+import { FOCUS, SLIDE_UP } from "@/components/platformStyle";
 
 /** Pick several topics at once for "My topics". Open it through `ref.showModal()`. */
 export function TopicsDialog({ ref, saved, onApply }: { ref: RefObject<HTMLDialogElement | null>; saved: readonly string[]; onApply: (labels: string[]) => void }) {
@@ -18,7 +18,7 @@ export function TopicsDialog({ ref, saved, onApply }: { ref: RefObject<HTMLDialo
       aria-label="Custom feed"
       onClose={() => setDraft(null)}
       onClick={(e) => e.target === e.currentTarget && close()}
-      className="m-auto w-[min(28rem,92vw)] rounded-2xl border border-white/10 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/60"
+      className={`${SLIDE_UP} m-auto w-[min(28rem,92vw)] rounded-2xl border border-white/10 bg-zinc-950 p-5 text-zinc-100 backdrop:bg-black/60`}
     >
       <h2 className="text-lg font-semibold text-white">Custom feed</h2>
       <p className="mt-1 text-sm text-zinc-400">Pick the topics you want. Your choice is remembered in this browser.</p>

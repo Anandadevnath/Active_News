@@ -46,8 +46,8 @@ npm workspaces monorepo: `server/` (Express 5, TS ESM run directly by `tsx`, no 
 - Hand-synced copies: `server/src/types.ts` ↔ `web/lib/types.ts` (platform list, item types); `sources/interests.ts` ↔ `TOPICS` in `web/lib/types.ts`. Change one, mirror the other.
 - All network access goes through `sources/http.ts`. `fetchPublicText` is the SSRF guard for URLs taken from posts: never bypass it. Direct network calls are allowed only in `hackernews.ts` (live stream), `x.ts`, `instagram.ts` and `monid.ts`, each to its own fixed host.
 - Bump `SNAPSHOT_VERSION` in `store.ts` when `RawItem` shape or item normalisation changes, or stale snapshots are restored as-is.
-- `fixHint()` in `web/lib/types.ts` matches substrings of server error messages (`Google News`, `X rate limit`): keep them when rewording errors.
+- `fixHint()` in `web/lib/types.ts` matches substrings of server error messages: read it before rewording an error, and keep every substring it tests for.
 - Tailwind sees only literal class names: platform classes are full strings in `web/components/platformStyle.ts`; never concatenate class names.
 - Adding a platform: id in both types files, source module + `SOURCES` entry, web tokens (`globals.css`, `ACCENT`, `LOGO` in `PlatformLogo.tsx`, `PLATFORM_LABEL`), CSP hosts in `web/next.config.ts` if needed, tests in `server/test/`.
 - On the server, Instagram and X use private web APIs with session cookies and are off unless the cookie vars and `ALLOW_SERVER_SESSIONS=1` are set; a `MONID_API_KEY` also turns Instagram on. Rate spacing (`spaced()`) is deliberate: do not tighten it.
-- Not project code, exclude from searches: `graphify-out/`, `.serena/`, `.claude/`, `.playwright-mcp/`, `.agents/skills/`.
+- Not project code, exclude from searches: `graphify-out/`, `.serena/`, `.claude/`, `.kilo/`, `.playwright-mcp/`, `.agents/skills/`.

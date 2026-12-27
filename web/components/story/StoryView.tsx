@@ -132,7 +132,7 @@ export function StoryView({ open }: { open: OpenStory }) {
   };
 
   return (
-    <div role="dialog" aria-modal="true" aria-label={item?.title || `${platform} story`} className="fixed inset-0 z-40 overflow-y-auto overscroll-contain bg-ink">
+    <div role="dialog" aria-modal="true" aria-label={item?.title || `${platform} story`} className="fixed inset-0 z-40 animate-rise motion-reduce:animate-none overflow-y-auto overscroll-contain bg-ink">
       <div className="sticky top-0 z-10 flex h-14 items-center gap-1 bg-ink/95 px-2 backdrop-blur-xl sm:px-4">
         <button ref={back} type="button" onClick={closeStory} aria-label="Back to the feed" className={`grid size-10 place-items-center rounded-full text-zinc-200 hover:bg-white/10 hover:text-white ${FOCUS}`}>
           <ChevronLeftIcon className="size-6" />

@@ -5,7 +5,7 @@ import { setHidden, useHidden } from "@/lib/hidden";
 import { PLATFORM_LABEL, type Platform } from "@/lib/types";
 
 import { SettingsIcon } from "@/components/icons";
-import { FOCUS } from "@/components/platformStyle";
+import { FOCUS, SLIDE_DOWN } from "@/components/platformStyle";
 import { SafeguardToggle } from "./SafeguardToggle";
 
 const SMALL_BUTTON = `cursor-pointer rounded-full border border-white/15 px-3 py-0.5 text-xs hover:bg-white/10 ${FOCUS}`;
@@ -52,7 +52,7 @@ export function SettingsMenu({ accounts }: { accounts: ExtensionStatus | null })
       <button type="button" popoverTarget="settings-menu" aria-label="Settings" title="Settings" className={`grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-200 hover:bg-white/10 hover:text-white ${FOCUS}`}>
         <SettingsIcon className="size-5" />
       </button>
-      <div id="settings-menu" popover="auto" className="fixed inset-auto top-14 right-2 m-0 max-h-[70dvh] w-72 overflow-y-auto rounded-2xl border border-white/10 bg-zinc-950 p-4 text-sm text-zinc-200 shadow-xl shadow-black/60">
+      <div id="settings-menu" popover="auto" className={`${SLIDE_DOWN} fixed inset-auto top-14 right-2 m-0 max-h-[70dvh] w-72 overflow-y-auto rounded-2xl border border-white/10 bg-zinc-950 p-4 text-sm text-zinc-200 shadow-xl shadow-black/60`}>
         <h2 className="mb-3 text-base font-semibold text-white">Settings</h2>
         <SafeguardToggle />
         {accounts && <Accounts {...accounts} />}
