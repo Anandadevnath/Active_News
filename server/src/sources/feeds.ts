@@ -3,12 +3,11 @@ import { clip } from "../media.js";
 import type { Page, Platform, RawItem, Sort } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchJson, fetchText } from "./http.js";
-import { stepOf } from "./interests.js";
 import { parseOutletFeed } from "./outlets.js";
-import { QueryPager, searchLists, windowPage, type WindowCursor } from "./pager.js";
+import { QueryPager, windowPage, type WindowCursor } from "./pager.js";
 import { spaced } from "./spaced.js";
 
-/** Platforms that are plain RSS / Atom feeds: Product Hunt and Substack publications. */
+/** Platforms that are plain RSS / Atom feeds: Substack publications. */
 
 const FEED_MAX_BYTES = 5 * 1024 * 1024;
 
@@ -21,25 +20,12 @@ async function readFeeds(platform: Platform, urls: readonly string[]): Promise<R
   return items;
 }
 
-const PH_CATEGORIES = ["artificial-intelligence", "developer-tools", "productivity", "design-tools", "marketing", "fintech", "health-and-fitness", "saas", "no-code", "social-media", "education", "games", "music", "e-commerce", "web3", "hardware", "open-source", "writing", "photography", "travel"];
-
-const PH_FEEDS = ["https://www.producthunt.com/feed", ...PH_CATEGORIES.map((c) => `https://www.producthunt.com/feed?category=${c}`)];
-
-/** cursor null (live refresh) = today's launches; cursor n = the n-th category's latest 50. */
-export async function fetchProductHunt(cursor: string | null): Promise<Page> {
-  const step = stepOf(cursor);
-  return { items: await readFeeds("producthunt", [PH_FEEDS[step]!]), next: step + 1 < PH_FEEDS.length ? String(step + 1) : null };
-}
-
 const SUBSTACKS = ["www.astralcodexten.com", "www.platformer.news", "noahpinion.substack.com", "www.lennysnewsletter.com", "newsletter.pragmaticengineer.com", "www.slowboring.com", "heathercoxrichardson.substack.com", "thezvi.substack.com", "garymarcus.substack.com", "www.thefp.com", "www.exponentialview.co", "www.notboring.co", "www.construction-physics.com", "www.theintrinsicperspective.com", "www.interconnects.ai", "www.dwarkesh.com", "www.bensbites.com", "www.hottakes.space"];
 
 /** Popular publications' newsletters: each feed lists its newest ~20 posts, so one pass is the whole set. */
 export async function fetchSubstack(): Promise<Page> {
   return { items: await readFeeds("substack", SUBSTACKS.map((h) => `https://${h}/feed`)), next: null };
 }
-
-/** Product Hunt has no feed search: today's launches and every category are read for it. */
-export const searchProductHunt = searchLists(PH_FEEDS, (url) => readFeed("producthunt", url));
 
 interface SubstackPost {
   title?: string;

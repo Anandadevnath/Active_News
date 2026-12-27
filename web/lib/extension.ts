@@ -8,10 +8,13 @@ import { noSubscribe } from "./subscribe";
 import { postOrder, rescored, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type SourceStatus } from "./types";
 
 // The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook, Quora and Reddit with the reader's own
-// logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube feed, in place of the server's.
-export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit" | "youtube";
+// logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube, Threads and Twitch feeds, in place of the server's.
+export type LivePlatform = "x" | "instagram" | "facebook" | "quora" | "reddit" | "youtube" | "threads" | "twitch";
 const EXTENSION_ONLY: readonly LivePlatform[] = ["x", "instagram", "facebook", "quora", "reddit"];
-export const LIVE: readonly LivePlatform[] = [...EXTENSION_ONLY, "youtube"];
+const HAS_SERVER: readonly LivePlatform[] = ["youtube", "threads", "twitch"]; // the server's feed stands in without a login
+export const LIVE: readonly LivePlatform[] = [...EXTENSION_ONLY, ...HAS_SERVER];
+/** Whether the server reads this platform too, so a failed read of the reader's account is not the reader's problem. */
+export const hasServerFeed = (platform: Platform): platform is LivePlatform => (HAS_SERVER as readonly Platform[]).includes(platform);
 /** Whether only the extension reads this platform, with the reader's own login. */
 export const isExtensionOnly = (filter: Filter): filter is LivePlatform => (EXTENSION_ONLY as readonly Filter[]).includes(filter);
 
@@ -22,15 +25,17 @@ export const LOGIN_URL: Record<LivePlatform, string> = {
   quora: "https://www.quora.com/",
   reddit: "https://www.reddit.com/login/",
   youtube: "https://www.youtube.com/",
+  threads: "https://www.threads.com/login",
+  twitch: "https://www.twitch.tv/login",
 };
 
-// a read is up to two requests of 25 s, each asked again once after 20 s; YouTube has the server's feed to turn to, so it is never asked twice
-const timeoutFor = (platform: LivePlatform) => (platform === "youtube" ? 60_000 : 150_000);
+// a read is up to two requests of 25 s, each asked again once after 20 s; one with a server feed to turn to is never asked twice
+const timeoutFor = (platform: LivePlatform) => (hasServerFeed(platform) ? 60_000 : 150_000);
 const STATUS_TIMEOUT_MS = 5_000;
 // live posts kept ready beyond what is shown, so the next page swaps in at once. Not few for Instagram: its first answer can
 // be the few posts of its start page, and the next one takes 5 s
-const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 10, facebook: 2, quora: 2, reddit: 10, youtube: 10 };
-const EXTRAS: Record<LivePlatform, number> = { x: 3, instagram: 2, facebook: 2, quora: 2, reddit: 2, youtube: 6 }; // mixed into each page of "All"
+const LIVE_AHEAD: Record<LivePlatform, number> = { x: 10, instagram: 10, facebook: 2, quora: 2, reddit: 10, youtube: 10, threads: 5, twitch: 5 };
+const EXTRAS: Record<LivePlatform, number> = { x: 3, instagram: 2, facebook: 2, quora: 2, reddit: 2, youtube: 6, threads: 2, twitch: 2 }; // mixed into each page of "All"
 const OWN_NEWEST: readonly LivePlatform[] = ["x", "instagram", "reddit"]; // have a newest-first feed of their own
 const MAX_READS = 3; // of the reader's account for one page of posts
 // A platform's own tab keeps more ready: an answer takes 3-5 s and can bring less than a screen (Facebook's: about 2 posts)
@@ -286,7 +291,7 @@ export function prefetchLive(filter: Filter, seed: number, sort: Sort, hidden: r
   if (!hasExtension()) return;
   for (const platform of LIVE) {
     if (filter !== "all" && filter !== platform) continue;
-    if (platform === "youtube" && sort !== "hot") continue;
+    if (hasServerFeed(platform) && sort !== "hot") continue;
     if (filter === "all" && hidden.includes(platform)) continue; // no reading an account to throw it away
     const pool = filter === "all" ? poolFor(platform, seed, sort, seen) : poolFor(platform, seed, sort, undefined, kind);
     if (!pool.done && left(pool, seed).length < LIVE_AHEAD[platform]) void load(pool);
@@ -308,7 +313,7 @@ function take(pool: Pool, seed: number, sort: Sort, n: number, tab: boolean): Pr
     const items = (sort === "hot" ? posts : posts.sort(postOrder(sort, Date.now()))).slice(0, n);
     items.forEach((i) => pool.given.get(seed)?.add(i.id));
     void readAhead(pool, seed, tab);
-    if (pool.platform === "youtube") youtubeOwn = pool.error === null;
+    if (hasServerFeed(pool.platform)) ownRead[pool.platform] = pool.error === null;
     return items;
   });
   pool.turn = taken.catch(() => {}); // one bad page must not stop the ones after it
@@ -325,7 +330,7 @@ export async function extensionFeedPage(platform: LivePlatform, seed: number, so
 
 /** A few of the reader's own posts from one platform to mix into a page of "All"; none when the extension cannot read them. */
 export async function extensionExtras(platform: LivePlatform, seed: number, sort: Sort): Promise<NewsItem[]> {
-  if (!hasExtension() || (platform === "youtube" && sort !== "hot")) return [];
+  if (!hasExtension() || (hasServerFeed(platform) && sort !== "hot")) return [];
   return take(poolFor(platform, seed, sort), seed, sort, EXTRAS[platform], false);
 }
 
@@ -340,25 +345,36 @@ export function alreadyRead(platform: LivePlatform, url?: string): readonly News
   return read.find((posts) => posts.some((i) => i.url === url)) ?? read[0] ?? [];
 }
 
-// YouTube alone has a server feed to fall back on. Where each visit's tab gets its pages is decided on its first page and
-// kept, so later pages never jump between the reader's feed and the server's.
-const youtubeFromServer = new Set<number>();
-let youtubeOwn = false; // the last YouTube read was the reader's own, so the server's errors and counts are not about it
-export const readingOwnYoutube = (): boolean => youtubeOwn;
+// Where each visit's tab gets its pages of a platform the server reads too is decided as it goes and kept, so later
+// pages never jump between the reader's feed and the server's.
+const fromServer = new Set<string>();
+const ownRead: Partial<Record<Platform, boolean>> = {};
+/** Whether the last read of this platform was the reader's own, so the server's errors and counts are not about it. */
+export const readingOwn = (platform: Platform): boolean => ownRead[platform] === true;
 
-/** A page of the reader's own YouTube home feed; null = use the server's (no extension, signed out, or it failed). */
-export async function extensionYoutubePage(seed: number, sort: Sort, limit: number): Promise<FeedPage | null> {
-  // home recommendations are only "Being discussed": the other orders are the server's
-  if (sort !== "hot" || !hasExtension() || youtubeFromServer.has(seed)) {
-    youtubeOwn = false;
+/**
+ * A page of the reader's own feed where the server has one too; null = use the server's (no extension, signed out, or it
+ * failed). Threads and Twitch send one batch: the server's pages follow it. YouTube's feed goes on by itself.
+ */
+export async function extensionOwnPage(platform: LivePlatform, seed: number, sort: Sort, limit: number): Promise<FeedPage | null> {
+  const visit = `${platform}:${seed}`;
+  // the reader's own feed is only "Being discussed": the other orders are the server's
+  if (sort !== "hot" || !hasExtension() || fromServer.has(visit)) {
+    ownRead[platform] = false;
     return null;
   }
-  const started = (poolFor("youtube", seed, sort).given.get(seed)?.size ?? 0) > 0;
-  try {
-    return await extensionFeedPage("youtube", seed, sort, limit);
-  } catch (err) {
-    if (started) throw err; // the reader's feed is on screen: offer "Try again", not other videos under it
-    youtubeFromServer.add(seed);
+  const started = (poolFor(platform, seed, sort).given.get(seed)?.size ?? 0) > 0;
+  const toServer = () => {
+    fromServer.add(visit);
+    ownRead[platform] = false;
     return null;
+  };
+  try {
+    const page = await extensionFeedPage(platform, seed, sort, limit);
+    if (platform === "youtube") return page;
+    return page.items.length > 0 ? { ...page, hasMore: true } : toServer();
+  } catch (err) {
+    if (started && platform === "youtube") throw err; // the reader's feed is on screen: offer "Try again", not other videos under it
+    return toServer();
   }
 }

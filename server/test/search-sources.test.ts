@@ -7,11 +7,10 @@ vi.mock("youtubei.js", () => ({ Innertube: { create: async () => { throw new Err
 const { fetchHackerNews, searchHackerNews } = await import("../src/sources/hackernews.js");
 const { parseNewsRss, RATE_LIMITED, resetNewsState, searchNews, weekPage } = await import("../src/sources/news.js");
 const { fetchDevTo, searchDevTo } = await import("../src/sources/devto.js");
-const { fetchGitHub, searchGitHub } = await import("../src/sources/github.js");
 const { searchYouTube } = await import("../src/sources/youtube.js");
 const { searchBluesky } = await import("../src/sources/bluesky.js");
 const { searchLemmy } = await import("../src/sources/lemmy.js");
-const { searchProductHunt, searchSubstack } = await import("../src/sources/feeds.js");
+const { searchSubstack } = await import("../src/sources/feeds.js");
 const { searchTrends } = await import("../src/sources/trends.js");
 const { Searcher } = await import("../src/search.js");
 const { NewsStore } = await import("../src/store.js");
@@ -62,10 +61,9 @@ describe("Hacker News feed", () => {
   });
 });
 
-describe("Google Trends and Product Hunt, which have no search", () => {
+describe("Google Trends, which has no search", () => {
   it.each([
     ["Google Trends", searchTrends, 20, "geo=GB"],
-    ["Product Hunt", searchProductHunt, 21, "category=games"],
   ] as const)("%s: searches close together share one download of each list, but one that failed is asked again", async (_name, search, lists, failing) => {
     let down = true;
     fetchText.mockImplementation(async (url: string) => {
@@ -161,26 +159,6 @@ describe("DEV", () => {
   });
 });
 
-describe("GitHub", () => {
-  const list = (...repos: string[]) => repos.map((r) => `<article class="Box-row"><h2><a href="/${r}">x</a></h2><span class="d-inline-block float-sm-right">700 stars</span></article>`).join("");
-
-  it("counts a repo by the first list it is on, so a month's stars never read as growth since today's", async () => {
-    fetchText.mockResolvedValueOnce(list("a/today")).mockResolvedValueOnce(list("a/today", "b/week"));
-    expect((await fetchGitHub(null)).items.map((i) => i.metrics.score)).toEqual([700]);
-    expect((await fetchGitHub("1")).items.map((i) => [i.title, i.metrics.score])).toEqual([["b/week", 100]]);
-  });
-
-  it("searches by GitHub's own best match, or for the newest repos: each page those made before the last page's", async () => {
-    fetchJson.mockResolvedValue({ items: [{ full_name: "a/one-piece", html_url: "https://github.com/a/one-piece", stargazers_count: 1, created_at: "2020-01-01T00:00:00Z" }] });
-    await searchGitHub("one piece", 0);
-    for (let page = 0; page < 5; page += 1) await searchGitHub("one piece", page, "latest");
-    const asked = fetchJson.mock.calls.map((c) => new URL(c[0] as string).searchParams);
-    expect(asked.map((p) => p.get("sort"))).toEqual([null, ...Array(5).fill("updated")]);
-    const daysAgo = (time: string) => (time === "*" ? "*" : Math.round((Date.now() - Date.parse(time)) / 86_400_000));
-    expect(asked.map((p) => p.get("q")!.split(" created:")[1]?.split("..").map(daysAgo))).toEqual([undefined, [1, "*"], [7, 1], [30, 7], [365, 30], ["*", 365]]);
-  });
-});
-
 describe("Substack", () => {
   it("reads Latest one age window after another: no empty ones, no loose matches, nothing newer on a later page", async () => {
     const post = (title: string, days: number) => ({ title, canonical_url: `https://a.substack.com/p/${encodeURIComponent(title)}`, post_date: new Date(Date.now() - days * 86_400_000).toISOString() });
@@ -214,7 +192,6 @@ describe("Top today and Rising in a search", () => {
     expect(seconds((await asked(searchHackerNews("storm", 0, "top"))).get("numericFilters"))).toBeCloseTo(86_400, -2);
     expect(seconds((await asked(searchDevTo("storm", 0, "top"))).get("numericFilters"))).toBeCloseTo(86_400, -2);
     expect(Date.now() - Date.parse((await asked(searchBluesky("storm", 0, "top"))).get("since")!)).toBeCloseTo(86_400_000, -5);
-    expect((await asked(searchGitHub("storm", 0, "top"))).get("q")).toMatch(/^storm created:\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ\.\.\*$/);
     expect([(await asked(searchLemmy("storm", 0, "top"))).get("sort"), (await asked(searchLemmy("storm", 0, "discussed"))).get("sort"), (await asked(searchLemmy("storm", 0))).get("sort")]).toEqual(["TopDay", "MostComments", "TopAll"]);
   });
 

@@ -76,12 +76,12 @@ describe("Latest search merge", () => {
   });
 
   it("does not take a refusal for the end: it is reported after one try, and the same page comes once the platform answers", async () => {
-    const read = vi.fn(pagesOf(range("g", 0, 25, "github"), range("h", 25, 25, "github")));
-    const merge = new LatestMerge({ github: read });
+    const read = vi.fn(pagesOf(range("g", 0, 25, "substack"), range("h", 25, 25, "substack")));
+    const merge = new LatestMerge({ substack: read });
     await merge.page(0);
     read.mockClear().mockRejectedValueOnce(new Error("HTTP 403"));
-    expect(await merge.page(1)).toEqual({ items: [], hasMore: true, errors: [{ platform: "github", error: "HTTP 403" }] });
+    expect(await merge.page(1)).toEqual({ items: [], hasMore: true, errors: [{ platform: "substack", error: "HTTP 403" }] });
     expect(read).toHaveBeenCalledTimes(1);
-    expect((await merge.page(1)).items.map((i) => i.id)).toEqual(range("h", 25, 25, "github").map((i) => i.id));
+    expect((await merge.page(1)).items.map((i) => i.id)).toEqual(range("h", 25, 25, "substack").map((i) => i.id));
   });
 });

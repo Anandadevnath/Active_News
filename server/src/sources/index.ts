@@ -1,17 +1,18 @@
 import type { Page, Platform, RawItem, Sort } from "../types.js";
-import { fetchProductHunt, fetchSubstack, searchProductHunt, searchSubstack } from "./feeds.js";
+import { fetchSubstack, searchSubstack } from "./feeds.js";
 import { fetchBluesky, searchBluesky } from "./bluesky.js";
 import { fetchFourchan, searchFourchan } from "./fourchan.js";
 import { fetchDevTo, searchDevTo } from "./devto.js";
-import { fetchGitHub, searchGitHub } from "./github.js";
 import { fetchHackerNews, searchHackerNews, watchHackerNews } from "./hackernews.js";
 import { fetchInstagram, hasInstagram, searchInstagram } from "./instagram.js";
 import { fetchLemmy, searchLemmy } from "./lemmy.js";
 import { fetchMastodon, searchMastodon } from "./mastodon.js";
 import { hasMonid } from "./monid.js";
 import { fetchNews, searchNews } from "./news.js";
+import { fetchThreads, searchThreads } from "./threads.js";
 import { fetchTrends, searchTrends } from "./trends.js";
 import { fetchX, hasX, searchX } from "./x.js";
+import { fetchTwitch, searchTwitch } from "./twitch.js";
 import { fetchYouTube, searchYouTube } from "./youtube.js";
 
 const MINUTE = 60_000;
@@ -30,8 +31,6 @@ export interface SourceDef {
   live?: (push: (items: RawItem[]) => void) => () => void;
   /** Stories kept ready past the reader's next screenful (default 10); more for slow platforms, so a page is fetched before it is needed. */
   readAhead?: number;
-  /** The platform's own order is its Hot: its counts cover different periods, so they cannot be compared. */
-  ranked?: boolean;
   /** How soon an empty platform retries after a failed refresh (default 30 s); longer for platforms that punish retries. */
   retryMs?: number;
 }
@@ -50,9 +49,9 @@ const SOURCES: Record<Platform, SourceDef> = {
   reddit: { fetch: () => Promise.reject(new Error("Reddit is read only through the browser extension")), intervalMs: 30 * MINUTE }, // never enabled, like Facebook
   news: { fetch: fetchNews, search: searchNews, orders: ["latest"], intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
   trends: { fetch: fetchTrends, search: searchTrends, intervalMs: 10 * MINUTE }, // one country per page
-  github: { fetch: fetchGitHub, search: searchGitHub, orders: ["latest", "top"], intervalMs: 30 * MINUTE, ranked: true }, // today / week / month, then per language
-  producthunt: { fetch: fetchProductHunt, search: searchProductHunt, intervalMs: 15 * MINUTE },
   substack: { fetch: fetchSubstack, search: searchSubstack, orders: ["latest"], intervalMs: 15 * MINUTE },
+  threads: { fetch: fetchThreads, search: searchThreads, intervalMs: 5 * MINUTE, retryMs: 5 * MINUTE }, // signed-out pages, spaced 1.5 s
+  twitch: { fetch: fetchTwitch, search: searchTwitch, intervalMs: 3 * MINUTE, replaceOnRefresh: true }, // live only: an ended stream leaves
   devto: { fetch: fetchDevTo, search: searchDevTo, orders: ["latest", "top"], intervalMs: 2 * MINUTE }, // ~7 new articles a minute
 };
 

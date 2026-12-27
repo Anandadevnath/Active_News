@@ -1,6 +1,6 @@
 // Keep in sync with web/lib/types.ts (the browser-side copy).
 
-export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
+export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "substack", "devto", "twitch", "threads"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 
 export type Video = { kind: "youtube"; id: string } | { kind: "file"; url: string };
@@ -106,6 +106,6 @@ export const KINDS = ["video", "post"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Video: anything that plays, plus reels and Shorts told by their link (server Instagram reels carry no video file). Post: the rest. */
-export function kindOf(item: { url: string; video: unknown }): Kind {
-  return item.video || /^https:\/\/[^/]*(youtube|instagram|facebook)\.com\/(?:[^?#]*\/)?(shorts|reels?)\//.test(item.url) ? "video" : "post";
+export function kindOf(item: { url: string; video: unknown; live?: boolean }): Kind {
+  return item.video || item.live || /^https:\/\/[^/]*(youtube|instagram|facebook)\.com\/(?:[^?#]*\/)?(shorts|reels?)\//.test(item.url) ? "video" : "post";
 }

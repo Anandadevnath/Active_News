@@ -15,6 +15,8 @@ const PLATFORMS = {
   reddit: { label: "Reddit", perHour: 60, url: "https://www.reddit.com", session: "reddit_session", unsure: true, checkMs: 5 * 60_000 },
   instagram: { label: "Instagram", perHour: 30, url: "https://www.instagram.com", session: "sessionid", id: "ds_user_id" },
   youtube: { label: "YouTube", perHour: 60, url: "https://www.youtube.com", session: "LOGIN_INFO" },
+  threads: { label: "Threads", perHour: 30, url: "https://www.threads.com", session: "sessionid", id: "ds_user_id" },
+  twitch: { label: "Twitch", perHour: 60, url: "https://www.twitch.tv", session: "auth-token", id: "login" },
 };
 const siteOf = (platform) => new URL(PLATFORMS[platform].url).hostname.replace("www.", "");
 const REFUSED_MS = HOUR_MS / 2;
@@ -36,7 +38,7 @@ export const safeguardOn = () => safeguard;
 export const keepFor = (ms, safeMs) => (safeguard ? Math.max(ms, safeMs) : ms);
 
 /** No request was sent: the platform is paused or its budget is used, so a saved answer may stand in. */
-class Resting extends Error {}
+export class Resting extends Error {}
 
 /** Nobody is logged in to the platform in this browser. The page links "Log in to <site>" to the site's login. */
 export class SignedOut extends Error {

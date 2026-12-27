@@ -5,6 +5,8 @@ import { quoraFeed, quoraSearch } from "./quora-net.js";
 import { redditFeed, redditSearch } from "./reddit-net.js";
 import { youtubeFeed, youtubeSearch } from "./youtube-net.js";
 import { xFeed, xSearch } from "./x-net.js";
+import { threadsFeed, threadsSearch } from "./threads-net.js";
+import { twitchFeed, twitchSearch } from "./twitch-net.js";
 
 const MAX_QUERY = 200;
 const READERS = new Map([
@@ -14,6 +16,8 @@ const READERS = new Map([
   ["quora", { feed: quoraFeed, search: quoraSearch }],
   ["reddit", { feed: redditFeed, search: redditSearch }],
   ["youtube", { feed: youtubeFeed, search: youtubeSearch }],
+  ["threads", { feed: threadsFeed, search: threadsSearch }],
+  ["twitch", { feed: twitchFeed, search: twitchSearch }],
 ]);
 
 // X, Instagram, Facebook and Quora check where a request comes from: the extension's own requests to them say they come from the
@@ -22,13 +26,14 @@ const READERS = new Map([
 // plays: never the reader's browsing.
 const APP_SITES = chrome.runtime.getManifest().content_scripts[0].matches.map((m) => /^\w+:\/\/(?:\*\.)?([^/:]+)/.exec(m)[1]);
 chrome.declarativeNetRequest.updateSessionRules({
-  removeRuleIds: [1, 2, 3, 4, 5, 6],
+  removeRuleIds: [1, 2, 3, 4, 5, 6, 7],
   addRules: [
     ["x.com", "https://x.com", "https://x.com/home"],
     ["instagram.com", "https://www.instagram.com", "https://www.instagram.com/"],
     ["facebook.com", "https://www.facebook.com", "https://www.facebook.com/"],
     ["quora.com", "https://www.quora.com", "https://www.quora.com/search"],
     ["youtube.com", "https://www.youtube.com", "https://www.youtube.com/"],
+    ["threads.com", "https://www.threads.com", "https://www.threads.com/"],
   ].map(([domain, origin, referer], i) => ({
     id: i + 1,
     priority: 1,
@@ -43,7 +48,7 @@ chrome.declarativeNetRequest.updateSessionRules({
   })).concat({
     // Facebook's and Instagram's file servers refuse a video to every page but their own sites'. Chrome applies this only
     // where host_permissions names both the file server and the page
-    id: 6,
+    id: 7,
     priority: 1,
     action: { type: "modifyHeaders", requestHeaders: [{ header: "referer", operation: "set", value: "https://www.facebook.com/" }] },
     condition: { requestDomains: ["fbcdn.net", "cdninstagram.com"], initiatorDomains: APP_SITES, resourceTypes: ["media"] },

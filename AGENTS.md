@@ -63,7 +63,7 @@ No shared package: the workspaces meet only at the HTTP API. The only database i
 **Server** (`server/src/`)
 
 - **Entry point**: `index.ts` — wires `NewsStore` + `Searcher`, restores the snapshot, starts polling once `listen` succeeds, saves the snapshot on SIGINT/SIGTERM
-- **Sources**: one module per platform the server reads, in `sources/*.ts` (Product Hunt and Substack share `feeds.ts`), exporting `fetch<Platform>(cursor)` → `Page` and an optional `search<Platform>(query, page, sort)`; registered in `sources/index.ts` (`SOURCES: Record<Platform, SourceDef>`) with `intervalMs` and optional `live` (HN stream), `replaceOnRefresh` (4chan), `readAhead`. `fetch(null)` is the live first page every refresh re-reads; any other cursor is a deeper page
+- **Sources**: one module per platform the server reads, in `sources/*.ts` (Substack is in `feeds.ts`), exporting `fetch<Platform>(cursor)` → `Page` and an optional `search<Platform>(query, page, sort)`; registered in `sources/index.ts` (`SOURCES: Record<Platform, SourceDef>`) with `intervalMs` and optional `live` (HN stream), `replaceOnRefresh` (4chan), `readAhead`. `fetch(null)` is the live first page every refresh re-reads; any other cursor is a deeper page
 - **How each platform is read** — this decides which helper a source uses and which test mock applies:
 
   | Platforms | Read through | Login |
@@ -76,10 +76,10 @@ No shared package: the workspaces meet only at the HTTP API. The only database i
   | `instagram` | the private web GraphQL API a logged-in browser uses (`PolarisProfilePostsTabContentQuery_connection` on `/api/graphql`), direct `fetch` through `spaced(2500)`; reels through monid.ai first when `MONID_API_KEY` is set (`monid.ts`) | session cookies or `MONID_API_KEY` |
   | `x` | the private web GraphQL API (`HomeTimeline`, `ListLatestTweetsTimeline`, `SearchTimeline`); query IDs + features read from fa0311/TwitterInternalAPIDocument (6 h cache), each call signed with `x-client-transaction-id`; direct `fetch` through `spaced(1500)` | session cookies (required) |
   | `trends` | Google Trends RSS, one country per page (`fetchText`) | none |
-  | `github` | the trending page (`fetchText`) + the search API (`fetchJson`) | none |
-  | `producthunt` | public RSS feeds, in `feeds.ts` (`fetchText`) | none |
   | `substack` | publications' RSS feeds (`fetchText`) + the post search API through `spaced(500)` (`fetchJson`), in `feeds.ts` | none |
   | `devto` | public articles API + its Algolia search (`fetchJson`) | none |
+  | `twitch` | the site's own GraphQL, signed out, with its public client ID (`fetchJson` POST); no cursor paging | none |
+  | `threads` | posts embedded in the signed-out home and search pages, asked with browser navigation headers (`fetchText`) | none |
   | `facebook`, `quora`, `reddit` | the browser extension only (`extension/<platform>.js`, `<platform>-net.js`); the server's `fetch` always rejects | the reader's own, in their browser |
 
 - **Pool / paging / snapshot**: `store.ts` (`NewsStore`, an `EventEmitter` emitting `status` and `new`; up to 20,000 stories per platform); latest-sort merge in `latest.ts` (`LatestMerge`); heat scoring in `heat.ts`; sort/interleave/query helpers in `feed.ts`; live search in `search.ts` (`Searcher`: a pill asks for the platform's own order, `orders` in `sources/index.ts`, and for its best matches only where that leaves the first page thin; 2-min page cache per filter and pill, on top of `search-cache.ts` — each platform's results per query/sort/page shared by every reader and filter, identical searches in flight share one call, 10 min / 30 min for X and Instagram, stale results up to 2 h served when the platform fails, errors never cached)

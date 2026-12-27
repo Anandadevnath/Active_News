@@ -31,7 +31,7 @@ Active News merges 17 platforms into one endless page, ranks every story by how 
 
 News, videos and discussions are spread over many sites. Active News puts them on one page.
 
-- **12 platforms work at once, without a login or an API key.** A small server reads YouTube, Hacker News, 4chan, Bluesky, Mastodon, Lemmy, news sites, Google Trends, GitHub, Product Hunt, Substack and DEV.
+- **12 platforms work at once, without a login or an API key.** A small server reads YouTube, Hacker News, 4chan, Bluesky, Mastodon, Lemmy, news sites, Google Trends, Substack, DEV, Twitch and Threads.
 - **5 more come through your own browser.** X, Instagram, Facebook, Quora and Reddit need a login, so an optional [browser extension](#browser-extension) reads them with your accounts. The server never sees those logins.
 - **There is nothing to sign up for.** Your topics, hidden sources, recent searches and seen stories are saved only in your browser.
 
@@ -120,10 +120,10 @@ Open **http://localhost:3000**. The API runs on http://127.0.0.1:4000.
 | Lemmy | Server | Every 2 min | None |
 | News sites | Server | Every 5 min | None |
 | Google Trends | Server | Every 10 min | None |
-| GitHub | Server | Every 30 min | None |
-| Product Hunt | Server | Every 15 min | None |
 | Substack | Server | Every 15 min | None |
 | DEV | Server | Every 2 min | None |
+| Twitch | Server | Every 3 min | None |
+| Threads | Server | Every 5 min | None |
 | X | Extension | While the page is open | Yours |
 | Instagram | Extension | While the page is open | Yours |
 | Facebook | Extension | While the page is open | Yours |
@@ -147,17 +147,17 @@ For a private setup, the server can also read X and Instagram itself: see [Confi
 | Lemmy | The Hot list of every community lemmy.world knows, plus the day's top posts | Lemmy's own search, by title |
 | News sites | 42 outlet feeds (BBC, NYT, The Verge, IGN, Variety, Space.com and more) with direct links and pictures, then Google News, one week at a time going back | [Google News](https://news.google.com): the most relevant or today's articles, then one week at a time going back |
 | Google Trends | Trending searches in the US with the news articles behind them, then those of 19 more countries | The trending lists of all 20 countries |
-| GitHub | Trending repositories of the day, week and month, then per language, plus young and active "hidden gems" with few stars | GitHub's own repository search |
-| Product Hunt | Today's launches, then the latest of 20 categories | The same lists |
 | Substack | The newest posts of 18 popular publications | Substack's own search, across every publication |
 | DEV | The newest articles, today's top ones and the top of the last 30 days | DEV's own article search |
+| Twitch | Live streams of the 20 most watched categories | One page of live streams |
+| Threads | The signed-out home page plus two interests at a time | One page of Threads' own search |
 | X | Your "For you" timeline (Latest: "Following"), then the newest posts of 15 interest Lists | X's own search |
 | Instagram | Your home feed with its suggested posts, without ads (Latest: "Following"); if it is empty, the accounts listed in [`instagram.js`](extension/instagram.js) | Instagram's post search |
 | Facebook | Your home feed with its reels; **Videos** shows your Reels tab, which has no end | Facebook's post search |
 | Quora | Your home feed | Quora's answer search |
 | Reddit | Your home feed (Latest: its newest posts) | Reddit's post search |
 
-Search in Latest merges every platform's results from newest to oldest; only posts older than a year can come out of order on YouTube, GitHub and Substack, which cannot sort by date. Top today and Rising ask each platform for today's or its newest posts on the topic. Facebook, Quora and Instagram offer no such search, so there every order sorts their best matches.
+Search in Latest merges every platform's results from newest to oldest; only posts older than a year can come out of order on YouTube and Substack, which cannot sort by date. Top today and Rising ask each platform for today's or its newest posts on the topic. Facebook, Quora and Instagram offer no such search, so there every order sorts their best matches.
 
 The interests and their news outlets are in [`interests.ts`](server/src/sources/interests.ts), the refresh times in [`index.ts`](server/src/sources/index.ts).
 
@@ -169,7 +169,7 @@ A small Express server reads the public platforms on timers, scores every story 
 
 ```mermaid
 flowchart LR
-  PUB["<b>Public platforms, no login</b><br/>YouTube, Hacker News,<br/>4chan, Bluesky, Mastodon,<br/>Lemmy, news sites, GitHub,<br/>Google Trends, DEV,<br/>Product Hunt, Substack"]
+  PUB["<b>Public platforms, no login</b><br/>YouTube, Hacker News,<br/>4chan, Bluesky, Mastodon,<br/>Lemmy, news sites,<br/>Google Trends, DEV,<br/>Substack, Twitch,<br/>Threads"]
   subgraph SRV["Server: Express 5"]
     ST["NewsStore<br/>pool, heat score, paging"]
     SE["Searcher<br/>live search, shared cache"]
@@ -275,7 +275,7 @@ Every endpoint is a `GET` that returns JSON, except the event stream. There is n
 | Parameter | Values |
 |---|---|
 | `q` | What to search for, 1 to 120 characters |
-| `platform` | `all` (default), `youtube`, `hackernews`, `4chan`, `bluesky`, `mastodon`, `lemmy`, `news`, `trends`, `github`, `producthunt`, `substack` or `devto`; also `x` and `instagram` where the server reads them. `/api/story` needs one platform |
+| `platform` | `all` (default), `youtube`, `hackernews`, `4chan`, `bluesky`, `mastodon`, `lemmy`, `news`, `trends`, `substack`, `devto`, `twitch` or `threads`; also `x` and `instagram` where the server reads them. `/api/story` needs one platform |
 | `sort` | `hot` (default), `rising`, `top`, `discussed` or `latest` |
 | `kind` | `video` or `post`; leave it out for both |
 | `offset`, `limit` | Where a feed page starts (from 0) and how many stories it holds (1 to 60, default 30) |

@@ -45,17 +45,17 @@ function ageHours(publishedAt: string | null, now: number, unlisted: number): nu
  *   - engagement per hour of age (with gravity), and
  *   - measured engagement growth per hour since the reading in `previous`,
  * normalised so the hottest item on the platform is 100. Items without any
- * metrics, and every item of a `ranked` platform, go by the platform's own order.
+ * metrics go by the platform's own order.
  * `lastSeen`: when the platform last listed each item; one without a date or metrics cools down from then on.
  */
-export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<string, Seen>, now: number, { ranked = false, lastSeen = [] }: { ranked?: boolean; lastSeen?: readonly number[] } = {}): NewsItem[] {
+export function scoreItems(items: readonly RawItem[], previous: ReadonlyMap<string, Seen>, now: number, { lastSeen = [] }: { lastSeen?: readonly number[] } = {}): NewsItem[] {
   const measured = items.map((item, rank) => {
     const id = itemId(item);
     const eng = engagement(item.metrics);
     const before = previous.get(id);
     const growth = before ? ((eng - before.engagement) * MS_PER_HOUR) / Math.max(now - before.at, GROWTH_WINDOW_MS) : 0;
     const unlisted = Math.max(0, now - (lastSeen[rank] ?? now)) / MS_PER_HOUR;
-    if (ranked || eng <= 0) return { item, id, rank, growth, unlisted, raw: 1 / ((rank + 1) * (1 + unlisted)) };
+    if (eng <= 0) return { item, id, rank, growth, unlisted, raw: 1 / ((rank + 1) * (1 + unlisted)) };
     return { item, id, rank, growth, unlisted, raw: Math.max(eng / (ageHours(item.publishedAt, now, unlisted) + 2) ** GRAVITY, growth) };
   });
 

@@ -80,14 +80,13 @@ describe("pills in the browser", () => {
   it("offers only the orders a platform has data for", () => {
     expect(sortsFor("instagram", false)).toEqual(["hot", "latest", "rising", "top", "discussed"]);
     expect(sortsFor("youtube", false)).not.toContain("discussed");
-    expect([sortsFor("github", false).includes("latest"), sortsFor("github", true).includes("latest")]).toEqual([false, true]);
-    expect(sortsFor("producthunt", true)).toEqual(["hot", "latest"]);
+    expect([sortsFor("substack", false).includes("top"), sortsFor("substack", true).includes("top")]).toEqual([false, true]);
   });
 
   it("tells a page left empty by a refusal from the end of the results", () => {
-    const page = { items: [], hasMore: true, errors: [{ platform: "github" as const, error: "HTTP 403 from api.github.com" }] };
-    expect([searchFailure(page, "github", 0), searchFailure(page, "all", 3)]).toEqual(Array(2).fill(expect.stringContaining("within a minute")));
-    expect([searchFailure(page, "all", 0), searchFailure({ ...page, errors: [] }, "github", 3), searchFailure({ ...page, items: scored(raw) }, "github", 3)]).toEqual([null, null, null]);
+    const page = { items: [], hasMore: true, errors: [{ platform: "news" as const, error: "HTTP 429 from Google News" }] };
+    expect([searchFailure(page, "news", 0), searchFailure(page, "all", 3)]).toEqual(Array(2).fill(expect.stringContaining("Google News is limiting")));
+    expect([searchFailure(page, "all", 0), searchFailure({ ...page, errors: [] }, "news", 3), searchFailure({ ...page, items: scored(raw) }, "news", 3)]).toEqual([null, null, null]);
   });
 });
 
@@ -116,6 +115,17 @@ describe("the page and the extension", () => {
     return { asked, extension: await load("extension"), api: await load("api") };
   }
 
+  it("shows the reader's own Threads and Twitch posts first, then leaves each to the server on its own", async () => {
+    const { asked, extension } = await client(({ platform }) => (platform === "twitch" ? { error: "unsupported platform: twitch" } : { items: scored([post("threads", "mine", 1)]), after: null }));
+    expect(await extension.extensionOwnPage("twitch", 1, "hot", 30)).toBeNull(); // signed out, or an older extension
+    expect(await extension.extensionOwnPage("threads", 1, "latest", 30)).toBeNull();
+    const first = await extension.extensionOwnPage("threads", 1, "hot", 30);
+    expect([names(first.items), first.hasMore, extension.readingOwn("threads")]).toEqual(["mine", true, true]);
+    expect(await extension.extensionOwnPage("threads", 1, "hot", 30)).toBeNull(); // the one batch is used up
+    expect(extension.readingOwn("threads")).toBe(false);
+    expect(asked.map((a) => a.platform)).toEqual(["twitch", "threads"]);
+  });
+
   it("shows every pill from the posts already read, and X's own newest-first feed for Latest", async () => {
     const usual = [post("x", "talk", 3, { comments: 50 }), post("x", "liked", 9, { score: 5000 }), post("x", "fast", 0.1, { score: 60 })];
     const { asked, extension } = await client(({ sort, after }) => (sort === "latest" ? { items: scored([post("x", "newest", 0), post("x", "newer", 1)]), after: null } : { items: after ? [] : scored(usual), after: null }));
@@ -136,6 +146,13 @@ describe("the page and the extension", () => {
     await expect(extension.extensionFeedPage("facebook", 1, "latest", 30)).rejects.toThrow("Facebook answered 503");
     expect(names((await extension.extensionFeedPage("facebook", 2, "hot", 30)).items)).toBe("a b c d"); // the next pill still has them all
     expect(asked.length).toBe(4);
+  });
+
+  it("drops stories of a platform this build does not know", async () => {
+    const { api } = await client(() => ({ items: [], after: null }));
+    vi.stubGlobal("fetch", async () => Response.json({ items: [post("instagram", "kept", 1), { platform: "gone" }] }));
+    const page = await api.getFeed("all", 0, 30, 1, "hot");
+    expect([names(page.items), page.dropped]).toEqual(["kept", 1]);
   });
 
   it("keeps the platform's own order for Hot, page after page, without repeats", async () => {
@@ -188,7 +205,7 @@ describe("the page and the extension", () => {
     const { asked, extension } = await client(({ platform, after }) => (platform === "youtube" ? { error: "Log in to youtube.com in this browser" } : { items: after ? [] : scored([post("quora", "q1", 1), post("quora", "q2", 2), post("quora", "q3", 3)]), after: after ? null : "1" }));
     extension.prefetchLive("all", 1, "hot", ["x", "instagram", "facebook", "reddit"], new Set(["quora:https://quora.example/q1"]));
     expect(names(await extension.extensionExtras("quora", 1, "hot"))).toBe("q2 q3");
-    expect(await extension.extensionYoutubePage(2, "hot", 30)).toBe(null);
+    expect(await extension.extensionOwnPage("youtube", 2, "hot", 30)).toBe(null);
     expect(asked.some((a) => ["x", "instagram", "facebook", "reddit"].includes(a.platform))).toBe(false); // hidden: not read
   });
 
@@ -212,6 +229,16 @@ describe("the page and the extension", () => {
     const found = [];
     for (const sort of ["hot", "top", "rising", "latest"]) found.push(names((await api.searchNews("ai", "youtube", 0, sort)).items));
     expect([found, asked.length]).toEqual([["own", "today", "today", "today"], 1]);
+  });
+
+  it("pages a Threads search through the reader's own account past the first page, in any order", async () => {
+    const { asked, api } = await client(({ after }) => ({ items: scored([post("threads", after ?? "first", 1)]), after: "c:next" }));
+    for (const sort of ["hot", "latest"] as const) {
+      await api.searchNews("ai", "threads", 0, sort);
+      await api.searchNews("ai", "threads", 1, sort);
+    }
+    expect(asked.map((a) => a.after)).toContain("c:next");
+    expect(asked.at(-1)).toMatchObject({ platform: "threads", after: "c:next" });
   });
 
   it("keeps a search of All newest first across pages: an older post of the reader's waits for the page it belongs on", async () => {

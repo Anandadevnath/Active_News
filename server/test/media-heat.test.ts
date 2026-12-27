@@ -95,10 +95,10 @@ describe("heat", () => {
     expect(rebase(later, { engagement: 9, at: HOUR / 2 })).toMatchObject({ engagement: 3, at: HOUR / 4 }); // always 15-30 min back
   });
 
-  it("keeps a ranked platform's own order, and cools an undated story once the platform stops listing it", () => {
-    const items = [raw("https://first", { score: 14 }, null), raw("https://second", { score: 9000 }, null)];
-    expect(scoreItems(items, new Map(), NOW, { ranked: true }).map((i) => i.heat)).toEqual([100, 50]);
-    expect(scoreItems(items, new Map(), NOW, { ranked: true, lastSeen: [NOW - 24 * HOUR, NOW] }).map((i) => i.heat)).toEqual([8, 100]);
+  it("keeps the platform's own order for stories without metrics, and cools an undated story once the platform stops listing it", () => {
+    const items = [raw("https://first", {}, null), raw("https://second", {}, null)];
+    expect(scoreItems(items, new Map(), NOW).map((i) => i.heat)).toEqual([100, 50]);
+    expect(scoreItems(items, new Map(), NOW, { lastSeen: [NOW - 24 * HOUR, NOW] }).map((i) => i.heat)).toEqual([8, 100]);
   });
 
   it("no longer calls a stream live once no list has shown it for an hour", () => {

@@ -232,7 +232,7 @@ export class NewsStore extends EventEmitter {
       }),
     );
     this.baselines.set(platform, baselines);
-    const items = scoreItems(entries.map((e) => e.raw), baselines, this.now(), { ranked: this.sources[platform]?.ranked, lastSeen: entries.map((e) => e.lastSeen) });
+    const items = scoreItems(entries.map((e) => e.raw), baselines, this.now(), { lastSeen: entries.map((e) => e.lastSeen) });
     this.scored.set(platform, items.sort(byHeat));
     this.combined = null;
     this.fixed.clear();

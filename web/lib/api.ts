@@ -1,7 +1,7 @@
-import { LIVE, extensionSearch, hasExtension, isExtensionOnly, reachedByExtension, type LivePlatform } from "./extension";
+import { LIVE, extensionSearch, hasExtension, hasServerFeed, isExtensionOnly, reachedByExtension, type LivePlatform } from "./extension";
 import { errorText } from "./format";
 import { hiddenKeys } from "./hidden";
-import { postOrder, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type Story, type SuggestPage } from "./types";
+import { PLATFORMS, postOrder, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type Story, type SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
 
@@ -13,14 +13,17 @@ async function request<T>(path: string, params: Record<string, string>, signal?:
   return body;
 }
 
-async function getJson<T extends { items: unknown }>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T> {
+async function getJson<T extends { items: unknown }>(path: string, params: Record<string, string>, signal?: AbortSignal): Promise<T & { dropped?: number }> {
   const body = await request<T>(path, params, signal);
   if (!Array.isArray(body.items)) throw new Error("The news server sent an unexpected response.");
-  return body;
+  // a server deployed before or after the site can send a platform this build cannot draw
+  const items = (body.items as { platform: Platform }[]).filter((i) => PLATFORMS.includes(i.platform));
+  // `dropped` keeps the feed's offset counting in the server's stories, so the next page does not overlap
+  return { ...body, items, dropped: body.items.length - items.length };
 }
 
 /** `seed` picks this visit's order; keep it for every page of one visit so paging stays consistent. */
-export function getFeed(filter: Filter, offset: number, limit: number, seed: number, sort: Sort, signal?: AbortSignal, kind?: Kind): Promise<FeedPage> {
+export function getFeed(filter: Filter, offset: number, limit: number, seed: number, sort: Sort, signal?: AbortSignal, kind?: Kind): Promise<FeedPage & { dropped?: number }> {
   return getJson<FeedPage>(
     "/api/feed",
     { platform: filter, offset: String(offset), limit: String(limit), seed: String(seed), sort, ...(kind ? { kind } : {}) },
@@ -62,20 +65,20 @@ export async function searchNews(query: string, filter: Filter, page: number, so
       throw err; // shown with "Try again": an empty answer would read as the end of the results
     }
   }
-  // YouTube: the reader's own best matches, else the server's. The pills about dates stay with the server, which asks by upload date.
-  if (filter === "youtube" && hasExtension() && sort === "hot" && (page === 0 || reachedByExtension("youtube", query, page, sort))) {
+  // YouTube and Threads: the reader's own best matches, else the server's. YouTube's pills about dates stay with the server, which asks by upload date.
+  if ((filter === "threads" || (filter === "youtube" && sort === "hot")) && hasExtension() && (page === 0 || reachedByExtension(filter, query, page, sort))) {
     try {
-      return await extensionSearch("youtube", query, page, sort);
+      return await extensionSearch(filter, query, page, sort);
     } catch (err) {
       if (page > 0) throw err;
-      console.warn(`[extension] youtube search failed: ${errorText(err)}`);
+      console.warn(`[extension] ${filter} search failed: ${errorText(err)}`);
       return server();
     }
   }
   if (filter !== "all" || !hasExtension()) return server();
   // "All": the reader's own posts on the topic join the server's first page (not on the quick first look)
   const hidden = hiddenKeys(); // a hidden source is not searched: no reading an account to throw the posts away
-  const asked: LivePlatform[] = page > 0 || fast ? [] : LIVE.filter((p) => !hidden.includes(p) && (p !== "youtube" || sort === "hot"));
+  const asked: LivePlatform[] = page > 0 || fast ? [] : LIVE.filter((p) => !hidden.includes(p) && p !== "twitch" && (!hasServerFeed(p) || sort === "hot")); // Twitch searches alike signed out
   const [found, ...own] = await Promise.allSettled([server(), ...asked.map((p) => extensionSearch(p, query, 0, sort))]);
   if (found.status === "rejected") throw found.reason;
   // the extension reads these with the reader's own login: the server lacking its own cookies is not the reader's problem
@@ -85,12 +88,13 @@ export async function searchNews(query: string, filter: Filter, page: number, so
   asked.forEach((platform, i) => {
     const result = own[i]!;
     if (result.status === "fulfilled") posts.set(platform, result.value.items);
-    else if (platform !== "youtube") errors.push({ platform, error: errorText(result.reason) });
+    else if (!hasServerFeed(platform)) errors.push({ platform, error: errorText(result.reason) });
   });
-  if (posts.get("youtube")?.length) {
-    // the reader's own YouTube results replace the server's; without them the server's stay, with nothing to report
-    items = items.filter((i) => i.platform !== "youtube");
-    errors = errors.filter((e) => e.platform !== "youtube");
+  // the reader's own results replace the server's; without them the server's stay, with nothing to report
+  for (const [platform, own] of posts) {
+    if (!hasServerFeed(platform) || own.length === 0) continue;
+    items = items.filter((i) => i.platform !== platform);
+    errors = errors.filter((e) => e.platform !== platform);
   }
   if (sort === "hot") for (const list of posts.values()) items = spread(items, list);
   else if (!fast) items = merge(query, { ...found.value, items }, page > 0 ? (held.get(query) ?? []) : [...posts.values()].flat(), sort);

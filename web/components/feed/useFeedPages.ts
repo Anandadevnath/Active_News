@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { getFeed, newSeed, searchNews } from "@/lib/api";
-import { LIVE, extensionExtras, extensionFeedPage, extensionNew, extensionYoutubePage, hasExtension, hasOwnVideos, isExtensionOnly, prefetchLive, type LivePlatform } from "@/lib/extension";
+import { LIVE, extensionExtras, extensionFeedPage, extensionNew, extensionOwnPage, hasExtension, hasOwnVideos, hasServerFeed, isExtensionOnly, prefetchLive, type LivePlatform } from "@/lib/extension";
 import { safeUrl } from "@/lib/format";
 import { isShown, useHidden } from "@/lib/hidden";
 import { loadSeen } from "@/lib/seen";
@@ -160,8 +160,8 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
           } // all seen: show "caught up" with its "Show them" button
           break;
         }
-        // YouTube has both: the reader's own feed when the extension can read it, else the server's
-        const own = !isSearch && filter === "youtube" ? await extensionYoutubePage(seed.current, sort, PAGE_SIZE) : null;
+        // some platforms have both: the reader's own feed when the extension can read it, else the server's
+        const own = !isSearch && filter !== "all" && hasServerFeed(filter) ? await extensionOwnPage(filter, seed.current, sort, PAGE_SIZE) : null;
         const page = own
           ? own
           : viaExtension
@@ -175,7 +175,8 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen }:
             : await searchNews(query, filter, cursor.current, sort);
         const failure = "errors" in page ? searchFailure(page, filter, cursor.current) : null;
         if (failure) throw new Error(failure); // "Try again" asks for this page again
-        cursor.current += isSearch ? 1 : page.items.length;
+        // the server's pages of Threads and Twitch start at their own first one, after the reader's posts
+        cursor.current += own && filter !== "youtube" ? 0 : isSearch ? 1 : page.items.length + ((page as { dropped?: number }).dropped ?? 0);
         if ("errors" in page && attempt === 0 && cursor.current === 1) setSearchErrors(page.errors);
         // check and record in one step, so a repeat inside a page or from an overlapping load is dropped too
         const unique = ofKind(page.items).filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id)));

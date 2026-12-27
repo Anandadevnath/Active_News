@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 
 import { parseDevArticle } from "../src/sources/devto.js";
 import { parseOutletFeed } from "../src/sources/outlets.js";
-import { parseGem, parseTrending } from "../src/sources/github.js";
 import { parseSubstackPost } from "../src/sources/feeds.js";
 import { parseTrends } from "../src/sources/trends.js";
 
@@ -21,26 +20,10 @@ describe("Google Trends", () => {
   });
 });
 
-describe("GitHub hidden gems", () => {
-  it("labels low-star repos as hidden gems with star count and language", () => {
-    expect(parseGem({ full_name: "a/b", html_url: "https://github.com/a/b", description: "Tiny tool", language: "Go", stargazers_count: 42, created_at: "2026-11-01T00:00:00Z" })).toMatchObject({ title: "a/b", author: "Hidden gem · Go", metrics: { score: 42 } });
-    expect(parseGem({ full_name: "a/b", html_url: "http://evil", stargazers_count: 1 })).toBeNull();
-  });
-});
-
 describe("Substack search", () => {
   it("maps a post with author, subtitle and reaction counts; drops posts without an https link", () => {
     expect(parseSubstackPost({ title: "Anime picks", canonical_url: "https://x.substack.com/p/a", subtitle: "Six shows", reaction_count: 229, comment_count: 27, publishedBylines: [{ name: "Ann" }] })).toMatchObject({ title: "Anime picks", author: "Ann", description: "Six shows", metrics: { score: 229, comments: 27 } });
     expect(parseSubstackPost({ title: "x", canonical_url: "http://x" })).toBeNull();
-  });
-});
-
-describe("GitHub Trending", () => {
-  it("reads repo path, description, language and stars today", () => {
-    const html = `<article class="Box-row"><h2><a href="/owner/repo">owner / repo</a></h2><p class="col-9">Does things</p>
-      <span itemprop="programmingLanguage">Rust</span><span class="d-inline-block float-sm-right">1,234 stars today</span></article>`;
-    expect(parseTrending(html)[0]).toMatchObject({ platform: "github", title: "owner/repo", url: "https://github.com/owner/repo", author: "Rust", description: "Does things", metrics: { score: 1234 } });
-    expect(parseTrending(html, 7)[0]!.metrics.score).toBe(176); // the same count over a week: stars a day
   });
 });
 
@@ -54,7 +37,7 @@ describe("DEV", () => {
 
 describe("feed platforms", () => {
   it("tags outlet feed items with the platform asked for", () => {
-    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title><link rel="alternate" href="https://www.producthunt.com/posts/ps/1"/></entry></feed>`;
-    expect(parseOutletFeed(xml, "producthunt")[0]).toMatchObject({ platform: "producthunt", title: "Paper" });
+    const xml = `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Paper</title><link rel="alternate" href="https://x.substack.com/p/paper"/></entry></feed>`;
+    expect(parseOutletFeed(xml, "substack")[0]).toMatchObject({ platform: "substack", title: "Paper" });
   });
 });

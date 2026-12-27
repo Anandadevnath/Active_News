@@ -1,6 +1,6 @@
 // Browser-side copy of server/src/types.ts. Keep the two in sync.
 
-export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "github", "producthunt", "substack", "devto"] as const;
+export const PLATFORMS = ["youtube", "hackernews", "4chan", "bluesky", "mastodon", "lemmy", "instagram", "x", "facebook", "quora", "reddit", "news", "trends", "substack", "devto", "twitch", "threads"] as const;
 export type Platform = (typeof PLATFORMS)[number];
 /** One comment or reply, with its replies nested. */
 export interface Comment {
@@ -25,9 +25,9 @@ export type Filter = Platform | "all";
 export const SORTS = ["hot", "latest", "rising", "top", "discussed"] as const;
 export type Sort = (typeof SORTS)[number];
 
-// orders a platform gives nothing to sort by: YouTube and Google Trends tell no comment counts, news sites and Product Hunt no counts at all
-const NO_DATA: Partial<Record<Filter, readonly Sort[]>> = { youtube: ["discussed"], trends: ["discussed"], github: ["discussed"], news: ["rising", "discussed"], producthunt: ["rising", "top", "discussed"] };
-const NO_DATA_IN_FEED: Partial<Record<Filter, readonly Sort[]>> = { github: ["latest"], substack: ["rising", "top", "discussed"] }; // their searches do tell
+// orders a platform gives nothing to sort by: YouTube and Google Trends tell no comment counts, news sites no counts at all
+const NO_DATA: Partial<Record<Filter, readonly Sort[]>> = { youtube: ["discussed"], twitch: ["discussed"], trends: ["discussed"], news: ["rising", "discussed"] };
+const NO_DATA_IN_FEED: Partial<Record<Filter, readonly Sort[]>> = { substack: ["rising", "top", "discussed"] }; // its search does tell
 
 /** The orders a tab can really show. */
 export const sortsFor = (filter: Filter, searching: boolean): Sort[] => SORTS.filter((s) => !NO_DATA[filter]?.includes(s) && (searching || !NO_DATA_IN_FEED[filter]?.includes(s)));
@@ -143,10 +143,10 @@ export const PLATFORM_LABEL: Record<Platform, string> = {
   reddit: "Reddit",
   news: "News sites",
   trends: "Google Trends",
-  github: "GitHub",
-  producthunt: "Product Hunt",
   substack: "Substack",
   devto: "DEV",
+  twitch: "Twitch",
+  threads: "Threads",
 };
 
 /** Topics for the custom feed: each searches every platform for its query (labels match the server's interests). */
@@ -182,7 +182,6 @@ export function fixHint(error: string): string | null {
   if (error.includes("Instagram 404")) return "Instagram answered a login wall. Check INSTAGRAM_SESSION_ID in server/.env, or that the account exists.";
   if (error.includes("X_AUTH_TOKEN")) return "The X login expired or was rejected. Copy fresh auth_token and ct0 cookies into server/.env (see the README).";
   if (error.includes("X rate limit")) return "X is throttling this session. It retries on its own in a few minutes.";
-  if (error.includes("api.github.com")) return "GitHub allows 10 searches a minute from one network. It works again within a minute.";
   return null;
 }
 
@@ -196,6 +195,6 @@ export const KINDS = ["video", "post"] as const;
 export type Kind = (typeof KINDS)[number];
 
 /** Video: anything that plays, plus reels and Shorts told by their link (server Instagram reels carry no video file). Post: the rest. */
-export function kindOf(item: { url: string; video: unknown }): Kind {
-  return item.video || /^https:\/\/[^/]*(youtube|instagram|facebook)\.com\/(?:[^?#]*\/)?(shorts|reels?)\//.test(item.url) ? "video" : "post";
+export function kindOf(item: { url: string; video: unknown; live?: boolean }): Kind {
+  return item.video || item.live || /^https:\/\/[^/]*(youtube|instagram|facebook)\.com\/(?:[^?#]*\/)?(shorts|reels?)\//.test(item.url) ? "video" : "post";
 }
