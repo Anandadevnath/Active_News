@@ -17,6 +17,9 @@ import { LoadingScreen } from "@/components/LoadingScreen";
 import { FOCUS } from "@/components/platformStyle";
 
 const GRID = "grid grid-cols-[repeat(auto-fill,minmax(min(300px,100%),1fr))] items-stretch gap-x-4 gap-y-10";
+// enough rows to fill on a wide screen; a phone, where each is ~350px tall, keeps three so they stay within the load trigger's 1200px reach
+const SKELETONS = 12;
+const SKELETON_GRID = `${GRID} max-sm:[&>:nth-child(n+4)]:hidden`;
 const TEXT_LINK = "font-semibold text-zinc-100 underline underline-offset-4 hover:text-white";
 const SEEN_FLUSH_MS = 3000;
 const SEEN_VISIBLE_RATIO = 0.6;
@@ -112,9 +115,8 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
     <>
       {initialLoading && firstLoad && <LoadingScreen className="mb-10 flex animate-rise py-8 motion-reduce:animate-none" />}
       {initialLoading && (
-        <div className={GRID} aria-busy="true" aria-label="Loading stories">
-          {/* few enough to stay within the load trigger's 1200px reach on a phone, where each is ~350px tall */}
-          {Array.from({ length: 3 }, (_, i) => (
+        <div className={SKELETON_GRID} aria-busy="true" aria-label="Loading stories">
+          {Array.from({ length: SKELETONS }, (_, i) => (
             <SkeletonCard key={i} />
           ))}
         </div>
@@ -175,8 +177,9 @@ function FeedListImpl({ filter, sort, kind, query, topics, heading, includeSeen,
         ) : hasMore ? (
           items.length > 0 && (
             <>
-              <div className={`${GRID} text-left`}>
-                {Array.from({ length: 3 }, (_, i) => (
+              {/* one row only: more would fill the screen at the bottom and the new posts would arrive above it, unseen */}
+              <div className={`${SKELETON_GRID} text-left`}>
+                {Array.from({ length: cols }, (_, i) => (
                   <SkeletonCard key={i} />
                 ))}
               </div>

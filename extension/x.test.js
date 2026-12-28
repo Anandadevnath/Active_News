@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
 
-import { X_LISTS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, parseTimeline, queryId, parseTweet, searchRequest, timelineItems, timelineOf } from "./x.js";
+import { X_LISTS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, parseTimeline, queryId, parseTweet, searchRequest, timelineItems, timelineOf, conversation, repliesRequest } from "./x.js";
 
 const tweet = (id, text, legacy = {}, extra = {}) => ({
   __typename: "Tweet",
@@ -80,4 +80,19 @@ test("search: Top or Latest by sort, a cursor for the next page, and its own tim
 test("a query id from the API document is used only when it looks like one", () => {
   assert.equal(queryId("Ab-_9", "f"), "Ab-_9");
   for (const bad of ["../../logout?", "a/b", "", 4, undefined]) assert.equal(queryId(bad, "f"), "f");
+});
+
+test("a conversation nests replies under the post and keeps its photos", () => {
+  const tweet = (id, up, text) => ({ item: { itemContent: { tweet_results: { result: { rest_id: id, core: { user_results: { result: { core: { screen_name: "u" + id } } } }, legacy: { full_text: text, in_reply_to_status_id_str: up, favorite_count: 2, ...(id === "1" ? { extended_entities: { media: [{ type: "photo", media_url_https: "https://pbs.twimg.com/a.jpg" }] } } : {}) } } } } } });
+  const long = "first line " + "word ".repeat(200) + "\n\nlast   line";
+  const items = [tweet("1", undefined, long), tweet("2", "1", "@u1 first"), tweet("3", "2", "@u2 @u1 nested"), tweet("4", "99", "elsewhere")];
+  const body = { data: { threaded_conversation_with_injections_v2: { instructions: [{ entries: [{ content: { items } }] }] } } };
+  const { text, comments, images } = conversation(body, "1");
+  assert.ok(text.length > 900 && text.endsWith("word \n\nlast line"), text.slice(-20));
+  assert.deepEqual(images, ["https://pbs.twimg.com/a.jpg"]);
+  assert.equal(comments.length, 1);
+  assert.equal(comments[0].text, "first");
+  assert.equal(comments[0].replies[0].text, "nested");
+  assert.equal(repliesRequest("https://x.com.evil.test/a/status/1"), null);
+  assert.equal(repliesRequest("https://x.com/a/status/12").id, "12");
 });

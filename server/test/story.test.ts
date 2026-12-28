@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
-import { capComments, htmlText, parseArticle, plainMarkdown, treeOf } from "../src/story.js";
-import type { Comment } from "../src/types.js";
+import { capComments, devComment, htmlText, linksOut, parseArticle, plainMarkdown, treeOf } from "../src/story.js";
+import type { Comment, NewsItem } from "../src/types.js";
 
 const c = (text: string, replies: Comment[] = []): Comment => ({ author: "a", text, publishedAt: null, replies });
 
@@ -45,5 +45,14 @@ describe("story page helpers", () => {
 
   it("gives up on pages without an article body", () => {
     expect(parseArticle("<body><h2>Sign in</h2><p>Subscribe to read</p></body>")).toBeNull();
+  });
+
+  it("reads the article of platforms whose card is the article, and nests DEV comments", () => {
+    const item = (platform: string, url: string) => ({ platform, url, discussionUrl: null, video: null }) as unknown as NewsItem;
+    expect(linksOut(item("substack", "https://a.example/p/post"))).toBe(true);
+    expect(linksOut(item("trends", "https://news.example/story"))).toBe(true);
+    expect(linksOut(item("lemmy", "https://lemmy.world/post/1"))).toBe(false);
+    const got = devComment({ body_html: "<p>hi</p>", created_at: "2026-01-01T00:00:00Z", user: { username: "u" }, children: [{ body_html: "<p>yo</p>", created_at: "", user: { name: "V" } }] });
+    expect([got.author, got.text, got.replies[0]?.author, got.replies[0]?.text]).toEqual(["u", "hi", "V", "yo"]);
   });
 });

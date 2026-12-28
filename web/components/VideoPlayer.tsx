@@ -22,9 +22,9 @@ export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-wh
 /** What a video is and how long: "26:44", "Short · 0:45", "LIVE"; empty where the platform does not say. */
 const videoNote = (item: NewsItem) => (item.live ? "LIVE" : [item.url.includes("youtube.com/shorts/") && "Short", item.duration && clock(item.duration)].filter(Boolean).join(" · "));
 
-/** That note in the corner of the video's picture, where YouTube has it. */
+/** That note in the corner of the video's picture, where YouTube has it; "Video" where there is none, so it never reads as a photo. */
 export function VideoBadge({ item }: { item: NewsItem }) {
-  const note = videoNote(item);
+  const note = videoNote(item) || (item.video ? "▶ Video" : "");
   return (
     note && (
       <span className={`absolute right-2 bottom-2 flex items-center gap-1 rounded-md px-1.5 text-xs/5 font-medium text-white tabular-nums ${item.live ? "bg-red-600" : "bg-black/75"}`}>
@@ -77,7 +77,7 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
     return (
       <button
         type="button"
-        className={`${MEDIA} cursor-pointer ${FOCUS}`}
+        className={`${MEDIA} relative cursor-pointer ${FOCUS}`}
         aria-label={label}
         data-previewing={preview || undefined}
         onPointerEnter={(e) => {
@@ -97,6 +97,7 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
         onClick={onOpen}
       >
         <video className="size-full object-contain" muted loop playsInline preload={poster ? "none" : "metadata"} poster={poster} src={src} />
+        <VideoBadge item={item} />
       </button>
     );
   }

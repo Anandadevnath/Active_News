@@ -5,7 +5,7 @@ import { useSyncExternalStore } from "react";
 import { errorText } from "./format";
 import { safeguardOn } from "./safeguard";
 import { noSubscribe } from "./subscribe";
-import { postOrder, rescored, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type SourceStatus } from "./types";
+import { postOrder, rescored, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type SourceStatus, type Comment } from "./types";
 
 // The Active News browser extension (extension/ in the repo) reads X, Instagram, Facebook, Quora and Reddit with the reader's own
 // logins, in the reader's browser: those come only from it. It also reads the reader's own YouTube and Threads feeds, in place of the server's.
@@ -250,7 +250,9 @@ function poolFor(platform: LivePlatform, seed: number, sort: Sort, seen?: Readon
   const key = videos ? `${platform}:video` : asks === "latest" ? `${platform}:latest` : platform;
   let pool = pools.get(key);
   // one that failed is still good for the posts it has: when they run out, the page that failed is asked for again
-  const young = pool && (!pool.error || pool.posts.length > 0) && Date.now() - pool.startedAt < (safeguardOn() ? 10 : 1) * 60_000;
+  // Facebook answers about 2 posts in 3 s: its posts stay 10 minutes, and the "N new" check brings what came since
+  const minutes = safeguardOn() || platform === "facebook" ? 10 : 1;
+  const young = pool && (!pool.error || pool.posts.length > 0) && Date.now() - pool.startedAt < minutes * 60_000;
   if (!pool || !(young || pool.given.has(seed))) {
     pool = { platform, asks, kind: videos ? kind : undefined, posts: [], given: new Map(), startedAt: Date.now(), after: null, done: false, error: null, errorAt: 0, loading: null, turn: Promise.resolve() };
     pools.set(key, pool);
@@ -376,4 +378,22 @@ export async function extensionOwnPage(platform: LivePlatform, seed: number, sor
     if (started && platform === "youtube") throw err; // the reader's feed is on screen: offer "Try again", not other videos under it
     return toServer();
   }
+}
+
+/** The platforms whose replies the extension reads. */
+export const EXTENSION_REPLIES: ReadonlySet<Platform> = new Set(["x", "reddit", "threads"]);
+
+/** Whether the installed extension reads this platform's replies; an older one says nothing, and is not asked. */
+export const readsReplies = (platform: Platform) => hasExtension() && (document.documentElement.dataset.activeNewsReplies ?? "").split(" ").includes(platform);
+
+const isComment = (c: unknown): c is Comment => {
+  const it = c as Partial<Comment> | null;
+  return typeof it?.author === "string" && typeof it.text === "string" && Array.isArray(it.replies) && it.replies.every(isComment);
+};
+
+/** One post's replies and pictures, read with the reader's own login. They stay in this tab: never stored, never sent to the server. */
+export async function extensionReplies(platform: Platform, url: string): Promise<{ text: string | null; comments: Comment[]; images: string[] }> {
+  const { text, comments, images } = (await send({ type: "active-news:replies", platform, url }, 30_000)) as unknown as { text?: unknown; comments?: unknown; images?: unknown };
+  if (!Array.isArray(comments)) throw new Error("The extension sent an unexpected answer");
+  return { text: typeof text === "string" && text ? text : null, comments: comments.filter(isComment), images: Array.isArray(images) ? images.filter((i): i is string => typeof i === "string") : [] };
 }

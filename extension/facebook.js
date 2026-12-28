@@ -226,7 +226,13 @@ export function parseStory(bag) {
   if (hasAd(attachments)) return null;
   const url = fbUrl(find(bag, "wwwURL", fbUrl) ?? find(bag, "permalink_url", fbUrl)) ?? `${WEB}/${postId}`;
   const author = find(bag, "actors", (a) => Array.isArray(a) && typeof a[0]?.name === "string")?.[0].name ?? ["owning_profile", "video_owner"].map((key) => find(bag, key, (p) => typeof p?.name === "string")?.name).find(Boolean) ?? "";
-  const message = clip(find(bag, "message", (m) => typeof m?.text === "string" && m.text.trim() !== "")?.text ?? "", 4000);
+  // the picture sits on a second copy of the author (the header's), so match it by name: never a sharer's or a commenter's
+  const pictureOf = (p) => (p?.name === author ? https(p.profile_picture?.uri ?? p.displayPicture?.uri) : null);
+  const avatar = author
+    ? pictureOf(find(bag, "actors", (a) => Array.isArray(a) && pictureOf(a[0]))?.[0]) ?? ["owning_profile", "video_owner"].map((key) => pictureOf(find(bag, key, pictureOf))).find(Boolean)
+    : null;
+  const written = (find(bag, "message", (m) => typeof m?.text === "string" && m.text.trim() !== "")?.text ?? "").trim();
+  const message = clip(written, 4000);
   const headlineText = find(bag, "title", (t) => typeof t?.text === "string" && t.text.trim() !== "")?.text ?? "";
   const videoUrl = https(find(attachments, "browser_native_hd_url", https) ?? find(attachments, "browser_native_sd_url", https) ?? find(attachments, "playable_url", https));
   const title = clip(message, 140) || clip(headlineText, 140) || (author ? `${author} on Facebook` : videoUrl ? "Facebook video" : "Facebook post");
@@ -246,7 +252,9 @@ export function parseStory(bag) {
     title,
     url,
     author,
-    description: message && message !== title ? clip(message) : "",
+    ...(avatar && { avatar }),
+    // the whole post, with its own line breaks: the story page shows it all
+    description: message && message !== title ? (written.length <= 4000 ? written : message) : "",
     publishedAt: seconds ? new Date(seconds * 1000).toISOString() : null,
     discussionUrl: null,
     video: videoUrl ? { kind: "file", url: videoUrl } : null,

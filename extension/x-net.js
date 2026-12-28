@@ -3,7 +3,7 @@
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, guard, keepFor, newestOr, signedIn, spacedQueue } from "./guard.js";
 import { ClientTransaction, parseHTML } from "./vendor/x-signer.js";
-import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, queryId, searchRequest, timelineItems, timelineOf } from "./x.js";
+import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, conversation, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, queryId, repliesRequest, searchRequest, timelineItems, timelineOf } from "./x.js";
 
 const GAP_MS = 2_000;
 const DOC_TTL_MS = 6 * 3_600_000;
@@ -108,4 +108,12 @@ export async function xSearch({ query, sort, after = null }) {
     return { items: page.items, after: page.next ? `c:${page.next}` : null };
   };
   return cached(`x:search:${await signedIn("x")}:${JSON.stringify(variables)}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), read);
+}
+
+/** The replies under one post, read when the reader opens it, and no more often than a search. */
+export async function xReplies({ url }) {
+  const request = repliesRequest(url);
+  if (!request) throw new Error("bad X post address");
+  const { op, id, variables } = request;
+  return cached(`x:replies:${await signedIn("x")}:${id}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => conversation(await graphql(op, variables), id));
 }

@@ -18,6 +18,7 @@ export interface Story {
   article: string[] | null; // paragraphs of the linked article ("## " headings, "• " list items)
   comments: Comment[];
   commentsError: string | null;
+  images?: string[]; // every picture of a post that has more than the card's one
 }
 
 export type Filter = Platform | "all";

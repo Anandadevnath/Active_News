@@ -3,6 +3,7 @@
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, Resting, SignedOut, ask, cached, keepFor, cookie, signedIn, spacedQueue } from "./guard.js";
 import { webTokens } from "./facebook.js";
+import { threadsPost, threadsReplies as parseReplies } from "./replies.js";
 import { GRAPHQL, SEARCH_QUERY, WEB, graphqlItems, isLoggedIn, pageItems, searchBody } from "./threads.js";
 
 const GAP_MS = 2_000; // a Meta account: one request at a time, spaced, as for Instagram
@@ -66,4 +67,12 @@ async function apiPage(who, query, cursor) {
   const headers = { "content-type": "application/x-www-form-urlencoded", "x-fb-lsd": tokens.lsd, "x-fb-friendly-name": SEARCH_QUERY, "x-ig-app-id": APP_ID, ...(csrf && { "x-csrftoken": csrf }) };
   // a 403 here can be the request's own shape: it must not rest the whole platform
   return graphqlItems(await request(GRAPHQL, { method: "POST", headers, body: searchBody(tokens, query, sessionId, cursor) }, { refusalIsCheck: false }));
+}
+
+/** The replies on the post's own page. */
+export async function threadsReplies({ url }) {
+  const code = threadsPost(url);
+  if (!code) throw new Error("bad Threads post address");
+  const who = await signedIn("threads");
+  return cached(`threads:replies:${who}:${code}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => ({ images: [], ...parseReplies(await readPage(new URL(url).pathname), code) }));
 }

@@ -115,3 +115,23 @@ test("cursors, tokens, request bodies and the first answer line", () => {
   assert.deepEqual(firstLine('for (;;);{"data":{"a":1}}\n{"label":"x"}'), { data: { a: 1 } });
   assert.throws(() => firstLine('{"errors":[{"message":"boom"}]}'), /Facebook: boom/);
 });
+
+test("the author's picture comes from the header's copy of the same name, not anyone else's", () => {
+  const pic = (name) => ({ name, profile_picture: { uri: `https://scontent.fbcdn.net/${name}.jpg` } });
+  const post = (header) => parseStory({ post_id: "1", content: { actors: [{ name: "Page" }] }, header: { actors: [header] } });
+  assert.equal(post(pic("Page")).avatar, "https://scontent.fbcdn.net/Page.jpg");
+  assert.equal(post(pic("Sharer")).avatar, undefined);
+});
+
+test("a reel in the News Feed's row takes its owner's picture", () => {
+  const uri = "https://scontent.fbcdn.net/o.jpg";
+  const media = { id: "9", permalink_url: "https://www.facebook.com/reel/9/", videoDeliveryLegacyFields: { browser_native_sd_url: "https://video.fbcdn.net/9.mp4" } };
+  const row = { __typename: "ShowcaseFeedUnit", showcase_item: [{ attachment: { media }, video_owner: { name: "Page", displayPicture: { uri } } }] };
+  const { items } = feedItems({ data: { viewer: { news_feed: { edges: [{ node: row }] } } } });
+  assert.equal(items[0].avatar, uri);
+});
+
+test("the whole post is kept, line breaks and all", () => {
+  const text = `${"word ".repeat(100)}\n\nhttps://example.com #tag`;
+  assert.equal(parseStory({ post_id: "1", message: { text } }).description, text);
+});

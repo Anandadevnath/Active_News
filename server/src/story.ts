@@ -41,6 +41,9 @@ export function plainMarkdown(md: string | null | undefined): string {
     .trim();
 }
 
+/** Picture addresses from a platform's answer: https only, a handful at most. */
+const pictures = (urls: readonly (string | null | undefined)[]) => urls.filter((u): u is string => typeof u === "string" && u.startsWith("https://")).slice(0, 10);
+
 /** Keeps the first MAX_COMMENTS comments (depth first, the order they are shown in) and drops empty ones. */
 export function capComments(comments: readonly Comment[]): Comment[] {
   let left = MAX_COMMENTS;
@@ -98,8 +101,10 @@ const hostOf = (url: string | null) => {
   }
 };
 
-/** A post that links somewhere else (an article, not its own page, a video or a picture). */
-function linksOut(item: NewsItem): boolean {
+/** Whether there is a page to read: the article itself, or what a post links to (not its own page, a video or a picture). */
+export function linksOut(item: NewsItem): boolean {
+  // these cards link straight to the page: there is no separate discussion address to tell it apart
+  if (item.platform === "substack" || item.platform === "trends") return !item.video;
   if (item.platform === "news") return hostOf(item.url) !== "news.google.com"; // Google News links redirect through a script
   if (item.video || !item.discussionUrl || item.url === item.discussionUrl) return false;
   return !/\.(jpe?g|png|gif|webp|mp4|webm)(\?|$)/i.test(item.url) && !/(^|\.)(imgur\.com|youtube\.com|youtu\.be)$/.test(hostOf(item.url) ?? "");
@@ -113,6 +118,7 @@ interface Discussion {
   text?: string | null; // the post's full text, when the card only had the start of it
   comments: Comment[];
   replies?: string | null; // where to read the replies when they cannot be loaded here
+  images?: string[];
 }
 
 interface HnNode {
@@ -133,7 +139,7 @@ async function hackernews(item: NewsItem): Promise<Discussion> {
 }
 
 interface BskyThread {
-  post?: { author?: { handle?: string; displayName?: string }; record?: { text?: string; createdAt?: string }; likeCount?: number };
+  post?: { embed?: { images?: { fullsize?: string }[]; media?: { images?: { fullsize?: string }[] } }; author?: { handle?: string; displayName?: string }; record?: { text?: string; createdAt?: string }; likeCount?: number };
   replies?: BskyThread[];
 }
 
@@ -149,7 +155,9 @@ async function bluesky(item: NewsItem): Promise<Discussion> {
     score: t.post?.likeCount,
     replies: (t.replies ?? []).map(map),
   });
-  return { text: thread.post?.record?.text ?? null, comments: (thread.replies ?? []).map(map) };
+  const embed = thread.post?.embed;
+  const images = pictures((embed?.images ?? embed?.media?.images ?? []).map((i) => i.fullsize));
+  return { text: thread.post?.record?.text ?? null, comments: (thread.replies ?? []).map(map), images };
 }
 
 interface MastoStatus {
@@ -158,6 +166,7 @@ interface MastoStatus {
   content: string;
   created_at: string;
   favourites_count?: number;
+  media_attachments?: { type: string; url?: string | null }[];
   account: { display_name?: string; acct?: string };
 }
 
@@ -174,7 +183,7 @@ async function mastodon(item: NewsItem): Promise<Discussion> {
     (s) => (s.in_reply_to_id === id ? null : s.in_reply_to_id),
     (s) => ({ author: s.account.display_name || s.account.acct || "", text: htmlText(s.content), publishedAt: s.created_at, score: s.favourites_count }),
   );
-  return { text: htmlText(status.content) || null, comments };
+  return { text: htmlText(status.content) || null, comments, images: pictures((status.media_attachments ?? []).filter((m) => m.type === "image").map((m) => m.url)) };
 }
 
 interface LemmyComment {
@@ -246,9 +255,47 @@ async function youtube(item: NewsItem): Promise<Discussion> {
   return { text: info.basic_info.short_description ?? null, comments };
 }
 
-const DISCUSSIONS: Partial<Record<Platform, (item: NewsItem) => Promise<Discussion>>> = { hackernews, bluesky, mastodon, lemmy, "4chan": fourchan, youtube };
+interface DevComment {
+  body_html: string;
+  created_at: string;
+  user: { name?: string; username?: string };
+  children?: DevComment[];
+}
 
-/** X and Instagram replies need a signed-in session for every reader; they stay on the platform. */
+export const devComment = (c: DevComment): Comment => ({ author: c.user.name || c.user.username || "", text: htmlText(c.body_html), publishedAt: c.created_at, replies: (c.children ?? []).map(devComment) });
+
+async function devto(item: NewsItem): Promise<Discussion> {
+  const path = new URL(item.discussionUrl ?? item.url).pathname;
+  if (!/^\/[\w-]+\/[\w-]+$/.test(path)) return { comments: [] };
+  const { id } = await fetchJson<{ id: number }>(`https://dev.to/api/articles${path}`);
+  const rows = await fetchJson<DevComment[]>(`https://dev.to/api/comments?a_id=${id}`);
+  return { comments: rows.map(devComment) };
+}
+
+interface SubstackComment {
+  name?: string | null;
+  body?: string | null;
+  date?: string | null;
+  reaction_count?: number;
+  children?: SubstackComment[];
+}
+
+export const substackComment = (c: SubstackComment): Comment => ({ author: c.name ?? "", text: c.body ?? "", publishedAt: c.date ?? null, score: c.reaction_count, replies: (c.children ?? []).map(substackComment) });
+
+async function substack(item: NewsItem): Promise<Discussion> {
+  const url = new URL(item.url);
+  const slug = /^\/p\/([\w-]+)$/.exec(url.pathname)?.[1];
+  if (!slug) return { comments: [] };
+  // a publication's own domain: the post names it, so it goes through the public-address check
+  const get = async <T>(path: string) => JSON.parse(await fetchPublicText(`https://${url.host}/api/v1/${path}`)) as T;
+  const { id } = await get<{ id: number }>(`posts/${slug}`);
+  const { comments } = await get<{ comments: SubstackComment[] }>(`post/${Number(id)}/comments?all_comments=true&sort=best_first`);
+  return { comments: comments.map(substackComment) };
+}
+
+const DISCUSSIONS: Partial<Record<Platform, (item: NewsItem) => Promise<Discussion>>> = { hackernews, bluesky, mastodon, lemmy, "4chan": fourchan, youtube, devto, substack };
+
+/** These replies need a signed-in session: the server leaves them to the extension or the platform. */
 const REPLIES_ELSEWHERE: Partial<Record<Platform, string>> = { x: "X", instagram: "Instagram", facebook: "Facebook", quora: "Quora", reddit: "Reddit", threads: "Threads" };
 
 const cache = new Map<string, { at: number; story: Promise<Story> }>();
@@ -274,6 +321,7 @@ async function buildStory(item: NewsItem): Promise<Story> {
     text: found?.text?.trim() || null,
     article: paragraphs.status === "fulfilled" ? paragraphs.value : null,
     comments: capComments(found?.comments ?? []),
+    images: found?.images,
     commentsError:
       discussion.status === "rejected"
         ? `Could not load the discussion: ${errorText(discussion.reason)}`

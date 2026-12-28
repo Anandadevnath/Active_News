@@ -23,6 +23,7 @@ export const FALLBACK_IDS = {
   HomeLatestTimeline: "wMAJeFu5zFKGqVJYUtf1KA",
   ListLatestTweetsTimeline: "UMc_lPEeKz_WiKSY8ZT7yw",
   SearchTimeline: "vLHjqbDv7TPFMBkIIO1nOA",
+  TweetDetail: "lAupyVZsL-_LtGuRfwzAaQ",
 };
 export const FALLBACK_FEATURES = Object.fromEntries(
   [
@@ -44,13 +45,13 @@ export function headline(text, limit = TITLE_MAX) {
 
 const unwrap = (t) => (t?.__typename === "TweetWithVisibilityResults" ? t.tweet : t);
 
-/** Text as the reader sees it: long-post text when there is one, t.co links expanded, the media link dropped. */
-function tweetText(t) {
+/** Text as the reader sees it: long-post text when there is one, t.co links expanded, the media link dropped. `lines` keeps the breaks, for the post's own page. */
+function tweetText(t, lines = false) {
   const legacy = t.legacy ?? {};
   let text = t.note_tweet?.note_tweet_results?.result?.text ?? legacy.full_text ?? "";
   for (const m of legacy.entities?.media ?? []) if (m.url) text = text.split(m.url).join("");
   for (const u of legacy.entities?.urls ?? []) if (u.url && u.expanded_url) text = text.split(u.url).join(u.expanded_url);
-  return decodeEntities(text).replace(/\s+/g, " ").trim();
+  return decodeEntities(text).replace(lines ? /[^\S\n]+/g : /\s+/g, " ").replace(/\n{3,}/g, "\n\n").trim();
 }
 
 function tweetMedia(legacy) {
@@ -193,4 +194,51 @@ export function searchRequest(query, cursor, sort, now = Date.now()) {
 export function timelineItems(instructions, now = Date.now()) {
   const page = parseTimeline(instructions);
   return { items: scoreRaw(page.items, now), next: page.next };
+}
+
+const POST_URL_RE = /^https:\/\/x\.com\/\w{1,20}\/status\/(\d{1,25})$/;
+const MAX_REPLIES = 300; // the server's caps for a discussion (capComments in server/src/story.ts)
+const MAX_DEPTH = 6;
+
+/** The GraphQL request for one post's conversation; null when the address is not a post of X's. */
+export function repliesRequest(url) {
+  const id = typeof url === "string" ? POST_URL_RE.exec(url)?.[1] : undefined;
+  if (!id) return null;
+  const variables = { focalTweetId: id, rankingMode: "Relevance", with_rux_injections: false, includePromotedContent: false, withCommunity: true, withQuickPromoteEligibilityTweetFields: false, withBirdwatchNotes: false, withVoice: true };
+  return { op: "TweetDetail", id, variables };
+}
+
+/** A conversation as the post's photos and its replies, each under the reply it answers. */
+export function conversation(body, focalId) {
+  const entries = (body?.data?.threaded_conversation_with_injections_v2?.instructions ?? []).flatMap((i) => i.entries ?? []);
+  const nodes = new Map();
+  const comments = [];
+  let images = [];
+  let text = "";
+  for (const e of entries) {
+    const contents = e.content?.itemContent ? [e.content.itemContent] : (e.content?.items ?? []).map((x) => x.item?.itemContent);
+    for (const c of contents) {
+      if (!c || c.promotedMetadata) continue;
+      const t = unwrap(c.tweet_results?.result);
+      const legacy = t?.legacy;
+      if (!legacy) continue;
+      if (t.rest_id === focalId) {
+        text = tweetText(t, true);
+        images = (legacy.extended_entities?.media ?? []).filter((m) => m.type === "photo" && m.media_url_https?.startsWith("https://")).map((m) => m.media_url_https);
+        continue;
+      }
+      const up = nodes.get(legacy.in_reply_to_status_id_str);
+      if (!up && legacy.in_reply_to_status_id_str !== focalId) continue; // what the post itself answers
+      const user = t.core?.user_results?.result;
+      const handle = user?.core?.screen_name ?? user?.legacy?.screen_name;
+      const date = Date.parse(legacy.created_at ?? "");
+      const reply = tweetText(t, true).replace(/^(@\w+\s+)+/, ""); // X hides the names a reply opens with
+      const depth = up ? up.depth + 1 : 0;
+      if (!handle || !reply || nodes.size >= MAX_REPLIES || depth >= MAX_DEPTH) continue;
+      const node = { author: `@${handle}`, text: reply, publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(), score: legacy.favorite_count ?? 0, replies: [] };
+      nodes.set(t.rest_id, { node, depth });
+      (up ? up.node.replies : comments).push(node);
+    }
+  }
+  return { text, comments, images };
 }

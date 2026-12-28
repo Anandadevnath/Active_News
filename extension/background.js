@@ -2,20 +2,20 @@ import { SignedOut, noteLogin, safeguardOn, sessions, setSafeguard } from "./gua
 import { instagramFeed, instagramSearch } from "./instagram-net.js";
 import { facebookFeed, facebookSearch } from "./facebook-net.js";
 import { quoraFeed, quoraSearch } from "./quora-net.js";
-import { redditFeed, redditSearch } from "./reddit-net.js";
+import { redditFeed, redditSearch, redditReplies } from "./reddit-net.js";
 import { youtubeFeed, youtubeSearch } from "./youtube-net.js";
-import { xFeed, xSearch } from "./x-net.js";
-import { threadsFeed, threadsSearch } from "./threads-net.js";
+import { xFeed, xReplies, xSearch } from "./x-net.js";
+import { threadsFeed, threadsSearch, threadsReplies } from "./threads-net.js";
 
 const MAX_QUERY = 200;
 const READERS = new Map([
-  ["x", { feed: xFeed, search: xSearch }],
+  ["x", { feed: xFeed, search: xSearch, replies: xReplies }],
   ["instagram", { feed: instagramFeed, search: instagramSearch }],
   ["facebook", { feed: facebookFeed, search: facebookSearch }],
   ["quora", { feed: quoraFeed, search: quoraSearch }],
-  ["reddit", { feed: redditFeed, search: redditSearch }],
+  ["reddit", { feed: redditFeed, search: redditSearch, replies: redditReplies }],
   ["youtube", { feed: youtubeFeed, search: youtubeSearch }],
-  ["threads", { feed: threadsFeed, search: threadsSearch }],
+  ["threads", { feed: threadsFeed, search: threadsSearch, replies: threadsReplies }],
 ]);
 
 // X, Instagram, Facebook and Quora check where a request comes from: the extension's own requests to them say they come from the
@@ -53,9 +53,13 @@ chrome.declarativeNetRequest.updateSessionRules({
   }),
 });
 
-async function read({ type, platform, query, sort, kind, after, fresh }) {
+async function read({ type, platform, query, sort, kind, after, fresh, url }) {
   const reader = READERS.get(platform);
   if (!reader) throw new Error(`unsupported platform: ${platform}`);
+  if (type === "replies") {
+    if (!reader.replies) throw new Error(`no replies for ${platform}`);
+    return reader.replies({ url }); // the reader checks the address before anything is asked
+  }
   // the page checks for new posts every 3 min: Safeguard answers from its saved page
   if (type === "feed") return reader.feed({ after, sort, kind, fresh: fresh === true && !safeguardOn() });
   if (typeof query !== "string" || !query.trim() || query.length > MAX_QUERY) throw new Error("bad query");
@@ -75,7 +79,7 @@ async function answer(msg) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !["search", "feed", "status"].includes(msg?.type)) return false;
+  if (sender.id !== chrome.runtime.id || !["search", "feed", "status", "replies"].includes(msg?.type)) return false;
   setSafeguard(msg.safeguard === true);
   answer(msg).then(sendResponse);
   return true; // answers asynchronously

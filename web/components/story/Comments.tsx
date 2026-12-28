@@ -16,13 +16,33 @@ const AVATAR_TINTS = ["bg-sky-700", "bg-emerald-700", "bg-violet-700", "bg-rose-
 
 export type Load = { state: "loading" } | { state: "done"; story: Story } | { state: "failed"; error: string };
 
+// links, #tags and @names, in any script; a link's closing punctuation stays outside it
+const MARKED = /(https?:\/\/[^\s<>"]*[^\s<>".,;:!?)\]'”’।]|(?<![\p{L}\p{N}_/@#.])[#@][\p{L}\p{M}\p{N}_]+)/u;
+
+/** The text with those in the platforms' link colour; only a web address is a link. */
+const marked = (text: string) =>
+  // split() with one group puts the matches at the odd places
+  text.split(MARKED).map((part, i) =>
+    i % 2 === 0 ? (
+      part
+    ) : part.startsWith("http") ? (
+      <a key={i} href={part} target="_blank" rel="noopener noreferrer" className={`rounded text-sky-400 underline-offset-4 hover:underline ${FOCUS}`}>
+        {part}
+      </a>
+    ) : (
+      <span key={i} className="text-sky-400">
+        {part}
+      </span>
+    ),
+  );
+
 /** Blank-line separated text as paragraphs; single line breaks stay inside a paragraph. */
 export function Paragraphs({ text, className }: { text: string; className: string }) {
   return (
     <div className={`space-y-3 [overflow-wrap:anywhere] ${className}`}>
       {text.split(/\n{2,}/).map((p, i) => (
         <p key={i} className="whitespace-pre-line">
-          {p}
+          {marked(p)}
         </p>
       ))}
     </div>
@@ -39,8 +59,8 @@ export function Avatar({ name, className }: { name: string; className: string })
   );
 }
 
-function CommentNodeImpl({ comment }: { comment: Comment }) {
-  const [repliesOpen, setRepliesOpen] = useState(false);
+function CommentNodeImpl({ comment, expanded }: { comment: Comment; expanded?: boolean }) {
+  const [repliesOpen, setRepliesOpen] = useState(expanded ?? false);
   const age = useAge(comment.publishedAt);
   const name = comment.author || "Anonymous";
   const count = comment.replies.length;
@@ -72,7 +92,7 @@ function CommentNodeImpl({ comment }: { comment: Comment }) {
         {repliesOpen && (
           <ul className="-mt-2">
             {comment.replies.map((r, i) => (
-              <CommentNode key={i} comment={r} />
+              <CommentNode key={i} comment={r} expanded={expanded} />
             ))}
           </ul>
         )}
@@ -120,7 +140,7 @@ export function Discussion({ load, item, source }: { load: Load; item: NewsItem 
     <>
       <ul>
         {comments.slice(0, shown).map((c, i) => (
-          <CommentNode key={i} comment={c} />
+          <CommentNode key={i} comment={c} expanded={item?.platform === "reddit"} />
         ))}
       </ul>
       {shown < comments.length && (
