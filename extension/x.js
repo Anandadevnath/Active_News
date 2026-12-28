@@ -83,6 +83,7 @@ export function parseTweet(raw) {
     title,
     url,
     author: `@${handle}`,
+    avatar: user?.avatar?.image_url ?? user?.legacy?.profile_image_url_https,
     description: title !== clip(text) ? clip(text) : "",
     publishedAt: Number.isNaN(date) ? null : new Date(date).toISOString(),
     discussionUrl: url,

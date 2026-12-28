@@ -36,7 +36,7 @@ interface MastoStatus {
   url: string | null;
   uri: string;
   content: string;
-  account: { acct: string; display_name: string };
+  account: { avatar?: string; acct: string; display_name: string };
   media_attachments: MastoMedia[];
   card: { url?: string; title?: string; image?: string | null } | null;
   replies_count: number;
@@ -66,6 +66,7 @@ export function parseMastoStatus(status: MastoStatus): RawItem | null {
     title,
     url: link ?? postUrl,
     author: s.account.display_name || s.account.acct,
+    avatar: s.account.avatar,
     description: link ? clip(s.card?.title) : title !== clip(words) ? clip(words) : "", // a long post: the rest of its text
     publishedAt: isoOrNull(s.created_at),
     discussionUrl: postUrl,

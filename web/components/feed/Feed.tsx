@@ -52,7 +52,7 @@ const SEARCH_HEADING: Record<Sort, string> = { hot: "Results", latest: "Newest r
 
 /** `first`: the normal feed's opening stories, read by the server. */
 export function Feed({ first }: { first: CachedView | null }) {
-  const [filter, setFilter] = useState<Filter>("all");
+  const [filter] = useState<Filter>("all"); // Home only: no platform has a tab, so none is read harder than the rest
   const [pickedSort, setSort] = useState<Sort>("hot");
   const [kind, setKind] = useState<Kind>();
   const [draft, setDraft] = useState("");
@@ -70,7 +70,6 @@ export function Feed({ first }: { first: CachedView | null }) {
   const searchBox = useRef<HTMLInputElement>(null);
   const now = useNow();
   const changeView = useViewHistory({ filter, sort: pickedSort, kind }, (v) => {
-    setFilter(v.filter);
     setSort(v.sort);
     setKind(v.kind);
   });
@@ -203,17 +202,11 @@ export function Feed({ first }: { first: CachedView | null }) {
       mini={mini}
       isHome={filter === "all" && !query && !kind}
       customActive={customActive}
-      filter={filter}
       statuses={statuses}
       sessions={accounts.sessions}
       now={now}
       onHome={goHome}
       onCustom={openCustom}
-      onFilter={(p) => {
-        changeView({ filter: p });
-        closeDrawer();
-      }}
-      onPrefetch={(p) => query === "" && prefetchView(p, sortsFor(p, false).includes(pickedSort) ? pickedSort : "hot", kind)}
     />
   );
 
@@ -224,7 +217,6 @@ export function Feed({ first }: { first: CachedView | null }) {
 
   const tags = [
     ...topics.map((label) => ({ label, remove: () => showTopics(topics.filter((t) => t !== label)) })),
-    ...(filter !== "all" ? [{ label: PLATFORM_LABEL[filter], remove: () => changeView({ filter: "all" }) }] : []),
   ];
 
   return (

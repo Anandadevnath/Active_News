@@ -344,7 +344,8 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
         // a page with something to show makes this observer anew once it is drawn; one without asks once more
         if (entries.some((e) => e.isIntersecting)) void loadMore().then((done) => !done && !gone.current && loadMore());
       },
-      { rootMargin: "1200px 0px" },
+      // some screens early: the next page is there before the reader is
+      { rootMargin: "4000px 0px" },
     );
     observer.observe(el);
     return () => observer.disconnect();

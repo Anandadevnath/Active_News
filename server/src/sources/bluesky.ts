@@ -24,7 +24,7 @@ interface Label {
 
 interface BskyPost {
   uri: string;
-  author: { handle: string; displayName?: string; labels?: Label[] };
+  author: { handle: string; displayName?: string; avatar?: string; labels?: Label[] };
   record: { text?: string; createdAt?: string; labels?: { values?: Label[] } };
   embed?: BskyEmbed;
   indexedAt: string;
@@ -74,6 +74,7 @@ export function parseBskyPost(p: BskyPost): RawItem | null {
     title,
     url: link ?? postUrl,
     author: p.author.displayName || (p.author.handle === "handle.invalid" ? "" : p.author.handle),
+    avatar: p.author.avatar,
     description: (link ? clip(embed?.external?.title) : "") || (title !== text ? text : ""), // a long post: the rest of its text
     publishedAt: postTime(p),
     discussionUrl: postUrl,

@@ -1,16 +1,15 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- pictures come from many external hosts */
-import { EXTENSION_REPLIES } from "@/lib/extension";
 import { useEffect, useState, type ReactNode } from "react";
 
-import { compact, hostOf, isYoutubeId, safeUrl } from "@/lib/format";
+import { hostOf, isYoutubeId, safeUrl } from "@/lib/format";
 import { PLATFORM_LABEL, type NewsItem, type Platform, type Story } from "@/lib/types";
 
-import { ChatIcon, ExternalIcon, ShareIcon } from "@/components/icons";
+import { ExternalIcon, ShareIcon } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
-import { Discussion, PILL_SHAPE, type Load } from "./Comments";
+import { PILL_SHAPE, type Load } from "./Comments";
 
 const PLAYER_WAIT_MS = 10_000; // an embed still not loaded by now gets a link beside it
 
@@ -151,45 +150,6 @@ export function ArticleBody({ url, story }: LayoutProps) {
           ),
         )}
       </div>
-    </section>
-  );
-}
-
-/** The replies, read only, with the way to the platform for writing one. */
-export function Comments({ platform, url, item, load, story, source }: LayoutProps) {
-  if (["news", "trends", "instagram", "facebook"].includes(platform)) return null; // no discussion there, or the counts alone are shown
-  const count = item?.metrics.comments ?? story?.comments.length;
-  const word = platform === "4chan" ? "Replies" : "Comments";
-  // the extension reads only the first of these: say so instead of looking complete
-  const read = EXTENSION_REPLIES.has(platform) ? (story?.comments ?? []).reduce(function sum(n: number, c): number { return c.replies.reduce(sum, n + 1); }, 0) : 0;
-  return (
-    <section id="comments" aria-labelledby="comments-heading" className="mt-6 scroll-mt-16">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <h2 id="comments-heading" className="text-xl font-bold text-zinc-50">
-          {count ? `${compact(count)} ${word}` : word}
-        </h2>
-        {source && platform !== "reddit" && (
-          <a href={source} target="_blank" rel="noopener noreferrer" className={`${PILL_SHAPE} bg-white/10 text-zinc-100 hover:bg-white/20`}>
-            <ChatIcon className="size-4" /> Comment on {sourceName(platform, source)}
-            <ExternalIcon className="size-4" />
-          </a>
-        )}
-      </div>
-      {source && platform === "reddit" && (
-        <a href={source} target="_blank" rel="noopener noreferrer" className={`mt-3 flex items-center justify-between gap-2 rounded-full border border-white/20 px-4 py-2.5 text-sm text-zinc-400 hover:border-white/40 hover:text-zinc-200 ${FOCUS}`}>
-          Join the conversation on Reddit
-          <ExternalIcon className="size-4" />
-        </a>
-      )}
-      <Discussion key={url} load={load} item={item} source={source} />
-      {read > 0 && count !== undefined && read < count && source && (
-        <p className="pt-4 text-sm text-zinc-400">
-          Showing {read} of {compact(count)}.{" "}
-          <a href={source} target="_blank" rel="noopener noreferrer" className="font-medium text-sky-400 underline-offset-4 hover:underline">
-            See the rest on {PLATFORM_LABEL[platform]}
-          </a>
-        </p>
-      )}
     </section>
   );
 }

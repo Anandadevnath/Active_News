@@ -3,9 +3,8 @@
 import { useEffect, useRef, useState } from "react";
 
 import { getFeed, newSeed } from "@/lib/api";
-import { alreadyRead, extensionFeedPage, hasExtension, isExtensionOnly } from "@/lib/extension";
 import { openStory, storyHref } from "@/lib/story";
-import { PLATFORM_LABEL, type Filter, type NewsItem, type Platform } from "@/lib/types";
+import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 import { useAge } from "@/lib/useNow";
 
 import { AuthorName, metricsText, StoryPicture } from "@/components/feed/NewsCard";
@@ -20,7 +19,7 @@ function UpNextCard({ item }: { item: NewsItem }) {
   return (
     <li>
       <a href={storyHref(item)} onClick={(e) => openStory(item, e)} className={`group flex gap-2 rounded-lg ${FOCUS}`}>
-        <span className="relative aspect-video w-40 shrink-0 overflow-hidden rounded-lg bg-white/[0.06]">
+        <span className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-white/[0.06]">
           <StoryPicture item={item} className="size-full object-cover" logo="size-9" />
         </span>
         <span className="min-w-0 py-0.5">
@@ -39,7 +38,7 @@ function UpNextCard({ item }: { item: NewsItem }) {
 }
 
 /** One list of other stories that grows as its end is reached. */
-function Stories({ filter, current }: { filter: Filter; current: string }) {
+function Stories({ current }: { current: string }) {
   const [items, setItems] = useState<NewsItem[] | null>(null);
   const [rounds, setRounds] = useState(0); // a finished page: the end is watched again
   const [done, setDone] = useState(false);
@@ -53,17 +52,10 @@ function Stories({ filter, current }: { filter: Filter; current: string }) {
     const ctrl = new AbortController();
     const at = paging.current;
 
-    const read = async (): Promise<{ items: readonly NewsItem[]; more: boolean }> => {
-      if (!isExtensionOnly(filter)) {
-        const page = await getFeed(filter, at.offset, UP_NEXT, seed, "hot", ctrl.signal);
-        at.offset += page.items.length;
-        return { items: page.items, more: page.hasMore && page.items.length > 0 };
-      }
-      // first what this page already read, which asks the reader's account for nothing; more only when the end is reached
-      const held = rounds === 0 ? alreadyRead(filter, current) : [];
-      if (held.length > 0 || !hasExtension()) return { items: held, more: hasExtension() };
-      const page = await extensionFeedPage(filter, seed, "hot", UP_NEXT);
-      return { items: page.items, more: page.hasMore };
+    const read = async () => {
+      const page = await getFeed("all", at.offset, UP_NEXT, seed, "hot", ctrl.signal);
+      at.offset += page.items.length;
+      return { items: page.items, more: page.hasMore && page.items.length > 0 };
     };
 
     const load = async () => {
@@ -88,19 +80,19 @@ function Stories({ filter, current }: { filter: Filter; current: string }) {
     };
 
     // the story page scrolls, not the window. The large top margin: a long discussion can carry the reader past the end of this list
-    const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void load(), { root: el.closest('[role="dialog"]'), rootMargin: "100000px 0px 600px 0px" });
+    const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void load(), { root: el.closest('[role="dialog"]'), rootMargin: "100000px 0px 3000px 0px" });
     watch.observe(el);
     return () => {
       ctrl.abort();
       at.busy = false;
       watch.disconnect();
     };
-  }, [filter, current, seed, rounds, done]);
+  }, [current, seed, rounds, done]);
 
   return (
     <>
       {items !== null && (
-        <ul className="space-y-2">
+        <ul className="space-y-3">
           {items.map((i) => (
             <UpNextCard key={i.id} item={i} />
           ))}
@@ -108,10 +100,10 @@ function Stories({ filter, current }: { filter: Filter; current: string }) {
       )}
       {!done && (
         <div ref={end}>
-          <ul aria-busy="true" aria-label="Loading more stories" className={items?.length ? "mt-2 space-y-2" : "space-y-2"}>
+          <ul aria-busy="true" aria-label="Loading more stories" className={items?.length ? "mt-3 space-y-3" : "space-y-3"}>
             {Array.from({ length: items === null ? 6 : 2 }, (_, i) => (
               <li key={i} className="flex gap-2">
-                <div className="aspect-video w-40 shrink-0 rounded-lg bg-white/[0.06] motion-safe:animate-pulse" />
+                <div className="aspect-video w-28 shrink-0 rounded-lg bg-white/[0.06] motion-safe:animate-pulse" />
                 <div className="flex-1 space-y-2 py-1">
                   <div className="h-3 w-full rounded bg-white/10" />
                   <div className="h-3 w-2/3 rounded bg-white/[0.06]" />
@@ -125,30 +117,12 @@ function Stories({ filter, current }: { filter: Filter; current: string }) {
   );
 }
 
-/** More stories beside the one being read: from the same platform, or from everywhere. */
-export function UpNext({ platform, current }: { platform: Platform; current: string }) {
-  // without the extension, a platform read with the reader's own login has only what this page already read
-  const none = isExtensionOnly(platform) && !hasExtension() && alreadyRead(platform, current).length === 0;
-  const [filter, setFilter] = useState<Filter>(none ? "all" : platform);
-
-  const chip = (value: Filter, label: string) => (
-    <button
-      type="button"
-      aria-pressed={filter === value}
-      onClick={() => setFilter(value)}
-      className={`h-8 shrink-0 rounded-lg px-3 text-sm font-medium transition-colors ${filter === value ? "bg-white text-black" : "bg-white/10 text-zinc-100 hover:bg-white/20"} ${FOCUS}`}
-    >
-      {label}
-    </button>
-  );
-
+/** More stories beside the one being read, from everywhere. */
+export function UpNext({ current }: { current: string }) {
   return (
     <aside aria-label="Up next" className="min-w-0">
-      <div className="mb-3 flex gap-2">
-        {!none && chip(platform, `From ${PLATFORM_LABEL[platform]}`)}
-        {chip("all", "All")}
-      </div>
-      <Stories key={filter} filter={filter} current={current} />
+      <h2 className="mb-3 text-sm font-semibold text-zinc-100">Up next</h2>
+      <Stories current={current} />
     </aside>
   );
 }

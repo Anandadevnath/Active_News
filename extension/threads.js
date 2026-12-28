@@ -46,7 +46,7 @@ function parsePost(p) {
     author: `@${name}`,
     avatar: https(p.user?.profile_pic_url),
     verified: p.user?.is_verified || undefined,
-    description: clip(text),
+    description: text.length <= 4000 ? text : clip(text, 4000), // the whole post, line breaks and all: the story page shows it
     publishedAt: p.taken_at ? new Date(p.taken_at * 1000).toISOString() : null,
     discussionUrl: url,
     video: video ? { kind: "file", url: video } : null,

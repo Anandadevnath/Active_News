@@ -37,7 +37,7 @@ interface LemmyPostView {
     embed_video_url?: string | null;
     url_content_type?: string | null;
   };
-  community: { name: string; nsfw: boolean };
+  community: { icon?: string; name: string; nsfw: boolean };
   counts: { score: number; comments: number };
 }
 
@@ -56,6 +56,7 @@ export function parseLemmyPost(v: LemmyPostView): RawItem | null {
     title,
     url: link && !image ? link : postUrl, // a picture post opens its discussion
     author: `c/${v.community.name}`,
+    avatar: v.community.icon,
     description: clip(v.post.body) || clip(v.post.embed_description),
     publishedAt: isoOrNull(v.post.published),
     discussionUrl: postUrl,

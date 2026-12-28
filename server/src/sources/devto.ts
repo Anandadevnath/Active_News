@@ -27,7 +27,7 @@ interface DevArticle {
   social_image?: string | null;
   public_reactions_count?: number;
   comments_count?: number;
-  user?: { name?: string };
+  user?: { profile_image_90?: string; name?: string };
 }
 
 export function parseDevArticle(a: DevArticle): RawItem | null {
@@ -36,6 +36,7 @@ export function parseDevArticle(a: DevArticle): RawItem | null {
     title: clip(a.title, 300),
     url: a.url,
     author: a.user?.name ?? "",
+    avatar: a.user?.profile_image_90,
     description: clip(a.description),
     publishedAt: isoOrNull(a.published_timestamp),
     discussionUrl: `${a.url}#comments`,
@@ -65,7 +66,7 @@ interface DevHit {
   main_image?: string | null;
   public_reactions_count?: number;
   comments_count?: number;
-  user?: { name?: string };
+  user?: { profile_image_90?: string; name?: string };
 }
 
 /** DEV's own article search: most relevant first, newest first, or only today's (top). It finds the words anywhere in a long article, so results are re-checked. */

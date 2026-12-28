@@ -20,11 +20,11 @@ interface VideoPlayerProps {
 export const MEDIA = "block aspect-video w-full overflow-hidden rounded-xl bg-white/[0.04] ring-1 ring-white/10";
 
 /** What a video is and how long: "26:44", "Short · 0:45", "LIVE"; empty where the platform does not say. */
-const videoNote = (item: NewsItem) => (item.live ? "LIVE" : [item.url.includes("youtube.com/shorts/") && "Short", item.duration && clock(item.duration)].filter(Boolean).join(" · "));
+const videoNote = (item: NewsItem, seconds = item.duration) => (item.live ? "LIVE" : [item.url.includes("youtube.com/shorts/") && "Short", seconds && clock(seconds)].filter(Boolean).join(" · "));
 
 /** That note in the corner of the video's picture, where YouTube has it; "Video" where there is none, so it never reads as a photo. */
-export function VideoBadge({ item }: { item: NewsItem }) {
-  const note = videoNote(item) || (item.video ? "▶ Video" : "");
+export function VideoBadge({ item, seconds }: { item: NewsItem; seconds?: number }) {
+  const note = videoNote(item, item.duration ?? seconds) || (item.video ? "▶ Video" : "");
   return (
     note && (
       <span className={`absolute right-2 bottom-2 flex items-center gap-1 rounded-md px-1.5 text-xs/5 font-medium text-white tabular-nums ${item.live ? "bg-red-600" : "bg-black/75"}`}>
@@ -58,6 +58,8 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [seconds, setSeconds] = useState<number>(); // read from the file itself where the platform does not say
+  const measure = (el: HTMLVideoElement) => Number.isFinite(el.duration) && el.duration > 0 && setSeconds(Math.round(el.duration));
   const poster = safeUrl(thumbnail);
   const label = `Play video: ${[title, videoNote(item)].filter(Boolean).join(", ")}`;
   const startPreview = (e: PointerEvent, start: () => void) => {
@@ -96,8 +98,8 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
         }}
         onClick={onOpen}
       >
-        <video className="size-full object-contain" muted loop playsInline preload={poster ? "none" : "metadata"} poster={poster} src={src} />
-        <VideoBadge item={item} />
+        <video className="size-full object-contain" muted loop playsInline preload={poster && item.duration ? "none" : "metadata"} poster={poster} src={src} onLoadedMetadata={(e) => measure(e.currentTarget)} />
+        <VideoBadge item={item} seconds={seconds} />
       </button>
     );
   }

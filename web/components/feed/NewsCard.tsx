@@ -13,6 +13,7 @@ import { ExternalIcon, TrendingIcon, VerifiedIcon } from "@/components/icons";
 import { ACCENT } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
 import { MEDIA, Thumb, VideoBadge, VideoPlayer } from "@/components/VideoPlayer";
+import { Avatar } from "@/components/story/Comments";
 
 interface NewsCardProps {
   item: NewsItem;
@@ -125,16 +126,18 @@ function NewsCardImpl({ item, ownTab, cardRef, first }: NewsCardProps) {
       )}
 
       <div className="flex gap-3">
-        {item.avatar && (
-          <span className="relative mt-0.5 size-9 shrink-0">
+        <span className="relative mt-0.5 size-9 shrink-0">
+          {item.avatar ? (
             <PlatformAvatar item={item} className={`size-full ${item.live ? "outline-2 outline-offset-2 outline-red-600" : ""}`} />
-            {item.live && (
-              <span aria-hidden="true" className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-sm bg-red-600 px-1 text-[9px]/[13px] font-bold text-white">
-                LIVE
-              </span>
-            )}
-          </span>
-        )}
+          ) : (
+            <Avatar name={by || PLATFORM_LABEL[item.platform]} className="size-full" /> // the poster's initial where the platform gives no picture
+          )}
+          {item.live && (
+            <span aria-hidden="true" className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-sm bg-red-600 px-1 text-[9px]/[13px] font-bold text-white">
+              LIVE
+            </span>
+          )}
+        </span>
         <div className="min-w-0 flex-1">
           <div className="flex gap-3">
             <h3 className="min-w-0 flex-1 font-serif text-[17px] leading-snug font-semibold text-zinc-50 [overflow-wrap:anywhere]">
@@ -154,9 +157,9 @@ function NewsCardImpl({ item, ownTab, cardRef, first }: NewsCardProps) {
             <span className={`font-medium ${ACCENT[item.platform].text}`}>{PLATFORM_LABEL[item.platform]}</span>
             {metrics && <span>· {metrics}</span>}
             {comments > 0 && (
-              <a href={`${story}#comments`} onClick={(e) => openStory(item, e, "#comments")} className="shrink-0 rounded-sm underline-offset-4 hover:text-white hover:underline">
+              <span className="shrink-0">
                 · {compact(comments)} {item.platform === "4chan" ? "replies" : "comments"}
-              </a>
+              </span>
             )}
             {age && (
               <time className="shrink-0" dateTime={item.publishedAt ?? undefined}>

@@ -77,10 +77,6 @@ export function StoryView({ open }: { open: OpenStory }) {
     };
   }, []);
 
-  useEffect(() => {
-    // the card's comment button opens the story at its discussion
-    if (load.state !== "loading" && location.hash === "#comments") document.getElementById("comments")?.scrollIntoView();
-  }, [load.state]);
 
   const item = open.item ?? (load.state === "done" ? load.story.item : null);
   const story = load.state === "done" ? load.story : null;
@@ -101,10 +97,10 @@ export function StoryView({ open }: { open: OpenStory }) {
       <div className={`mx-auto grid max-w-[1720px] gap-6 px-4 pt-2 pb-24 sm:px-6 ${split ? "" : "lg:grid-cols-[minmax(0,1fr)_402px]"}`}>
         <article className="min-w-0">
           {/* keyed: a story picked from "Up next" starts its player and folds afresh */}
-          <Layout key={open.url} platform={open.platform} url={open.url} item={item} load={load} story={story} source={source} aside={split ? <UpNext platform={open.platform} current={open.url} /> : null} />
+          <Layout key={open.url} platform={open.platform} url={open.url} item={item} load={load} story={story} source={source} aside={split ? <UpNext current={open.url} /> : null} />
         </article>
 
-        {!split && <UpNext platform={open.platform} current={open.url} />}
+        {!split && <UpNext current={open.url} />}
       </div>
     </div>
   );

@@ -10,7 +10,7 @@ import { ChatIcon, ThumbUpIcon } from "@/components/icons";
 import { AuthorName, PlatformAvatar, viewsText } from "@/components/feed/NewsCard";
 import { ACCENT, FOCUS } from "@/components/platformStyle";
 import { Avatar, PILL, PILL_SHAPE, Paragraphs } from "./Comments";
-import { ArticleBody, Comments, LinkedPage, Media, OpenOn, Share, type LayoutProps } from "./parts";
+import { ArticleBody, LinkedPage, Media, OpenOn, Share, type LayoutProps } from "./parts";
 
 const LONG_DESCRIPTION = 300; // characters before the description box folds behind "...more"
 
@@ -23,8 +23,8 @@ const postedAt = (iso: string | null | undefined) => (iso && !Number.isNaN(Date.
 /** Counts only: they are read here and changed on the platform, so none looks like a button. */
 function Counts({ item, className }: LayoutProps & { className: string }) {
   // what each platform's number counts
-  const scored = item?.platform === "x" ? "likes and reposts" : item?.platform === "facebook" ? "reactions" : "likes";
-  const counts = [item?.metrics.score ? `${compact(item.metrics.score)} ${scored}` : null, item?.metrics.comments ? `${compact(item.metrics.comments)} replies` : null, item ? viewsText(item) : null].filter(Boolean);
+  const scored = item?.platform === "x" ? "likes and reposts" : item?.platform === "facebook" ? "reactions" : item?.platform === "reddit" ? "upvotes" : "likes";
+  const counts = [item?.metrics.score ? `${compact(item.metrics.score)} ${scored}` : null, item?.metrics.comments ? `${compact(item.metrics.comments)} ${item.platform === "reddit" ? "comments" : "replies"}` : null, item ? viewsText(item) : null].filter(Boolean);
   return counts.length ? <p className={className}>{counts.join(" · ")}</p> : null;
 }
 
@@ -82,7 +82,6 @@ function VideoLayout(props: LayoutProps) {
       </div>
       <ArticleBody {...props} />
       <LinkedPage {...props} />
-      <Comments {...props} />
     </>
   );
 }
@@ -92,14 +91,14 @@ const hasMedia = ({ item, story }: LayoutProps) => Boolean(item && (item.video |
 /** A post on a wide screen: its media on the left, staying in view, and the post and replies on the right. Narrow: one column. */
 function Split({ head, media, tail, aside }: { head: ReactNode; media: ReactNode; tail: ReactNode; aside: ReactNode }) {
   if (!media) {
-    // words only: the post stays whole in one column, the other stories beside it
+    // words only, as X shows it: one reading column in the middle of the page, a narrow rail of other stories beside it
     return (
-      <div className="mx-auto grid max-w-[1140px] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_402px]">
-        <div className="min-w-0">
+      <div className="mx-auto grid max-w-[1064px] items-start gap-7 lg:grid-cols-[minmax(0,1fr)_350px]">
+        <div className="min-w-0 lg:pt-2">
           {head}
           {tail}
         </div>
-        {aside}
+        <div className="min-w-0 lg:pt-2">{aside}</div>
       </div>
     );
   }
@@ -143,18 +142,40 @@ function TimelinePost(props: LayoutProps) {
             <OpenOn {...props} />
           </div>
           <ArticleBody {...props} />
-          <Comments {...props} />
         </>
       }
     />
   );
 }
 
+/** The foot of a post's card: its counts, then the actions, which are done on the platform. */
+function PostActions(props: LayoutProps & { like: string }) {
+  const { platform, source, like } = props;
+  const action = `flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-sm font-semibold text-zinc-300 hover:bg-white/10 hover:text-white ${FOCUS}`;
+  return (
+    <div className="rounded-b-lg bg-zinc-900 px-4 pb-1">
+      <Counts {...props} className="py-2 text-sm text-zinc-400" />
+      <div className="flex gap-1 border-t border-white/10 pt-1">
+        {source && (
+          <>
+            <a href={source} target="_blank" rel="noopener noreferrer" title={`${like} it on ${PLATFORM_LABEL[platform]}`} className={action}>
+              <ThumbUpIcon className="size-5" /> {like}
+            </a>
+            <a href={source} target="_blank" rel="noopener noreferrer" title={`Comment on ${PLATFORM_LABEL[platform]}`} className={action}>
+              <ChatIcon className="size-5" /> Comment
+            </a>
+          </>
+        )}
+        <Share className={action} />
+      </div>
+    </div>
+  );
+}
+
 /** Facebook: who and when, the words, the counts, then Like, Comment and Share. */
 function FacebookPost(props: LayoutProps) {
-  const { item, source } = props;
+  const { item } = props;
   const age = useAge(item?.publishedAt);
-  const action = `flex flex-1 items-center justify-center gap-2 rounded-md py-2 text-sm font-semibold text-zinc-300 hover:bg-white/10 hover:text-white ${FOCUS}`;
   return (
     <Split
       aside={props.aside}
@@ -169,24 +190,8 @@ function FacebookPost(props: LayoutProps) {
       media={mediaOf(props)}
       tail={
         <>
-          <div className="rounded-b-lg bg-zinc-900 px-4 pb-1">
-            <Counts {...props} className="py-2 text-sm text-zinc-400" />
-            <div className="flex gap-1 border-t border-white/10 pt-1">
-              {source && (
-                <>
-                  <a href={source} target="_blank" rel="noopener noreferrer" title="Like it on Facebook" className={action}>
-                    <ThumbUpIcon className="size-5" /> Like
-                  </a>
-                  <a href={source} target="_blank" rel="noopener noreferrer" title="Comment on Facebook" className={action}>
-                    <ChatIcon className="size-5" /> Comment
-                  </a>
-                </>
-              )}
-              <Share className={action} />
-            </div>
-          </div>
+          <PostActions {...props} like="Like" />
           <ArticleBody {...props} />
-          <Comments {...props} />
         </>
       }
     />
@@ -216,7 +221,6 @@ function InstagramPost(props: LayoutProps) {
             <OpenOn {...props} />
           </div>
           <Counts {...props} className="mt-3 text-sm font-semibold text-zinc-100" />
-          <Comments {...props} />
         </>
       }
     />
@@ -229,7 +233,7 @@ function ThreadLayout(props: LayoutProps) {
   const age = useAge(item?.publishedAt);
   const text = textOf(props);
   return (
-    <div className="mx-auto max-w-[800px] [&_ul_ul]:border-l [&_ul_ul]:border-white/15 [&_ul_ul]:pl-4">
+    <div className="mx-auto max-w-[800px]">
       <Author {...props} avatar="size-8" below={<><span className={ACCENT[platform].text}>{PLATFORM_LABEL[platform]}</span>{age && ` · ${age}`}</>} />
       <h1 className="mt-3 text-2xl leading-snug font-bold text-zinc-50 [overflow-wrap:anywhere]">{item?.title || waiting(props)}</h1>
       {text && text !== item?.title && <Paragraphs text={text} className="mt-3 text-[15px] leading-relaxed text-zinc-200" />}
@@ -238,69 +242,49 @@ function ThreadLayout(props: LayoutProps) {
       <ArticleBody {...props} />
       <div className="mt-4 flex flex-wrap items-center gap-2">
         {item?.metrics.score ? <span className={`${PILL_SHAPE} ring-1 ring-white/15 ${ACCENT[platform].text}`}>▲ {compact(item.metrics.score)} points</span> : null}
-        <a href="#comments" className={PILL}>
-          <ChatIcon className="size-5" /> {item?.metrics.comments ? compact(item.metrics.comments) : "Comments"}
-        </a>
+        {item?.metrics.comments ? (
+          <span className={`${PILL_SHAPE} text-zinc-300`} title="Comments on the platform">
+            <ChatIcon className="size-5" /> {compact(item.metrics.comments)}
+          </span>
+        ) : null}
         <Share className={PILL} />
         <OpenOn {...props} />
       </div>
-      <Comments {...props} />
     </div>
   );
 }
 
-/** Reddit's post page: community and author, title, text, the vote and action pills, then comments on thread lines. */
+/** Reddit, laid out as the Facebook post is: media on the left, one card with who, the title, the words, the counts and the actions. */
 function RedditLayout(props: LayoutProps) {
   const { item, platform } = props;
   const age = useAge(item?.publishedAt);
   const text = textOf(props);
   const [community, user] = authorOf(props).split(" · "); // the extension writes "r/name · u/name"
   return (
-    <article className="[&_#comments_li>span]:size-7 [&_#comments_li>span]:text-xs [&_#comments_ul_ul]:-ml-6 [&_#comments_ul_ul]:border-l-2 [&_#comments_ul_ul]:border-white/10 [&_#comments_ul_ul]:pl-4">
-      <div className="flex items-center gap-2">
-        {item ? <PlatformAvatar item={item} className="size-8" /> : <Avatar name={community ?? ""} className="size-8" />}
-        <div className="min-w-0 text-xs">
-          <p className="truncate font-bold text-zinc-100">
-            {community}
-            {age && <span className="font-normal text-zinc-500"> · {age}</span>}
-          </p>
-          <p className="truncate text-zinc-400">{user ?? PLATFORM_LABEL[platform]}</p>
+    <Split
+      aside={props.aside}
+      head={
+        <div className="rounded-t-lg bg-zinc-900 p-4">
+          <div className="flex items-center gap-3">
+            {item ? <PlatformAvatar item={item} className="size-10" /> : <Avatar name={community ?? ""} className="size-10" />}
+            <div className="min-w-0">
+              <p className="truncate font-semibold text-zinc-100">{community}</p>
+              <p className="truncate text-xs text-zinc-400">{[user, age, PLATFORM_LABEL[platform]].filter(Boolean).join(" · ")}</p>
+            </div>
+          </div>
+          <h1 className="mt-3 text-lg leading-snug font-semibold text-zinc-50 [overflow-wrap:anywhere]">{item?.title || waiting(props)}</h1>
+          {text && text !== item?.title && <Paragraphs text={text} className="mt-2 text-[15px] leading-normal text-zinc-100" />}
+          <LinkedPage {...props} />
         </div>
-      </div>
-      <h1 className="mt-2 text-xl leading-snug font-semibold text-zinc-50 [overflow-wrap:anywhere] sm:text-2xl">{item?.title || waiting(props)}</h1>
-      {text && text !== item?.title && <Paragraphs text={text} className="mt-2 text-sm leading-relaxed text-zinc-300" />}
-      {item && (
-        <div className="mt-3 overflow-hidden rounded-2xl bg-zinc-950 empty:hidden">
-          <Media item={item} images={props.story?.images} natural className="" />
-        </div>
-      )}
-      <LinkedPage {...props} />
-      <ArticleBody {...props} />
-      <div className="mt-3 flex flex-wrap items-center gap-2">
-        {item?.metrics.score ? (
-          <span className={`${PILL_SHAPE} bg-white/10 text-zinc-100`} title="Votes on Reddit">
-            <ArrowUpIcon />
-            {compact(item.metrics.score)}
-            <ArrowUpIcon down />
-          </span>
-        ) : null}
-        <a href="#comments" className={PILL}>
-          <ChatIcon className="size-5" /> {item?.metrics.comments ? compact(item.metrics.comments) : "Comments"}
-        </a>
-        <Share className={PILL} />
-        <OpenOn {...props} />
-      </div>
-      <Comments {...props} />
-    </article>
-  );
-}
-
-/** A vote arrow; read only, so it is part of the count's pill and no button. */
-function ArrowUpIcon({ down }: { down?: boolean }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" className={`size-4 ${down ? "rotate-180 text-zinc-500" : "text-orange-500"}`}>
-      <path d="M10 3 3 10.5h4V17h6v-6.5h4z" />
-    </svg>
+      }
+      media={mediaOf(props)}
+      tail={
+        <>
+          <PostActions {...props} like="Upvote" />
+          <ArticleBody {...props} />
+        </>
+      }
+    />
   );
 }
 
@@ -321,13 +305,12 @@ function ArticleLayout(props: LayoutProps) {
         <Share className={PILL} />
         <OpenOn {...props} />
       </div>
-      <Comments {...props} />
     </div>
   );
 }
 
 /** The platforms whose pages take the whole width (media beside the post). */
-export const SPLIT: ReadonlySet<Platform> = new Set(["x", "threads", "bluesky", "mastodon", "facebook", "instagram"]);
+export const SPLIT: ReadonlySet<Platform> = new Set(["x", "threads", "bluesky", "mastodon", "facebook", "instagram", "reddit"]);
 
 /** Typed by platform: a new one does not compile until it has a layout. */
 export const LAYOUT: Record<Platform, (props: LayoutProps) => ReactNode> = {

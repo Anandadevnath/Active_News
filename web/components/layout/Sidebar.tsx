@@ -1,8 +1,8 @@
 import type { ReactNode } from "react";
 
-import { isExtensionOnly, readInBrowser, type ExtensionStatus } from "@/lib/extension";
+import { LOGIN_URL, isExtensionOnly, readInBrowser, type ExtensionStatus, type LivePlatform } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
-import { PLATFORM_LABEL, PLATFORMS, type Filter, type Platform, type SourceStatus } from "@/lib/types";
+import { PLATFORM_LABEL, PLATFORMS, type Platform, type SourceStatus } from "@/lib/types";
 
 import { HomeIcon, SlidersIcon } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
@@ -10,6 +10,8 @@ import { PlatformLogo } from "@/components/PlatformLogo";
 
 const ROW = `flex h-10 w-full items-center gap-4 rounded-md px-3 text-left text-sm text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:font-semibold aria-pressed:text-white ${FOCUS}`;
 const MINI_ROW = `flex w-full flex-col items-center gap-1.5 rounded-md px-1 py-3.5 text-[10px] leading-none text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white ${FOCUS}`;
+const STATUS = "flex h-10 items-center gap-4 px-3 text-sm text-zinc-300";
+const MINI_STATUS = "flex flex-col items-center gap-1.5 px-1 py-3.5 text-[10px] leading-none text-zinc-300";
 
 const CATEGORIES = ["Social media", "Forums", "News & blogs"] as const;
 /** Typed by platform: a new one does not compile until it has a place in the guide. */
@@ -36,14 +38,11 @@ interface SidebarProps {
   mini: boolean;
   isHome: boolean;
   customActive: boolean;
-  filter: Filter;
   statuses: Partial<Record<Platform, SourceStatus>>;
   sessions: ExtensionStatus["sessions"];
   now: number | null;
   onHome: () => void;
   onCustom: () => void;
-  onFilter: (platform: Platform) => void;
-  onPrefetch: (platform: Platform) => void;
 }
 
 function Avatar({ platform, down }: { platform: Platform; down: boolean }) {
@@ -64,8 +63,8 @@ function Group({ title, mini, children }: { title?: string; mini: boolean; child
   );
 }
 
-/** YouTube-style guide: Home, My topics, then platforms in place of subscriptions. Only one that needs something is marked. `mini` is the narrow icon rail. */
-export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions, now, onHome, onCustom, onFilter, onPrefetch }: SidebarProps) {
+/** YouTube-style guide: Home, My topics, then each platform's state. Only one that needs something is marked. `mini` is the narrow icon rail. */
+export function Sidebar({ mini, isHome, customActive, statuses, sessions, now, onHome, onCustom }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
   const icon = "size-6 shrink-0";
   const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
@@ -100,18 +99,25 @@ export function Sidebar({ mini, isHome, customActive, filter, statuses, sessions
               const mark = session?.resting ? "paused" : session?.signedIn === false ? "log in" : null;
               const detail = session?.resting ?? (mark ? "you are not logged in there in this browser" : browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading")));
               return (
-                <li key={p}>
-                  <button type="button" className={row} aria-pressed={filter === p} onClick={() => onFilter(p)} onPointerEnter={() => onPrefetch(p)} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
-                    <Avatar platform={p} down={down(p)} />
-                    {mini ? (
-                      <span className="max-w-full truncate">{PLATFORM_LABEL[p].split(" ")[0]}</span>
-                    ) : (
-                      <>
-                        <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
-                        {mark ? <span className="text-xs font-normal text-amber-300">{mark}</span> : down(p) && <span className="text-xs font-normal text-live">retrying</span>}
-                      </>
-                    )}
-                  </button>
+                // shown, not opened: every platform is read through Home only, a little at a time
+                <li key={p} className={mini ? MINI_STATUS : STATUS} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
+                  <Avatar platform={p} down={down(p)} />
+                  {mini ? (
+                    <span className="max-w-full truncate">{PLATFORM_LABEL[p].split(" ")[0]}</span>
+                  ) : (
+                    <>
+                      <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
+                      {mark === "log in" ? (
+                        <a href={LOGIN_URL[p as LivePlatform]} target="_blank" rel="noopener noreferrer" className={`rounded text-xs text-amber-300 underline underline-offset-4 ${FOCUS}`}>
+                          log in
+                        </a>
+                      ) : mark ? (
+                        <span className="text-xs text-amber-300">{mark}</span>
+                      ) : (
+                        down(p) && <span className="text-xs text-live">retrying</span>
+                      )}
+                    </>
+                  )}
                 </li>
               );
             })}

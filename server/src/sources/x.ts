@@ -87,7 +87,8 @@ interface XLegacy {
 
 interface XUser {
   core?: { screen_name?: string; name?: string };
-  legacy?: { screen_name?: string; name?: string };
+  avatar?: { image_url?: string };
+  legacy?: { profile_image_url_https?: string; screen_name?: string; name?: string };
 }
 
 export interface XTweet {
@@ -139,6 +140,7 @@ export function parseTweet(raw: XTweet | undefined): RawItem | null {
     title,
     url,
     author: `@${handle}`,
+    avatar: user?.avatar?.image_url ?? user?.legacy?.profile_image_url_https,
     description: title !== clip(text) ? clip(text) : "",
     publishedAt: isoOrNull(legacy.created_at),
     discussionUrl: url,
