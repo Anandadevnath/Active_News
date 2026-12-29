@@ -170,6 +170,11 @@ function PostActions(props: LayoutProps & { like: string }) {
         )}
         <Share className={action} />
       </div>
+      {source && (
+        <div className="flex justify-end border-t border-white/10 py-2">
+          <OpenOn {...props} />
+        </div>
+      )}
     </div>
   );
 }
@@ -268,10 +273,18 @@ function RedditLayout(props: LayoutProps) {
       head={
         <div className="rounded-t-lg bg-zinc-900 p-4">
           <div className="flex items-center gap-3">
-            {item ? <PlatformAvatar item={item} className="size-10" /> : <Avatar name={community ?? ""} className="size-10" />}
+            <ProfileLink item={item} className="shrink-0 rounded-full" tabIndex={-1} aria-hidden>
+              {item ? <PlatformAvatar item={item} className="size-10" /> : <Avatar name={community ?? ""} className="size-10" />}
+            </ProfileLink>
             <div className="min-w-0">
-              <p className="truncate font-semibold text-zinc-100">{community}</p>
-              <p className="truncate text-xs text-zinc-400">{[user, age, PLATFORM_LABEL[platform]].filter(Boolean).join(" · ")}</p>
+              <p className="truncate font-semibold text-zinc-100">
+                <ProfileLink item={item}>{community}</ProfileLink>
+              </p>
+              <p className="truncate text-xs text-zinc-400">
+                {user && <ProfileLink item={item}>{user}</ProfileLink>}
+                {user && " · "}
+                {[age, PLATFORM_LABEL[platform]].filter(Boolean).join(" · ")}
+              </p>
             </div>
           </div>
           <h1 className="mt-3 text-lg leading-snug font-semibold text-zinc-50 [overflow-wrap:anywhere]">{item?.title || waiting(props)}</h1>

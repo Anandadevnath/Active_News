@@ -25,8 +25,11 @@ export function redditPage(author) {
   return sub ? `https://www.reddit.com/r/${sub}/new/` : null;
 }
 
+/** The person a Reddit author names; null when it names a community alone. */
+export const redditUser = (author) => /(?:^| )u\/([\w-]{1,30})$/.exec(typeof author === "string" ? author : "")?.[1] ?? null;
+
 /** A "load more" address on a profile or community page. */
-export const redditMore = (address) => typeof address === "string" && /^\/svc\/shreddit\/(profiles|community-more-posts)\/[\w/-]{1,120}\?[\w%=&.~+-]{1,8000}$/.test(address);
+export const redditMore = (address) => typeof address === "string" && /^\/svc\/shreddit\/(profiles|community-more-posts|feeds\/profile[\w-]*)\/[\w/-]{0,120}\?[\w%=&.~+-]{1,8000}$/.test(address);
 
 // first path parts that are Facebook's own pages, not somebody's
 const NOT_PEOPLE = new Set(["watch", "reel", "reels", "groups", "photo", "photo.php", "story.php", "share", "events", "marketplace", "videos", "hashtag", "search", "posts"]);

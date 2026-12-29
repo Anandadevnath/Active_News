@@ -3,7 +3,7 @@
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, account, ask, cached, keepFor, newestOr, spacedQueue } from "./guard.js";
 import { redditBody, redditReplies as parseReplies, redditThread } from "./replies.js";
-import { redditMore, redditPage } from "./profile.js";
+import { redditMore, redditPage, redditUser } from "./profile.js";
 import { parseHTML } from "./vendor/x-signer.js";
 import { WEB, feedItems, feedUrl, isLoggedIn, isSecurityCheck, searchItems, searchUrl } from "./reddit.js";
 
@@ -69,18 +69,41 @@ export async function redditReplies({ url }) {
   });
 }
 
+/** A part of a page, as "load more" answers: without the signed-in mark the whole pages are checked for. */
+async function readPart(url) {
+  const send = async (signal) => {
+    const res = await fetch(url, { credentials: "include", signal, headers: { accept: "text/html" } });
+    return { ok: res.ok, status: res.status, html: await res.text() };
+  };
+  return (await queue(() => ask("reddit", send, ({ status, html }) => (status === 403 || isSecurityCheck(html) ? "check" : null)))).html;
+}
+
+const moreOf = (html) => [...parseHTML(html).document.querySelectorAll("faceplate-partial[src]")].map((p) => p.getAttribute("src")).find(redditMore) ?? null;
+
+/** A person's posts by Reddit's own post search, newest first: for a profile page that holds none of them. */
+async function postsBy(user, after) {
+  const url = searchUrl(`author:${user}`, "latest", after);
+  if (!url) throw new Error("bad Reddit profile address");
+  const page = searchItems(await readPage(url));
+  return { items: page.items.map((i) => ({ ...i, author: `${i.author} · u/${user}` })), after: page.next };
+}
+
 /** A person's posts (or, when the card names none, the community's), newest first. */
 export async function redditProfile({ author, after = null }) {
   const first = redditPage(author);
-  if (!first || (after !== null && !redditMore(after))) throw new Error("bad Reddit profile address");
-  const url = after === null ? first : `${WEB}${after}`;
-  return cached(`reddit:profile:${await account("reddit")}:${url}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
-    // a "load more" answer is a part of a page, without the signed-in mark
-    const html =
-      after === null
-        ? await readPage(url)
-        : (await queue(() => ask("reddit", async (signal) => { const res = await fetch(url, { credentials: "include", signal, headers: { accept: "text/html" } }); return { ok: res.ok, status: res.status, html: await res.text() }; }, ({ status, html: said }) => (status === 403 || isSecurityCheck(said) ? "check" : null)))).html;
-    const more = [...parseHTML(html).document.querySelectorAll("faceplate-partial[src]")].map((p) => p.getAttribute("src")).find(redditMore);
-    return { items: feedItems(html, "hot").items, after: more ?? null };
+  const user = redditUser(author);
+  const searched = after?.startsWith("s:") === true;
+  if (!first || (after !== null && !redditMore(after) && !(searched && user))) throw new Error("bad Reddit profile address");
+  return cached(`reddit:profile:${await account("reddit")}:${first}:${after ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+    if (searched) return postsBy(user, after);
+    let html = after === null ? await readPage(first) : await readPart(`${WEB}${after}`);
+    let items = feedItems(html, "hot").items;
+    // the first screen can hold only the address its posts load from
+    if (items.length === 0 && after === null && moreOf(html)) {
+      html = await readPart(`${WEB}${moreOf(html)}`);
+      items = feedItems(html, "hot").items;
+    }
+    if (items.length === 0 && after === null && user) return postsBy(user, null);
+    return { items, after: moreOf(html) };
   });
 }

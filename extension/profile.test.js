@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { facebookPage, facebookTimeline, facebookTimelinePage, handleOf, quoraPage, quoraPageItems, redditMore, redditPage } from "./profile.js";
+import { facebookPage, facebookTimeline, facebookTimelinePage, handleOf, quoraPage, quoraPageItems, redditMore, redditPage, redditUser } from "./profile.js";
 
 test("a profile address is built only from checked parts", () => {
   assert.equal(handleOf("@nasa.gov"), "nasa.gov");
@@ -10,6 +10,8 @@ test("a profile address is built only from checked parts", () => {
   assert.equal(redditPage("r/news"), "https://www.reddit.com/r/news/new/");
   assert.equal(redditPage("../x"), null);
   assert.equal(redditMore("//evil.test/svc"), false);
+  assert.equal(redditUser("r/news · u/jo-doe"), "jo-doe");
+  assert.equal(redditUser("r/news"), null);
   assert.equal(facebookPage("https://www.facebook.com/nasa/posts/123"), "https://www.facebook.com/nasa");
   assert.equal(facebookPage("https://www.facebook.com/permalink.php?story_fbid=1&id=42"), "https://www.facebook.com/profile.php?id=42");
   assert.equal(facebookPage("https://www.facebook.com/reel/123"), null);
