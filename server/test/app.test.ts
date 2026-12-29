@@ -1,3 +1,4 @@
+import { get } from "node:http";
 import type { AddressInfo } from "node:net";
 import type { Server } from "node:http";
 
@@ -42,6 +43,20 @@ describe("HTTP API", () => {
     expect((await fetch(`${base}/api/search?q=`)).status).toBe(400);
     expect((await fetch(`${base}/api/search?q=a&sort=bad`)).status).toBe(400);
     expect((await fetch(`${base}/nope`)).status).toBe(404);
+  });
+
+  it("compresses a feed page and still answers 304 to its ETag", async () => {
+    const sources = { hackernews: pagedSource(1, 20) };
+    const store = new NewsStore(sources);
+    await store.refresh("hackernews"); // one page, no deeper one: both reads answer the same
+    const base = await start(store, sources);
+    const first = await fetch(`${base}/api/feed?limit=10&seed=1`);
+    expect(first.headers.get("content-encoding")).toBe("gzip");
+    expect((await first.json()).items).toHaveLength(10);
+    // plain http: fetch adds Cache-Control: no-cache to a conditional request, which forces a full answer
+    const again = await new Promise<number>((done) => get(`${base}/api/feed?limit=10&seed=1`, { headers: { "accept-encoding": "gzip", "if-none-match": first.headers.get("etag")! } }, (r) => done(r.resume().statusCode!)));
+    expect(again).toBe(304);
+    expect((await fetch(`${base}/api/health`)).headers.get("content-encoding")).toBeNull(); // too small to be worth it
   });
 
   it("suggests collected titles that match the typed words", async () => {

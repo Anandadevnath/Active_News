@@ -1,9 +1,10 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- thumbnails come from many external hosts */
-import { useRef, useState, type ImgHTMLAttributes, type MouseEvent, type PointerEvent } from "react";
+import { useCallback, useRef, useState, type ImgHTMLAttributes, type MouseEvent, type PointerEvent } from "react";
 import { preconnect } from "react-dom";
 
+import { slowNet } from "@/lib/cache";
 import { clock, isYoutubeId, safeUrl } from "@/lib/format";
 import type { NewsItem } from "@/lib/types";
 
@@ -36,6 +37,7 @@ export function VideoBadge({ item, seconds }: { item: NewsItem; seconds?: number
 }
 
 const YOUTUBE_OVERLAY_MS = 4000; // how long the embed shows its own title and buttons after it starts
+const DWELL_MS = 500; // a card scrolled past fetches nothing of its video
 const PREVIEW_DELAY_MS = 600; // a pointer passing over the grid should not start every video it crosses
 
 /** Hover previews only for a mouse and for readers who have not asked for less motion. */
@@ -58,6 +60,17 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
   const [preview, setPreview] = useState(false);
   const [settled, setSettled] = useState(false); // YouTube draws its title and play button over the first seconds
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const [near, setNear] = useState(false); // stayed on screen: only then is anything of the file fetched
+  const watch = useCallback((el: HTMLVideoElement | null) => {
+    if (!el) return;
+    let dwell: ReturnType<typeof setTimeout>;
+    const seen = new IntersectionObserver(([e]) => {
+      clearTimeout(dwell);
+      if (e?.isIntersecting) dwell = setTimeout(() => (setNear(true), seen.disconnect()), DWELL_MS);
+    });
+    seen.observe(el);
+    return () => (clearTimeout(dwell), seen.disconnect());
+  }, []);
   const [seconds, setSeconds] = useState<number>(); // read from the file itself where the platform does not say
   const measure = (el: HTMLVideoElement) => Number.isFinite(el.duration) && el.duration > 0 && setSeconds(Math.round(el.duration));
   const poster = safeUrl(thumbnail);
@@ -84,6 +97,7 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
         data-previewing={preview || undefined}
         onPointerEnter={(e) => {
           const el = e.currentTarget.querySelector("video"); // React clears currentTarget once the handler returns, before the delay ends
+          preconnect(new URL(src).origin); // a mouse over it or a finger on it: the file's host is greeted before the tap ends
           startPreview(e, () => {
             setPreview(true);
             void el?.play().catch(() => {});
@@ -98,7 +112,7 @@ export function VideoPlayer({ item, onOpen, first }: VideoPlayerProps) {
         }}
         onClick={onOpen}
       >
-        <video className="size-full object-contain" muted loop playsInline preload={poster && item.duration ? "none" : "metadata"} poster={poster} src={src} onLoadedMetadata={(e) => measure(e.currentTarget)} />
+        <video className="size-full object-contain" muted loop playsInline ref={watch} preload={near && (!poster || (!item.duration && !slowNet())) ? "metadata" : "none"} poster={poster} src={src} onLoadedMetadata={(e) => measure(e.currentTarget)} />
         <VideoBadge item={item} seconds={seconds} />
       </button>
     );

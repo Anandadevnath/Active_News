@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { cloneElement, isValidElement, useState, type ReactNode } from "react";
 
 import { compact, hostOf, safeUrl } from "@/lib/format";
 import { PLATFORM_LABEL, type Platform } from "@/lib/types";
@@ -91,16 +91,14 @@ const hasMedia = ({ item, story }: LayoutProps) => Boolean(item && (item.video |
 /** A post on a wide screen: its media on the left, staying in view, and the post and replies on the right. Narrow: one column. */
 function Split({ head, media, tail, aside }: { head: ReactNode; media: ReactNode; tail: ReactNode; aside: ReactNode }) {
   if (!media) {
-    // words only, as X shows it: one reading column in the middle of the page, a narrow rail of other stories beside it
-    return (
-      <div className="mx-auto grid max-w-[1064px] items-start gap-7 lg:grid-cols-[minmax(0,1fr)_350px]">
-        <div className="min-w-0 lg:pt-2">
-          {head}
-          {tail}
-        </div>
-        <div className="min-w-0 lg:pt-2">{aside}</div>
-      </div>
+    // words only: the other stories take the post in and lay the page out around it
+    const lead = (
+      <>
+        {head}
+        {tail}
+      </>
     );
+    return isValidElement<{ lead?: ReactNode }>(aside) ? cloneElement(aside, { lead }) : lead;
   }
   return (
     <div className="mx-auto max-w-[640px] lg:grid lg:max-w-none lg:grid-cols-[minmax(0,1fr)_minmax(360px,460px)] lg:grid-rows-[auto_1fr] lg:gap-x-6">

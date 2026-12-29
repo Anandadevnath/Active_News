@@ -59,10 +59,15 @@ export function dropViews(): void {
   }
 }
 
+/** A slow or metered connection: nothing is fetched ahead of being asked for. */
+export function slowNet(): boolean {
+  const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
+  return Boolean(net?.saveData || /2g|3g/.test(net?.effectiveType ?? ""));
+}
+
 /** Reads a view the reader is about to open (a pointer is on its button); not on a slow or metered connection. */
 export function prefetchView(filter: Filter, sort: Sort, kind?: Kind): void {
-  const net = (navigator as { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  if (net?.saveData || /2g|3g/.test(net?.effectiveType ?? "") || (isExtensionOnly(filter) && hasExtension())) return;
+  if (slowNet() || (isExtensionOnly(filter) && hasExtension())) return;
   const key = viewKey(filter, sort, kind);
   const held = views.get(key);
   if (reading.has(key) || (held && Date.now() - held.at < FRESH_MS)) return; // one request per view, however often the pointer crosses

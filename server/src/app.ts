@@ -1,3 +1,5 @@
+import { gzipSync } from "node:zlib";
+
 import cors from "cors";
 import express, { type Express, type Request, type RequestHandler } from "express";
 
@@ -10,6 +12,7 @@ const HEARTBEAT_MS = 25_000;
 const MAX_OFFSET = 1_000_000;
 const MAX_LIMIT = 60;
 const MAX_QUERY = 120;
+const MIN_GZIP = 1024; // below this the header costs more than it saves
 const MAX_SEARCH_PAGE = 10_000;
 const MAX_SEED = 2_147_483_647;
 const SEARCH_RATE = { windowMs: 60_000, max: 120 }; // a custom feed sends one search per topic, twice (quick + full), plus the next page
@@ -104,6 +107,18 @@ export function createApp(store: NewsStore, searcher: Searcher, webOrigin: strin
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
     res.setHeader("Referrer-Policy", "no-referrer");
+    next();
+  });
+  // JSON answers go out compressed (a feed page is ~25 kB). The event stream writes for itself and is left alone.
+  app.use((req, res, next) => {
+    const plain = res.json.bind(res);
+    res.json = (body: unknown) => {
+      res.vary("Accept-Encoding");
+      const text = JSON.stringify(body);
+      if (text.length < MIN_GZIP || req.acceptsEncodings("gzip") !== "gzip") return plain(body);
+      res.type("json").setHeader("Content-Encoding", "gzip");
+      return res.send(gzipSync(text)); // send() still adds the ETag and answers 304
+    };
     next();
   });
 

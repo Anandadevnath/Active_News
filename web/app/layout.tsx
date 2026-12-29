@@ -12,9 +12,9 @@ export const metadata: Metadata = {
   description: "Everything being posted right now on YouTube, Hacker News, 4chan, X, Bluesky, Mastodon, Lemmy and news sites, on every interest, in one feed.",
 };
 
-// The HTML carries the normal feed. A reader who asked for something else (a shared search, saved topics, a filter kept
+// The HTML carries the normal feed. A reader who asked for something else (a shared search, a filter or topics kept
 // across a reload, a feed without the stories already seen) must not see it flash by first: it stays hidden until the app has put their view in its place.
-const OWN_VIEW = `try{if(new URLSearchParams(location.search).get("q")||history.state?.view||(localStorage.getItem("active-news:custom-feed")||"[]")!=="[]"||(localStorage.getItem("active-news:seen:v1")||"[]")!=="[]")document.documentElement.dataset.ownView="1"}catch{}`;
+const OWN_VIEW = `try{if(new URLSearchParams(location.search).get("q")||history.state?.view||(localStorage.getItem("active-news:seen:v1")||"[]")!=="[]")document.documentElement.dataset.ownView="1"}catch{}`;
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (

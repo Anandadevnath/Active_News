@@ -58,8 +58,8 @@ function merge(query: string, page: SearchPage, own: readonly NewsItem[], sort: 
 }
 
 /** `fast`: answer within ~1.5s with what the quick platforms found (`partial`); ask again without it for the full page. */
-export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false): Promise<SearchPage> {
-  const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) });
+export async function searchNews(query: string, filter: Filter, page: number, sort: Sort, fast = false, signal?: AbortSignal): Promise<SearchPage> {
+  const server = (): Promise<SearchPage> => getJson<SearchPage>("/api/search", { q: query, platform: filter, page: String(page), sort, ...(fast ? { fast: "1" } : {}) }, signal);
   if (isExtensionOnly(filter) && hasExtension()) {
     try {
       return await extensionSearch(filter, query, page, sort);

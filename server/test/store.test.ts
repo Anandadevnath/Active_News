@@ -105,6 +105,16 @@ describe("NewsStore pool", () => {
     expect(Date.now() - started).toBeLessThan(1_000);
   });
 
+  it("holds a filled deeper page only briefly for a slow platform, so scrolling does not stall", async () => {
+    const slow = { intervalMs: 1000, fetch: () => new Promise<Page>(() => {}) }; // never answers
+    const store = new NewsStore({ hackernews: pagedSource(1, 90), bluesky: slow });
+    await store.refresh("hackernews");
+    const started = Date.now();
+    const page = await store.feed("all", 30, 30);
+    expect(page.items).toHaveLength(30);
+    expect(Date.now() - started).toBeLessThan(500);
+  });
+
   it("serves a recent snapshot after a restart and ignores an old or outdated one", async () => {
     let t = 1_000_000_000;
     const sources = { hackernews: pagedSource(1, 3), mastodon: pagedSource(1, 2, "mastodon") };

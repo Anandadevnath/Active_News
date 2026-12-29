@@ -68,10 +68,10 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
   useLayoutEffect(() => {
     let held = readView(key);
     if (initial && (!held?.items.length || initial.at >= held.at)) held = initial; // the newer of the two
-    // a platform not opened yet starts with its stories from the normal feed
-    if (!held?.items.length && filter !== "all" && sort === "hot" && !kind && !query) {
+    // a platform, Videos or Posts not opened yet starts with its stories from the normal feed
+    if (!held?.items.length && (filter !== "all" || kind) && sort === "hot" && !query) {
       const all = readView(viewKey("all", "hot"));
-      if (all) held = { ...all, items: all.items.filter((i) => i.platform === filter) };
+      if (all) held = { ...all, shelf: undefined, items: all.items.filter((i) => (filter === "all" || i.platform === filter) && (!kind || kindOf(i) === kind)) };
     }
     if (!held?.items.length) return;
     const kept = readView(key);
@@ -93,24 +93,24 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
 
   /** First search page: show what the quick platforms found right away, then swap in the full page. */
   const firstSearchPage = useCallback(async () => {
-    let full = await searchNews(query, filter, 0, sort, !stale.current); // no quick look over cached results
+    let full = await searchNews(query, filter, 0, sort, !stale.current, abort.signal); // no quick look over cached results
     if (full.partial) {
       setItems(ofKind(full.items));
       setPending(full.pending ?? []);
-      full = await searchNews(query, filter, 0, sort);
+      full = await searchNews(query, filter, 0, sort, false, abort.signal);
     }
     // a slow platform keeps searching on the server past its 25 s limit: ask again
-    for (let n = 0; n < 2 && full.errors.some((e) => e.error.startsWith("timed out")); n += 1) full = await searchNews(query, filter, 0, sort);
+    for (let n = 0; n < 2 && full.errors.some((e) => e.error.startsWith("timed out")); n += 1) full = await searchNews(query, filter, 0, sort, false, abort.signal);
     setPending([]);
     setItems([]); // batched with the full page's items below, so the quick ones never blink out
     return full;
-  }, [query, filter, sort, ofKind]);
+  }, [query, filter, sort, ofKind, abort]);
 
   /** Custom feed page: one search per picked topic, results interleaved so no topic floods the rest. */
   const searchTopics = useCallback(
     async (page: number): Promise<SearchPage> => {
       const merge = async (fast: boolean) => {
-        const results = await Promise.allSettled((topics ?? []).map((t) => searchNews(t, filter, page, sort, fast)));
+        const results = await Promise.allSettled((topics ?? []).map((t) => searchNews(t, filter, page, sort, fast, abort.signal)));
         const ok = results.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []));
         if (ok.length === 0) throw new Error("Could not load your custom feed.");
         const items: NewsItem[] = [];
@@ -139,7 +139,7 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
       }
       return { items: m.items, hasMore: m.ok.some((r) => r.hasMore), errors: [...new Map(m.ok.flatMap((r) => r.errors).map((e) => [e.platform, e])).values()] };
     },
-    [topics, filter, sort, ofKind],
+    [topics, filter, sort, ofKind, abort],
   );
 
   /** With the extension: a few of the reader's own posts from one platform join the page just shown, as they arrive: spread out for Hot, else in the pill's order. */
@@ -184,6 +184,8 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
     // only Hot leaves out what was seen: "Latest" without the newest stories, or "Most discussed" without the first, is neither
     hidden.current ??= includeSeen || isSearch || viaExtension || sort !== "hot" ? new Set() : new Set(loadSeen().keys());
     // a prefetch of this view still on its way is this list's first page, in its order
+    // back on a view this tab has shown: what was on it stays, seen or not, or the fresh page would pull it from under the reader
+    const onScreen = new Set(cursor.current === 0 && inTab(key) ? stale.current?.map((i) => i.id) : []);
     let ahead = !isSearch && cursor.current === 0 && !hasExtension() ? prefetched(key) : undefined;
     if (ahead) seed.current = ahead.seed;
     seed.current ??= newSeed();
@@ -212,7 +214,7 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
             ? await searchTopics(cursor.current)
             : cursor.current === 0
             ? await firstSearchPage()
-            : await searchNews(query, filter, cursor.current, sort);
+            : await searchNews(query, filter, cursor.current, sort, false, abort.signal);
         ahead = undefined; // used once
         const failure = "errors" in page ? searchFailure(page, filter, cursor.current) : null;
         if (failure) throw new Error(failure); // "Try again" asks for this page again
@@ -223,7 +225,7 @@ export function useFeedPages({ filter, sort, kind, query, topics, includeSeen, i
         if ("errors" in page && attempt === 0 && cursor.current === 1) setSearchErrors(page.errors);
         // check and record in one step, so a repeat inside a page or from an overlapping load is dropped too
         const unique = ofKind(page.items).filter((i) => !ids.current.has(i.id) && Boolean(ids.current.add(i.id)));
-        const visible = own ? unique : unique.filter((i) => !hidden.current!.has(i.id)); // seen ones too: no burst on the account
+        const visible = own ? unique : unique.filter((i) => onScreen.has(i.id) || !hidden.current!.has(i.id)); // seen ones too: no burst on the account
         setHiddenCount((n) => n + unique.length - visible.length);
         const held = stale.current;
         if (held && visible.length > 0) {

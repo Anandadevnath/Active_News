@@ -1,11 +1,11 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 
 import { LIVE, readingOwn, useHasExtension, useSessions, withExtensionPlatforms } from "@/lib/extension";
 import { hiddenKeys } from "@/lib/hidden";
-import { dropViews, prefetchView, type CachedView } from "@/lib/cache";
+import { dropViews, prefetchView, slowNet, type CachedView } from "@/lib/cache";
 import { smoothScroll } from "@/lib/format";
 import { useOpenStory } from "@/lib/story";
 import { useViewHistory } from "@/lib/useViewHistory";
@@ -27,12 +27,15 @@ import { TopicsDialog } from "@/components/filters/TopicsDialog";
 import { Toaster } from "@/components/Toaster";
 import { Wordmark } from "@/components/Wordmark";
 
-// its own bundle, fetched when the first story is opened
-const StoryView = dynamic(() => import("@/components/story/StoryView").then((m) => m.StoryView));
+// its own bundle, fetched once the page is idle, so the first story opens without waiting for it
+const loadStoryView = () => import("@/components/story/StoryView").then((m) => m.StoryView);
+const StoryView = dynamic(loadStoryView);
+const IDLE_PRELOAD_MS = 3000; // after the first pictures: they matter more
 
 const WIDE_GUIDE ="(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
 
 const CUSTOM_KEY = "active-news:custom-feed"; // picked topic labels, kept in this browser
+const GUIDE_KEY = "active-news:guide-collapsed";
 const ICON_BUTTON = `grid size-10 shrink-0 place-items-center rounded-full text-zinc-200 transition-[background-color,color,scale] hover:bg-white/10 motion-safe:active:scale-90 hover:text-white ${FOCUS}`;
 
 const LIVE_DOT: Record<ConnectionStatus, string> = {
@@ -58,10 +61,17 @@ export function Feed({ first }: { first: CachedView | null }) {
   const [draft, setDraft] = useState("");
   const [query, setQuery] = useState("");
   const sort = sortsFor(filter, query !== "").includes(pickedSort) ? pickedSort : "hot"; // a tab without this order shows Hot
+  // the pill pressed lights up at once; the list, which takes a phone a while to draw, follows
+  const listSort = useDeferredValue(sort);
+  const listKind = useDeferredValue(kind);
   const [picked, setPicked] = useState<string[]>([]); // topics saved for the custom feed
   const [topics, setTopics] = useState<string[]>([]); // topics on screen: the saved feed, less any removed tags
+  const listQuery = useDeferredValue(query);
+  const listTopics = useDeferredValue(topics);
+  const [restored, setRestored] = useState(false); // this history entry's view is in the state
   const [includeSeen, setIncludeSeen] = useState(false);
   const [version, setVersion] = useState(0);
+  const listVersion = useDeferredValue(version); // with the query, or a refresh draws the old view anew first
   const [newCount, setNewCount] = useState(0);
   const [guideCollapsed, setGuideCollapsed] = useState(false);
   const drawer = useRef<HTMLDialogElement>(null);
@@ -69,35 +79,43 @@ export function Feed({ first }: { first: CachedView | null }) {
   const story = useOpenStory();
   const searchBox = useRef<HTMLInputElement>(null);
   const now = useNow();
-  const changeView = useViewHistory({ filter, sort: pickedSort, kind }, (v) => {
+  const changeView = useViewHistory({ filter, sort: pickedSort, kind, query: topics.length > 0 ? "" : query, topics }, (v) => {
     setSort(v.sort);
     setKind(v.kind);
+    setDraft(v.query);
+    setTopics(v.topics);
+    setQuery(v.topics.join(", ") || v.query);
   });
 
-  // restore the saved custom feed once, after mount (localStorage is not there during server render); a layout effect,
-  // so the list never starts on the normal feed first
+  // the saved picks, once, after mount (localStorage is not there during server render). They only fill the dialog: the
+  // view on screen is the history entry's, so saved topics never take over Home
   useLayoutEffect(() => {
-    delete document.documentElement.dataset.ownView; // whatever is restored here is drawn before the next paint
-    const shared = new URLSearchParams(location.search).get("q")?.trim().slice(0, 120); // a shared search link beats the saved custom feed
-    if (shared) {
-      /* eslint-disable react-hooks/set-state-in-effect -- the address bar only exists after mount */
-      setDraft(shared);
-      setQuery(shared);
-      /* eslint-enable react-hooks/set-state-in-effect */
-      return;
-    }
     try {
       const saved: unknown = JSON.parse(localStorage.getItem(CUSTOM_KEY) ?? "[]");
-      const labels = Array.isArray(saved) ? TOPICS.map((t) => t.label).filter((l) => saved.includes(l)) : [];
-      if (labels.length > 0) {
-        setPicked(labels);
-        setTopics(labels);
-        setQuery(labels.join(", "));
+      if (Array.isArray(saved)) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- localStorage only exists after mount
+        setPicked(TOPICS.map((t) => t.label).filter((l) => saved.includes(l)));
       }
     } catch {
-      // unreadable saved value: start with the normal feed
+      // unreadable or blocked: nothing saved
     }
+    try {
+      setGuideCollapsed(localStorage.getItem(GUIDE_KEY) === "1");
+    } catch {
+      // blocked: the guide starts open
+    }
+    setRestored(true);
   }, []);
+
+  // the server-rendered Home stays hidden until the restored view is the one drawn
+  const drawn = restored && listSort === sort && listKind === kind && listQuery === query && listTopics === topics;
+  useLayoutEffect(() => {
+    if (drawn) delete document.documentElement.dataset.ownView;
+  }, [drawn]);
+
+  useEffect(() => {
+    document.title = topics.length > 0 ? "My topics · Active News" : query ? `${query} · Active News` : "Active News";
+  }, [query, topics]);
 
   const reload = useCallback(() => {
     setNewCount(0);
@@ -118,42 +136,38 @@ export function Feed({ first }: { first: CachedView | null }) {
   const loginChanges = LIVE.map((p) => (p === filter ? (accounts.changes[p] ?? 0) : 0)).join(""); // another login on this tab: its posts are read anew
   const statuses = useMemo(() => (extension ? withExtensionPlatforms(serverStatuses) : serverStatuses), [extension, serverStatuses]);
 
+  useEffect(() => {
+    if (slowNet()) return;
+    const timer = setTimeout(() => void loadStoryView(), IDLE_PRELOAD_MS);
+    return () => clearTimeout(timer);
+  }, []);
+
   const showSeen = useCallback(() => setIncludeSeen(true), []);
 
-  const runQuery = (next: string) => {
-    setQuery(next);
-    setTopics([]);
+  const search = (next: string) => {
+    changeView({ query: next, topics: [], sort: "hot" }); // searches open best match first, like YouTube; newest junk uploads otherwise lead
     window.scrollTo({ top: 0 });
   };
 
-  /** Keep the search in the address bar (`?q=`) so it can be bookmarked and shared; other params such as `story` stay. */
-  const syncUrl = (q: string) => {
-    const url = new URL(location.href);
-    if (q) url.searchParams.set("q", q);
-    else url.searchParams.delete("q");
-    history.replaceState(history.state, "", url);
-  };
-
-  const search = (next: string) => {
-    runQuery(next);
-    syncUrl(next);
-    setSort("hot"); // searches open best match first, like YouTube; newest junk uploads otherwise lead
-  };
-
   const clearSearch = () => {
-    setDraft("");
-    runQuery("");
-    syncUrl("");
-    setSort("hot");
+    setDraft(""); // typed but never searched: the view does not change
+    search("");
   };
 
-  /** Show these topics and nothing typed; none goes back to the normal feed. Only the dialog saves them. */
+  /** Show these topics and nothing typed; none goes back to the normal feed. */
   const showTopics = (labels: string[]) => {
     setDraft("");
-    runQuery(labels.join(", "));
-    setTopics(labels);
-    syncUrl("");
-    setSort("hot");
+    changeView({ query: "", topics: labels, sort: "hot" });
+    window.scrollTo({ top: 0 });
+  };
+
+  const saveTopics = (labels: string[]) => {
+    setPicked(labels);
+    try {
+      localStorage.setItem(CUSTOM_KEY, JSON.stringify(labels));
+    } catch {
+      // blocked storage: kept for this visit
+    }
   };
 
   const openCustom = () => {
@@ -162,8 +176,7 @@ export function Feed({ first }: { first: CachedView | null }) {
   };
 
   const applyCustom = (labels: string[]) => {
-    localStorage.setItem(CUSTOM_KEY, JSON.stringify(labels));
-    setPicked(labels);
+    saveTopics(labels);
     showTopics(labels);
     reload();
     toast(labels.length > 0 ? "Your topics are saved" : "Back to the normal feed");
@@ -171,13 +184,20 @@ export function Feed({ first }: { first: CachedView | null }) {
 
   const closeDrawer = () => drawer.current?.close();
   const goHome = () => {
-    changeView({ filter: "all", kind: undefined });
-    clearSearch();
+    setDraft("");
+    changeView({ filter: "all", kind: undefined, sort: "hot", query: "", topics: [] });
+    window.scrollTo({ top: 0 });
     closeDrawer();
   };
   const toggleGuide = () => {
-    if (window.matchMedia(WIDE_GUIDE).matches) setGuideCollapsed((c) => !c);
-    else drawer.current?.showModal();
+    if (window.matchMedia(WIDE_GUIDE).matches) {
+      setGuideCollapsed(!guideCollapsed);
+      try {
+        localStorage.setItem(GUIDE_KEY, guideCollapsed ? "0" : "1");
+      } catch {
+        // blocked storage: kept for this visit
+      }
+    } else drawer.current?.showModal();
   };
 
   const showNew = () => {
@@ -189,12 +209,12 @@ export function Feed({ first }: { first: CachedView | null }) {
   const selected = filter === "all" ? undefined : statuses[filter];
   const customActive = topics.length > 0;
   // memoised: a new array would hand FeedList a new loader on every render
-  const customTopics = useMemo(() => (topics.length > 0 ? TOPICS.filter((t) => topics.includes(t.label)).map((t) => t.query) : undefined), [topics]);
-  const heading = customActive
-    ? `Your topics: ${topics.join(", ")}`
-    : query
-      ? `${SEARCH_HEADING[sort]} for “${query}”`
-      : FEED_HEADING[sort];
+  const customTopics = useMemo(() => (listTopics.length > 0 ? TOPICS.filter((t) => listTopics.includes(t.label)).map((t) => t.query) : undefined), [listTopics]);
+  const heading = listTopics.length > 0
+    ? `Your topics: ${listTopics.join(", ")}`
+    : listQuery
+      ? `${SEARCH_HEADING[listSort]} for “${listQuery}”`
+      : FEED_HEADING[listSort];
 
   // the docked guide and the drawer share these handlers: closing a drawer that is not open does nothing
   const guide = (mini: boolean) => (
@@ -215,9 +235,14 @@ export function Feed({ first }: { first: CachedView | null }) {
     window.scrollTo({ top: 0 });
   };
 
-  const tags = [
-    ...topics.map((label) => ({ label, remove: () => showTopics(topics.filter((t) => t !== label)) })),
-  ];
+  // removing a tag also forgets that topic, so it does not come back from the dialog
+  const tags = topics.map((label) => ({
+    label,
+    remove: () => {
+      saveTopics(picked.filter((t) => t !== label));
+      showTopics(topics.filter((t) => t !== label));
+    },
+  }));
 
   return (
     <>
@@ -235,7 +260,7 @@ export function Feed({ first }: { first: CachedView | null }) {
           <Wordmark onClick={goHome} />
         </div>
 
-        <SearchBox inputRef={searchBox} draft={draft} query={query} filter={filter} onDraft={setDraft} onSearch={search} onClear={clearSearch} />
+        <SearchBox inputRef={searchBox} draft={draft} query={customActive ? "" : query} filter={filter} onDraft={setDraft} onSearch={search} onClear={clearSearch} />
 
         {newCount > 0 && (
           <button
@@ -300,15 +325,15 @@ export function Feed({ first }: { first: CachedView | null }) {
           )}
 
           <FeedList
-            key={`${filter}|${kind}|${sort}|${query}|${topics.join()}|${includeSeen}|${version}|${loginChanges}`}
+            key={`${filter}|${listKind}|${listSort}|${listQuery}|${listTopics.join()}|${includeSeen}|${listVersion}|${loginChanges}`}
             filter={filter}
-            sort={sort}
-            kind={kind}
-            query={query}
+            sort={listSort}
+            kind={listKind}
+            query={listQuery}
             topics={customTopics}
             heading={heading}
             includeSeen={includeSeen}
-            initial={filter === "all" && sort === "hot" && !kind && !query && !includeSeen && version === 0 ? first : null}
+            initial={filter === "all" && listSort === "hot" && !listKind && !listQuery && !includeSeen && listVersion === 0 ? first : null}
             onShowSeen={showSeen}
           />
         </main>

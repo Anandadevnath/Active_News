@@ -13,7 +13,7 @@ import { FOCUS } from "@/components/platformStyle";
 import { Wordmark } from "@/components/Wordmark";
 import type { Load } from "./Comments";
 import { LAYOUT, SPLIT } from "./layouts";
-import { UpNext } from "./UpNext";
+import { RAIL, UpNext } from "./UpNext";
 
 /** A story inside Active News, laid out like its own platform's page, read only, with more to read beside it. */
 export function StoryView({ open }: { open: OpenStory }) {
@@ -84,6 +84,7 @@ export function StoryView({ open }: { open: OpenStory }) {
   const source = safeUrl(item?.discussionUrl ?? open.discussion) ?? safeUrl(open.url);
   const Layout = LAYOUT[open.platform];
   const split = SPLIT.has(open.platform); // media beside the post: the whole width, "Up next" under the post
+  const rail = open.platform === "youtube"; // the watch page: "Up next" beside the video; other pages have it underneath
 
   return (
     <div role="dialog" aria-modal="true" aria-label={item?.title || `${platform} story`} className="fixed inset-0 z-40 animate-rise motion-reduce:animate-none overflow-y-auto overscroll-contain bg-ink">
@@ -94,13 +95,31 @@ export function StoryView({ open }: { open: OpenStory }) {
         <Wordmark onClick={closeStory} />
       </div>
 
-      <div className={`mx-auto grid max-w-[1720px] gap-6 px-4 pt-2 pb-24 sm:px-6 ${split ? "" : "lg:grid-cols-[minmax(0,1fr)_402px]"}`}>
-        <article className="min-w-0">
-          {/* keyed: a story picked from "Up next" starts its player and folds afresh */}
-          <Layout key={open.url} platform={open.platform} url={open.url} item={item} load={load} story={story} source={source} aside={split ? <UpNext current={open.url} /> : null} />
-        </article>
+      <div className={`mx-auto grid items-start gap-6 px-4 pt-2 pb-24 sm:px-6 ${rail ? "max-w-[1720px] lg:grid-cols-[minmax(0,1fr)_402px]" : "max-w-[1280px]"}`}>
+        {rail || split ? (
+          <article className="min-w-0">
+            {/* keyed: a story picked from "Up next" starts its player and folds afresh */}
+            <Layout key={open.url} platform={open.platform} url={open.url} item={item} load={load} story={story} source={source} aside={split ? <UpNext key={open.url} current={open.url} /> : null} />
+          </article>
+        ) : (
+          // text pages: the post with cards under it, and a list of others beside them
+          <UpNext
+            key={open.url}
+            current={open.url}
+            lead={
+              <article className="min-w-0">
+                {/* keyed: a story picked from "Up next" starts its player and folds afresh */}
+                <Layout key={open.url} platform={open.platform} url={open.url} item={item} load={load} story={story} source={source} aside={null} />
+              </article>
+            }
+          />
+        )}
 
-        {!split && <UpNext current={open.url} />}
+        {rail && (
+          <div data-rail className={RAIL}>
+            <UpNext current={open.url} />
+          </div>
+        )}
       </div>
     </div>
   );

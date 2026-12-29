@@ -9,7 +9,7 @@ import { kindOf, type FeedPage, type Filter, type Kind, type NewsItem, Platform,
 const MAX_POOL = 20_000; // per platform; least recently seen stories are dropped first (deeper ones are re-fetched on demand)
 const PREFETCH = 30; // load deeper pages when a reader gets this close to the end
 const LOAD_MORE_TIMEOUT_MS = 30_000; // when the requested page cannot be filled yet
-const MIX_WAIT_MS = 1_000; // "all" with a full page: quick platforms still get mixed in; slow ones finish in the background
+const MIX_WAIT_MS = 200; // "all" with a full page: quick platforms still get mixed in; the reader is not held longer, slow ones finish in the background
 const MAX_LOAD_ROUNDS = 3; // deeper pages per platform per feed request
 const SNAPSHOT_MAX = 3_000; // stories per platform kept across restarts (best ranked first)
 const SNAPSHOT_MAX_AGE_MS = 24 * 60 * 60_000; // older stories beat an empty "offline" tab while the live refresh runs; older than a day is ignored
@@ -309,7 +309,7 @@ export class NewsStore extends EventEmitter {
 
   /**
    * A page of the feed; pulls deeper pages from the platforms when the reader nears the end.
-   * A full page answers at once (deeper "all" pages after 1s, so quick platforms stay mixed in) while the loads finish
+   * A full page answers at once (deeper "all" pages after MIX_WAIT_MS, so quick platforms stay mixed in) while the loads finish
    * in the background; a page that is not full answers as soon as it fills, waiting at most 30s.
    * `seed` (one per visit) shuffles stories of similar heat so each reload leads with different ones.
    */

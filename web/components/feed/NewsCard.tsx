@@ -41,7 +41,7 @@ export function metricsText(item: NewsItem): string {
 /** The author's picture, else the platform's logo, white on a black disc. */
 export function PlatformAvatar({ item, className }: { item: NewsItem; className: string }) {
   const [failed, setFailed] = useState(false);
-  const picture = failed ? undefined : safeUrl(item.avatar);
+  const picture = failed ? undefined : safeUrl(item.avatar)?.replace("//cdn.bsky.app/img/avatar/", "//cdn.bsky.app/img/avatar_thumbnail/"); // drawn small: Bluesky's small copy
   if (picture) return <img src={picture} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={`shrink-0 rounded-full bg-white/10 object-cover ${className}`} />;
   return (
     <span aria-hidden="true" className={`grid shrink-0 place-items-center rounded-full bg-black text-white ring-1 ring-white/20 ${className}`}>
@@ -50,14 +50,15 @@ export function PlatformAvatar({ item, className }: { item: NewsItem; className:
   );
 }
 
-/** The picture of a small story card; without one, or when it does not load, the platform's logo on its colour. */
-export function StoryPicture({ item, className, logo }: { item: NewsItem; className: string; logo: string }) {
+/** The picture of a small story card; without one, or when it does not load, the platform's logo on its colour.
+ *  `eager`: in view as the page opens, so it is not left until last. */
+export function StoryPicture({ item, className, logo, eager }: { item: NewsItem; className: string; logo: string; eager?: boolean }) {
   const [failed, setFailed] = useState(false);
   const picture = failed ? undefined : safeUrl(item.thumbnail);
   return (
     <>
       {picture ? (
-        <img src={picture} alt="" loading="lazy" referrerPolicy="no-referrer" onError={() => setFailed(true)} className={className} />
+        <img src={picture} alt="" loading={eager ? "eager" : "lazy"} fetchPriority={eager ? "high" : undefined} referrerPolicy="no-referrer" onError={() => setFailed(true)} className={className} />
       ) : (
         <span className={`grid size-full place-items-center ${ACCENT[item.platform].tint}`}>
           <PlatformAvatar item={item} className={logo} />
