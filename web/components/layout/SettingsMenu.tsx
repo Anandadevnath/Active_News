@@ -6,8 +6,10 @@ import { PLATFORM_LABEL, type Platform } from "@/lib/types";
 
 import { SettingsIcon } from "@/components/icons";
 import { FOCUS, SLIDE_DOWN } from "@/components/platformStyle";
+import { askToAddExtension, useCanAddExtension } from "./ExtensionGate";
 import { SafeguardToggle } from "./SafeguardToggle";
 
+const LOG_IN = `shrink-0 cursor-pointer rounded-full bg-white px-3 py-1 text-xs font-semibold text-ink hover:bg-zinc-200 ${FOCUS}`;
 const SMALL_BUTTON = `cursor-pointer rounded-full border border-white/15 px-3 py-0.5 text-xs hover:bg-white/10 ${FOCUS}`;
 
 /** The logins the extension reads with: which work, which platform rests and why. */
@@ -28,7 +30,7 @@ function Accounts({ notice, sessions }: ExtensionStatus) {
               <div className="flex items-center gap-2">
                 <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
                 {s?.signedIn === false ? (
-                  <a href={LOGIN_URL[p]} target="_blank" rel="noopener noreferrer" className={SMALL_BUTTON}>
+                  <a href={LOGIN_URL[p]} target="_blank" rel="noopener noreferrer" className={LOG_IN}>
                     Log in
                   </a>
                 ) : (
@@ -44,9 +46,29 @@ function Accounts({ notice, sessions }: ExtensionStatus) {
   );
 }
 
+/** Without the extension: the platforms that read with the reader's login, whose "Log in" asks for it first. */
+function AddFirst() {
+  return (
+    <>
+      <h3 className="mt-3 mb-1 font-semibold text-zinc-300">Accounts</h3>
+      <ul>
+        {LIVE.map((p) => (
+          <li key={p} className="flex items-center gap-2 py-1">
+            <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
+            <button type="button" onClick={askToAddExtension} className={LOG_IN}>
+              Log in
+            </button>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
 /** Header menu: the Safeguard switch, the reader's logins and the way back for anything hidden. `accounts`: null without the extension. */
 export function SettingsMenu({ accounts }: { accounts: ExtensionStatus | null }) {
   const hidden = useHidden();
+  const canAdd = useCanAddExtension();
   return (
     <>
       <button type="button" popoverTarget="settings-menu" aria-label="Settings" title="Settings" className={`grid size-10 shrink-0 cursor-pointer place-items-center rounded-full text-zinc-200 hover:bg-white/10 hover:text-white ${FOCUS}`}>
@@ -56,6 +78,7 @@ export function SettingsMenu({ accounts }: { accounts: ExtensionStatus | null })
         <h2 className="mb-3 text-base font-semibold text-white">Settings</h2>
         <SafeguardToggle />
         {accounts && <Accounts {...accounts} />}
+        {canAdd && <AddFirst />}
         <h3 className="mt-3 mb-1 font-semibold text-zinc-300">Hidden</h3>
         {hidden.length === 0 && <p className="text-zinc-500">Nothing hidden.</p>}
         <ul>

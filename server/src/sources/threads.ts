@@ -1,5 +1,5 @@
 import { clip } from "../media.js";
-import type { Page, RawItem } from "../types.js";
+import type { Page, RawItem, Sort } from "../types.js";
 import { isoOrNull, rawItem } from "./feedItem.js";
 import { fetchText } from "./http.js";
 import { INTERESTS, rotation, stepOf, topicAt } from "./interests.js";
@@ -79,7 +79,9 @@ const queue = spaced(1500);
 const read = async (path: string) => parseThreadsPage(await queue(() => fetchText(`${HOST}${path}`, 15_000, PAGE_MAX_BYTES, { headers: BROWSER })));
 // signed out a search page has no next cursor, but each of the search's tabs brings other posts: they are its pages
 const SEARCH_TABS: Record<string, string>[] = [{}, { serp_type: "default" }, { serp_type: "tags" }];
-const searchPath = (query: string, tab = 0) => `/search?${new URLSearchParams({ q: query, ...SEARCH_TABS[tab] })}`;
+// the tabs above answer with best matches, often years old; this one has the newest posts
+const RECENT_TAB = { serp_type: "default", filter: "recent" };
+const searchPath = (query: string, tab = SEARCH_TABS[0]!) => `/search?${new URLSearchParams({ q: query, ...tab })}`;
 const nextTopics = rotation(INTERESTS.length, TOPICS_PER_REFRESH);
 
 /** cursor null (live refresh) = the home page plus the next interests; cursor n = the n-th interest. */
@@ -93,6 +95,7 @@ export async function fetchThreads(cursor: string | null): Promise<Page> {
   return { items, next: step < INTERESTS.length ? String(step + 1) : null };
 }
 
-export async function searchThreads(query: string, page: number): Promise<RawItem[]> {
-  return page < SEARCH_TABS.length ? read(searchPath(query, page)) : [];
+export async function searchThreads(query: string, page: number, sort: Sort = "hot"): Promise<RawItem[]> {
+  const tabs = sort === "latest" ? [RECENT_TAB] : SEARCH_TABS;
+  return page < tabs.length ? read(searchPath(query, tabs[page])) : [];
 }

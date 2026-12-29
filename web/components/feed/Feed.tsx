@@ -276,6 +276,7 @@ export function Feed({ first }: { first: CachedView | null }) {
           <span aria-hidden="true" className={`size-2 rounded-full ${LIVE_DOT[connection]}`} />
           <span className="sr-only sm:not-sr-only">{STATUS_TEXT[connection]}</span>
         </p>
+        <ExtensionGate />
         <SettingsMenu accounts={extension ? accounts : null} />
       </header>
 
@@ -350,7 +351,6 @@ export function Feed({ first }: { first: CachedView | null }) {
       />
 
       {story && <StoryView key={story.url} open={story} />}
-      <ExtensionGate />
       <Toaster />
     </>
   );

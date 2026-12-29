@@ -1,12 +1,13 @@
 import type { ReactNode } from "react";
 
-import { LOGIN_URL, isExtensionOnly, readInBrowser, type ExtensionStatus, type LivePlatform } from "@/lib/extension";
+import { isExtensionOnly, readInBrowser, type ExtensionStatus } from "@/lib/extension";
 import { timeAgo } from "@/lib/format";
 import { PLATFORM_LABEL, PLATFORMS, type Platform, type SourceStatus } from "@/lib/types";
 
 import { HomeIcon, SlidersIcon } from "@/components/icons";
 import { FOCUS } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
+import { useCanAddExtension } from "./ExtensionGate";
 
 const ROW = `flex h-10 w-full items-center gap-4 rounded-md px-3 text-left text-sm text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:font-semibold aria-pressed:text-white ${FOCUS}`;
 const MINI_ROW = `flex w-full flex-col items-center gap-1.5 rounded-md px-1 py-3.5 text-[10px] leading-none text-zinc-300 transition-colors hover:bg-white/[0.07] hover:text-white aria-pressed:bg-white/10 aria-pressed:text-white ${FOCUS}`;
@@ -66,6 +67,7 @@ function Group({ title, mini, children }: { title?: string; mini: boolean; child
 /** YouTube-style guide: Home, My topics, then each platform's state. Only one that needs something is marked. `mini` is the narrow icon rail. */
 export function Sidebar({ mini, isHome, customActive, statuses, sessions, now, onHome, onCustom }: SidebarProps) {
   const row = mini ? MINI_ROW : ROW;
+  const canAdd = useCanAddExtension();
   const icon = "size-6 shrink-0";
   const down = (p: Platform) => Boolean(statuses[p]?.error) && statuses[p]?.count === 0;
 
@@ -88,7 +90,8 @@ export function Sidebar({ mini, isHome, customActive, statuses, sessions, now, o
         </li>
       </Group>
       {CATEGORIES.map((category) => {
-        const platforms = PLATFORMS.filter((p) => statuses[p] && CATEGORY[p] === category);
+        // without the extension, the platforms only it reads are still listed
+        const platforms = PLATFORMS.filter((p) => (statuses[p] || (canAdd && isExtensionOnly(p))) && CATEGORY[p] === category);
         return platforms.length === 0 ? null : (
           <Group key={category} title={category} mini={mini}>
             {platforms.map((p) => {
@@ -96,8 +99,8 @@ export function Sidebar({ mini, isHome, customActive, statuses, sessions, now, o
               const s = statuses[p];
               const browser = readInBrowser(s);
               const session = isExtensionOnly(p) ? sessions[p] : undefined;
-              const mark = session?.resting ? "paused" : session?.signedIn === false ? "log in" : null;
-              const detail = session?.resting ?? (mark ? "you are not logged in there in this browser" : browser ? "Read live by your browser extension" : (s?.error ?? (s?.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading")));
+              const signedOut = session?.signedIn === false; // the Settings menu has its "Log in"
+              const detail = !s ? "Needs the extension" : (session?.resting ?? (signedOut ? "you are not logged in there in this browser" : browser ? "Read live by your browser extension" : (s.error ?? (s.updatedAt ? `Updated ${timeAgo(s.updatedAt, now)}` : "Loading"))));
               return (
                 // shown, not opened: every platform is read through Home only, a little at a time
                 <li key={p} className={mini ? MINI_STATUS : STATUS} title={`${PLATFORM_LABEL[p]}: ${detail}`}>
@@ -107,15 +110,7 @@ export function Sidebar({ mini, isHome, customActive, statuses, sessions, now, o
                   ) : (
                     <>
                       <span className="min-w-0 flex-1 truncate">{PLATFORM_LABEL[p]}</span>
-                      {mark === "log in" ? (
-                        <a href={LOGIN_URL[p as LivePlatform]} target="_blank" rel="noopener noreferrer" className={`rounded text-xs text-amber-300 underline underline-offset-4 ${FOCUS}`}>
-                          log in
-                        </a>
-                      ) : mark ? (
-                        <span className="text-xs text-amber-300">{mark}</span>
-                      ) : (
-                        down(p) && <span className="text-xs text-live">retrying</span>
-                      )}
+                      {session?.resting ? <span className="text-xs text-amber-300">paused</span> : down(p) && <span className="text-xs text-live">retrying</span>}
                     </>
                   )}
                 </li>

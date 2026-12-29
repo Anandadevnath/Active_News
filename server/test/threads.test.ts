@@ -20,7 +20,16 @@ describe("Threads", () => {
     expect(() => parseThreadsPage("<html>Log in</html>")).toThrow("no posts");
   });
 
+  it("asks for the recent posts, on one page, when the newest are wanted", async () => {
+    fetchText.mockReset().mockResolvedValue(results(post));
+    expect(await searchThreads("chess", 0, "latest")).toHaveLength(1);
+    expect(fetchText.mock.calls[0]![0]).toBe("https://www.threads.com/search?q=chess&serp_type=default&filter=recent");
+    expect(await searchThreads("chess", 1, "latest")).toEqual([]);
+    expect(fetchText).toHaveBeenCalledTimes(1);
+  });
+
   it("pages a search through its tabs, then ends", async () => {
+    fetchText.mockClear();
     fetchText.mockResolvedValue(results(post));
     expect(await searchThreads("chess", 2)).toHaveLength(1);
     expect(fetchText.mock.calls[0]![0]).toBe("https://www.threads.com/search?q=chess&serp_type=tags");

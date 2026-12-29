@@ -49,7 +49,7 @@ const SOURCES: Record<Platform, SourceDef> = {
   news: { fetch: fetchNews, search: searchNews, orders: ["latest"], intervalMs: 5 * MINUTE }, // Google News RSS, spaced 2 s apart
   trends: { fetch: fetchTrends, search: searchTrends, intervalMs: 10 * MINUTE }, // one country per page
   substack: { fetch: fetchSubstack, search: searchSubstack, orders: ["latest"], intervalMs: 15 * MINUTE },
-  threads: { fetch: fetchThreads, search: searchThreads, intervalMs: 5 * MINUTE, retryMs: 5 * MINUTE }, // signed-out pages, spaced 1.5 s
+  threads: { fetch: fetchThreads, search: searchThreads, orders: ["latest"], intervalMs: 5 * MINUTE, retryMs: 5 * MINUTE }, // signed-out pages, spaced 1.5 s
   devto: { fetch: fetchDevTo, search: searchDevTo, orders: ["latest", "top"], intervalMs: 2 * MINUTE }, // ~7 new articles a minute
 };
 
