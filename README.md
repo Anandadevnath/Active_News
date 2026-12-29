@@ -17,11 +17,11 @@ Active News merges 16 platforms into one endless page, ranks every story by how 
 
 **[Open the live site](https://active-news.vercel.app)**
 
-[Features](#features) · [Quick start](#quick-start) · [Platforms](#platforms) · [How it works](#how-it-works) · [API](#api) · [Configuration](#configuration) · [Browser extension](#browser-extension) · [Deployment](#deployment) · [Known limits](#known-limits)
+[Screenshots](#screenshots) · [Features](#features) · [Quick start](#quick-start) · [Platforms](#platforms) · [How it works](#how-it-works) · [API](#api) · [Configuration](#configuration) · [Browser extension](#browser-extension) · [Deployment](#deployment) · [Known limits](#known-limits)
 
 <br />
 
-<img src="docs/feed.png" alt="Active News: search results for “supermoon” from Instagram, Lemmy, Mastodon, Bluesky and Substack in one dark grid, with the platform sidebar, type filters and sort orders" width="900" />
+<img src="docs/feed.png" alt="The Active News home feed: a sidebar of platforms, sort orders, a grid of story cards and a Rising now shelf" width="900" />
 
 </div>
 
@@ -34,6 +34,19 @@ News, videos and discussions are spread over many sites. Active News puts them o
 - **11 platforms work at once, without a login or an API key.** A small server reads YouTube, Hacker News, 4chan, Bluesky, Mastodon, Lemmy, news sites, Google Trends, Substack, DEV and Threads.
 - **5 more come through your own browser.** X, Instagram, Facebook, Quora and Reddit need a login, so an optional [browser extension](#browser-extension) reads them with your accounts. The server never sees those logins.
 - **There is nothing to sign up for.** Your topics, hidden sources, recent searches and seen stories are saved only in your browser.
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%" valign="top"><img src="docs/search.png" alt="Search results for “space telescope” from news sites, Substack, Hacker News and YouTube" /><br /><sub><b>Search everything</b>: one query, every platform.</sub></td>
+<td width="50%" valign="top"><img src="docs/story.png" alt="A story open inside the site, with more stories under it and an Up next list beside it" /><br /><sub><b>Read in place</b>: the story, more stories under it, Up next beside it.</sub></td>
+</tr>
+<tr>
+<td width="50%" valign="top"><img src="docs/topics.png" alt="The topic picker with Tech, AI and Science &amp; space chosen" /><br /><sub><b>My topics</b>: a feed from the interests you pick.</sub></td>
+<td width="50%" valign="top" align="center"><img src="docs/phone.png" alt="The feed on a phone, with a bottom bar for Home, Topics and Search" width="260" /><br /><sub><b>On a phone</b>: one column and a bottom bar.</sub></td>
+</tr>
+</table>
 
 ## Features
 
@@ -62,18 +75,17 @@ Five orders work in the feed and in search:
 | **Most discussed** | The most comments and replies |
 | **Latest** | The newest stories |
 
-A platform's tab offers only the orders its data supports. YouTube gives no comment counts, for example, so it has no Most discussed.
-
 ### Reading
 
-- **Stories open inside the site** with their full text, the linked article and more to read next. Comments are shown for Hacker News, Bluesky, Mastodon, Lemmy, 4chan and YouTube.
+- **Stories open inside the site** with their full text, the linked article, more stories under it and an Up next list beside it. Comments are shown for Hacker News, Bluesky, Mastodon, Lemmy, 4chan and YouTube.
 - **Videos play in the page**: YouTube, and video files from 4chan, Mastodon, Lemmy, X, Instagram and Facebook. Resting the mouse on a card previews its video.
 - **Every card shows what the platform has**: a video, the article's picture, or the post's own text.
 
 ### Yours, without an account
 
-- **My topics** builds a feed from the interests you pick.
-- **All, Videos or Posts** filters by type, and the sidebar picks one platform.
+- **My topics** builds a feed from the interests you pick. Home stays the normal feed, and removing a topic tag also removes it from your saved topics.
+- **Back, Forward and reload** keep your place: the sort order, the type filter, the search and the topics on screen.
+- **All, Videos or Posts** filters by type. The sidebar shows how each platform is doing.
 - **Hide** an author or a whole platform from a card's menu, and bring it back in Settings.
 - **Fresh on every visit.** Each visit shuffles stories of similar heat, and Hot leaves out stories you have seen in the last 12 hours. The other orders always show everything.
 
@@ -109,6 +121,38 @@ Open **http://localhost:3000**. The API runs on http://127.0.0.1:4000.
 | `npm run pack:extension` | Rebuilds the X request signer and packs `web/public/active-news-extension.zip`, the file the site's Download button serves |
 
 ## Platforms
+
+```mermaid
+flowchart LR
+  subgraph S["Social"]
+    YT[YouTube]
+    BS[Bluesky]
+    MA[Mastodon]
+    TH[Threads]
+  end
+  subgraph F["Forums"]
+    HN[Hacker News]
+    CH[4chan]
+    LE[Lemmy]
+  end
+  subgraph N["News and blogs"]
+    NS[News sites]
+    GT[Google Trends]
+    SU[Substack]
+    DV[DEV]
+  end
+  subgraph L["Your logins, by extension"]
+    X[X]
+    IG[Instagram]
+    FB[Facebook]
+    QU[Quora]
+    RD[Reddit]
+  end
+  S --> FEED((One live feed))
+  F --> FEED
+  N --> FEED
+  L -.-> FEED
+```
 
 | Platform | Read by | Refreshed | Login |
 |---|---|---|---|
@@ -151,7 +195,7 @@ For a private setup, the server can also read X and Instagram itself: see [Confi
 | Threads | The signed-out home page plus two interests at a time | One page of Threads' own search |
 | X | Your "For you" timeline (Latest: "Following"), then the newest posts of 15 interest Lists | X's own search |
 | Instagram | Your home feed with its suggested posts, without ads (Latest: "Following"); if it is empty, the accounts listed in [`instagram.js`](extension/instagram.js) | Instagram's post search |
-| Facebook | Your home feed with its reels; **Videos** shows your Reels tab, which has no end | Facebook's post search |
+| Facebook | Your home feed with its reels | Facebook's post search |
 | Quora | Your home feed | Quora's answer search |
 | Reddit | Your home feed (Latest: its newest posts) | Reddit's post search |
 
@@ -338,7 +382,7 @@ These cookies are as good as a password. Keep them out of commits, screenshots a
 
 ## Browser extension
 
-X, Instagram, Facebook, Quora and Reddit ban accounts that read for many people. The [`extension/`](extension) folder therefore holds a small extension for Chrome, Brave, Edge and other Chromium browsers that reads them in each reader's own browser, with that reader's own logins. It also fills the YouTube tab with your own home feed.
+X, Instagram, Facebook, Quora and Reddit ban accounts that read for many people. The [`extension/`](extension) folder therefore holds a small extension for Chrome, Brave, Edge and other Chromium browsers that reads them in each reader's own browser, with that reader's own logins. It also adds your own YouTube home feed.
 
 It is optional. Visitors on a computer see a popup that offers it and can skip it; every other platform works without it. The server's feed shows at once and the extension's posts join as they arrive, so it never slows the first screen.
 
@@ -353,7 +397,7 @@ It is optional. Visitors on a computer see a popup that offers it and can skip i
 4. In the same browser, sign in to the platforms you want: x.com, instagram.com, facebook.com, quora.com, reddit.com, youtube.com.
 5. Reload Active News.
 
-If a tab shows an error, open the extension's **service worker** link on `chrome://extensions` to see why.
+If a platform shows an error, open the extension's **service worker** link on `chrome://extensions` to see why.
 
 ### How it protects your accounts
 
@@ -449,14 +493,13 @@ Choose New → Web Service with:
 ## Known limits
 
 - **Automated reading is against some platforms' rules.** Quora does not allow it, Reddit does not without approval, and reading X with your session cookies goes against its terms. These accounts can be limited or banned.
-- **Platforms change.** Instagram, X, Facebook, Quora and Reddit are read the way their own web apps do it, so a change on their side can break a tab until the code follows. Quora, for example, then shows `PersistedQueryNotFound`.
+- **Platforms change.** Instagram, X, Facebook, Quora and Reddit are read the way their own web apps do it, so a change on their side can break a platform until the code follows. Quora, for example, then shows `PersistedQueryNotFound`.
 - **Phones** cannot install the extension, so they show no Facebook, Quora or Reddit, and X or Instagram only when the server's owner turned them on.
 - **News search** uses Google News: its cards have no picture, and their links open through news.google.com. After Google's rate limit (429), news search rests for 2 minutes.
 - **Mastodon** needs a login for full-text search, so search reads hashtags. A post about the topic without a matching hashtag is not found.
 - **Bluesky** videos cannot play in the page without a player library, so their cards show a picture and open the post.
 - **4chan** archives cover 42 of the 53 work-safe boards. The others, such as /tv/, /sp/ and /x/, are searched in live threads only. The archives are run by volunteers and sometimes answer slowly.
 - **YouTube** results lean toward the region and language of the server's address.
-- **Threads** is not included: it blocks automated readers, and the ways around that break its rules or need a paid API.
 
 <details>
 <summary><b>Reading X and Instagram on your own server</b></summary>
