@@ -26,7 +26,7 @@ function UpNextCard({ item }: { item: NewsItem }) {
   const age = useAge(item.publishedAt);
   const meta = [metricsText(item).split(" · ")[0], age].filter(Boolean).join(" · ");
   return (
-    <li>
+    <li className="slide-in">
       <a href={storyHref(item)} onClick={(e) => openStory(item, e)} className={`group flex gap-2 rounded-lg @xl:flex-col ${FOCUS}`}>
         <span className="relative aspect-video w-28 shrink-0 overflow-hidden rounded-lg bg-white/[0.06] @xl:w-full @xl:rounded-xl">
           <StoryPicture item={item} className="size-full object-cover" logo="size-9" />

@@ -17,7 +17,13 @@
     to { translate: 300% 0; }
   }
 
-  --color-ink: #000000;
+  /* squarer corners than Tailwind's own; circles (rounded-full) stay */
+ --radius-md: 0.25rem;
+ --radius-lg: 0.25rem;
+ --radius-xl: 0.375rem;
+ --radius-2xl: 0.5rem;
+
+ --color-ink: #000000;
   --color-live: #ff453a;
   --color-rising: #34d399;
 
@@ -37,4 +43,18 @@
   --color-substack: #e8794a;
   --color-devto: #6c7bff;
   --color-threads: #d4d4d8;
+}
+
+/* a card slides up as it is scrolled into view; a browser without scroll timelines just shows it */
+@utility slide-in {
+ @supports (animation-timeline: view()) {
+  @media (prefers-reduced-motion: no-preference) {
+   animation: slide-in linear both;
+   animation-timeline: view();
+   animation-range: entry 0% entry 45%;
+  }
+ }
+}
+@keyframes slide-in {
+ from { opacity: 0; translate: 0 2.5rem; }
 }
