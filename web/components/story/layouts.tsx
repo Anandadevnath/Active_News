@@ -187,7 +187,7 @@ function FacebookPost(props: LayoutProps) {
     <Split
       aside={props.aside}
       head={
-        <div className="rounded-t-lg bg-zinc-900 p-4">
+        <div data-card className="rounded-t-lg bg-zinc-900 p-4">
           <Author {...props} below={[age, "Facebook"].filter(Boolean).join(" · ")} />
           <h1 className="sr-only">{item?.title || waiting(props)}</h1>
           <Paragraphs text={textOf(props) ?? item?.title ?? waiting(props)} className="mt-3 text-[15px] leading-normal text-zinc-100" />
@@ -271,7 +271,7 @@ function RedditLayout(props: LayoutProps) {
     <Split
       aside={props.aside}
       head={
-        <div className="rounded-t-lg bg-zinc-900 p-4">
+        <div data-card className="rounded-t-lg bg-zinc-900 p-4">
           <div className="flex items-center gap-3">
             <ProfileLink item={item} className="shrink-0 rounded-full" tabIndex={-1} aria-hidden>
               {item ? <PlatformAvatar item={item} className="size-10" /> : <Avatar name={community ?? ""} className="size-10" />}

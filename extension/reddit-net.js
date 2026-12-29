@@ -52,23 +52,6 @@ export async function redditSearch({ query, sort, after = null }) {
   return { ...(await redditSearch({ query, sort: "hot" })), after: null }; // nobody posted on it today: one page of its best matches
 }
 
-/** The comments of one post. Their page is a part of a page, without the signed-in mark the others are checked for. */
-export async function redditReplies({ url }) {
-  const thread = redditThread(url);
-  if (!thread) throw new Error("bad Reddit post address");
-  const who = await account("reddit");
-  return cached(`reddit:replies:${who}:${thread}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
-    const send = async (signal) => {
-      const res = await fetch(thread, { credentials: "include", signal, headers: { accept: "text/html" } });
-      return { ok: res.ok, status: res.status, html: await res.text() };
-    };
-    const page = await queue(() => ask("reddit", send, ({ status, html }) => (status === 403 || isSecurityCheck(html) ? "check" : null)));
-    const comments = parseReplies(page.html);
-    const text = await readPage(url).then(redditBody, () => null); // the feed had only the start of the post
-    return { text, images: [], comments };
-  });
-}
-
 /** A part of a page, as "load more" answers: without the signed-in mark the whole pages are checked for. */
 async function readPart(url) {
   const send = async (signal) => {
@@ -76,6 +59,18 @@ async function readPart(url) {
     return { ok: res.ok, status: res.status, html: await res.text() };
   };
   return (await queue(() => ask("reddit", send, ({ status, html }) => (status === 403 || isSecurityCheck(html) ? "check" : null)))).html;
+}
+
+/** The comments of one post. Their page is a part of a page, without the signed-in mark the others are checked for. */
+export async function redditReplies({ url }) {
+  const thread = redditThread(url);
+  if (!thread) throw new Error("bad Reddit post address");
+  const who = await account("reddit");
+  return cached(`reddit:replies:${who}:${thread}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+    const comments = parseReplies(await readPart(thread));
+    const text = await readPage(url).then(redditBody, () => null); // the feed had only the start of the post
+    return { text, images: [], comments };
+  });
 }
 
 const moreOf = (html) => [...parseHTML(html).document.querySelectorAll("faceplate-partial[src]")].map((p) => p.getAttribute("src")).find(redditMore) ?? null;

@@ -167,7 +167,8 @@ function Stories({ current, lead }: { current: string; lead?: ReactNode }) {
     <>
       <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_400px]">
         <div className="@container min-w-0">
-          <div className="rounded-xl bg-zinc-950 p-4 ring-1 ring-white/10 sm:p-6">{lead}</div>
+          {/* Facebook's and Reddit's posts are cards already: no frame round those */}
+          <div className="rounded-xl bg-zinc-950 p-4 ring-1 ring-white/10 sm:p-6 has-[[data-card]]:bg-transparent has-[[data-card]]:p-0 has-[[data-card]]:ring-0 sm:has-[[data-card]]:p-0">{lead}</div>
           <h2 className="mt-8 mb-3 text-sm font-semibold text-zinc-100">More stories</h2>
           {list(true, wide)}
         </div>
