@@ -58,11 +58,13 @@ export function parseIgMedia(m) {
   const views = m.play_count ?? m.view_count;
   if (views) metrics.views = views;
   const seconds = takenAt(m);
+  const avatar = https(m.user?.profile_pic_url ?? m.owner?.profile_pic_url);
   return {
     platform: "instagram",
     title,
     url: `https://www.instagram.com/${reel ? "reel" : "p"}/${code}/`,
     author: author ? `@${author}` : "",
+    ...(avatar && { avatar }),
     description: caption && caption !== title ? clip(caption) : "",
     publishedAt: seconds ? new Date(seconds * 1000).toISOString() : null,
     discussionUrl: null,

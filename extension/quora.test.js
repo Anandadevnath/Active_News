@@ -77,3 +77,10 @@ test("cursors, form key, sign-in page, request bodies and Quora's errors", () =>
   assert.deepEqual(firstLine('{"data":{"a":1}}\n{"label":"x"}'), { data: { a: 1 } });
   assert.throws(() => firstLine('{"data":null,"errors":[{"message":"PersistedQueryNotFound"}]}'), /Quora: PersistedQueryNotFound/);
 });
+
+test("a post carries its author's picture, none for an anonymous one", () => {
+  const names = [{ givenName: "Jo" }];
+  const picture = "https://qph.cf2.quoracdn.net/main-thumb-1";
+  assert.equal(parseEntry(post({ author: { names, profileImageUrl: picture } })).avatar, picture);
+  assert.equal(parseEntry(post({ author: { isAnon: true, names, profileImageUrl: picture } })).avatar, undefined);
+});

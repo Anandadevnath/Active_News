@@ -1,6 +1,7 @@
-import { LIVE, extensionSearch, hasExtension, hasServerFeed, isExtensionOnly, reachedByExtension, type LivePlatform } from "./extension";
+import { LIVE, extensionProfile, extensionSearch, readsProfiles, hasExtension, hasServerFeed, isExtensionOnly, reachedByExtension, type LivePlatform } from "./extension";
 import { errorText } from "./format";
 import { hiddenKeys } from "./hidden";
+import type { ProfileOf } from "./story";
 import { PLATFORMS, postOrder, type FeedPage, type Filter, type Kind, type NewsItem, type Platform, type SearchPage, type Sort, type Story, type SuggestPage } from "./types";
 
 export const API_URL = process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:4000";
@@ -127,4 +128,30 @@ export function suggestNews(query: string, filter: Filter, signal?: AbortSignal)
 /** A story's full text, linked article and discussion; `discussion` lets the server find a search result that is not in its pool. */
 export function getStory(platform: Platform, url: string, discussion: string | null, signal?: AbortSignal): Promise<Story> {
   return request<Story>("/api/story", { platform, url, ...(discussion ? { discussion } : {}) }, signal);
+}
+
+export interface ProfilePage {
+  name: string;
+  avatar?: string;
+  items: NewsItem[];
+  hasMore: boolean;
+}
+
+const profileCursors = new Map<string, (string | null)[]>(); // profile -> where each of its pages starts, as the extension told
+
+/** One page of the posts of whoever posted the story at `url`: from the reader's extension where only a login reads them, else from the server. */
+export async function getProfile({ platform, url, author }: ProfileOf, page: number, signal?: AbortSignal): Promise<ProfilePage> {
+  if (platform !== "youtube" && LIVE.includes(platform as LivePlatform)) {
+    if (!readsProfiles(platform)) throw new Error("Add or update the Active News extension, then reload this page to see this profile.");
+    const key = `${platform}\u0000${url}`;
+    const starts = page === 0 ? [null] : (profileCursors.get(key) ?? [null]);
+    const found = await extensionProfile(platform, url, author, starts[page] ?? null);
+    starts[page + 1] = found.after;
+    profileCursors.set(key, starts);
+    const name = author.split(" · ").at(-1) ?? author; // Reddit: "r/sub · u/name"
+    // a repost carries its own writer's picture
+    const own = platform === "reddit" ? undefined : found.items.find((i) => i.author === author);
+    return { name, avatar: own?.avatar, items: found.items, hasMore: found.after !== null && found.items.length > 0 };
+  }
+  return getJson<ProfilePage>("/api/profile", { platform, url, author, page: String(page) }, signal);
 }

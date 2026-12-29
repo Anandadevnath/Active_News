@@ -24,8 +24,8 @@ export interface IgMedia {
   is_video?: boolean;
   carousel_media?: IgMedia[];
   edge_sidecar_to_children?: { edges?: { node?: IgMedia }[] };
-  user?: { username?: string; full_name?: string } | null;
-  owner?: { username?: string; full_name?: string } | null;
+  user?: { username?: string; full_name?: string; profile_pic_url?: string } | null;
+  owner?: { username?: string; full_name?: string; profile_pic_url?: string } | null;
   caption?: { text?: string | null } | null;
   edge_media_to_caption?: { edges?: { node?: { text?: string | null } }[] };
   taken_at?: number;
@@ -87,11 +87,13 @@ export function parseIgMedia(m: IgMedia): RawItem | null {
   if (comments) metrics.comments = comments;
   const views = m.play_count ?? m.view_count;
   if (views) metrics.views = views;
+  const avatar = m.user?.profile_pic_url ?? m.owner?.profile_pic_url;
   return {
     platform: "instagram",
     title,
     url: `https://www.instagram.com/${reel ? "reel" : "p"}/${code}/`,
     author: author ? `@${author}` : "",
+    ...(avatar?.startsWith("https://") && { avatar }),
     description: caption && caption !== title ? clip(caption) : "",
     publishedAt: epochIso(takenAt(m)),
     discussionUrl: null,

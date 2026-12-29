@@ -2,6 +2,7 @@
 // Read-only: nothing is posted, liked or followed. The home page holds one batch of posts, and the server's follow it. A search asks the web app's own API page by page, as for Facebook; the search page's tabs stand in when that brings nothing.
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, Resting, SignedOut, ask, cached, keepFor, cookie, signedIn, spacedQueue } from "./guard.js";
+import { handleOf } from "./profile.js";
 import { webTokens } from "./facebook.js";
 import { threadsPost, threadsReplies as parseReplies } from "./replies.js";
 import { GRAPHQL, SEARCH_QUERY, WEB, graphqlItems, isLoggedIn, pageItems, searchBody } from "./threads.js";
@@ -75,4 +76,12 @@ export async function threadsReplies({ url }) {
   if (!code) throw new Error("bad Threads post address");
   const who = await signedIn("threads");
   return cached(`threads:replies:${who}:${code}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => ({ images: [], ...parseReplies(await readPage(new URL(url).pathname), code) }));
+}
+
+/** The posts on an account's own page; it holds one batch. */
+export async function threadsProfile({ author }) {
+  const handle = handleOf(author);
+  if (!handle) throw new Error("bad Threads profile address");
+  const who = await signedIn("threads");
+  return cached(`threads:profile:${who}:${handle}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => ({ items: pageItems(await readPage(`/@${handle}`)), after: null }));
 }

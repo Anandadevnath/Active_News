@@ -108,6 +108,7 @@ export function parseEntry(entry) {
   const text = body.text || body.snippet;
   const author = authorName(entry.author);
   const title = clip(richText(entry.question?.title ?? entry.title).text || text, 140) || (author ? `${author} on Quora` : "Quora post");
+  const picture = entry.author?.isAnon ? null : entry.author?.profileImageUrl;
   const metrics = {};
   if (entry.numUpvotes) metrics.score = entry.numUpvotes;
   if (entry.numDisplayComments) metrics.comments = entry.numDisplayComments;
@@ -118,6 +119,7 @@ export function parseEntry(entry) {
     title,
     url,
     author,
+    ...(typeof picture === "string" && picture.startsWith("https://") && { avatar: picture }),
     description: description === title ? "" : description,
     publishedAt: Number.isFinite(entry.creationTime) ? new Date(entry.creationTime / 1000).toISOString() : null, // microseconds
     discussionUrl: null,

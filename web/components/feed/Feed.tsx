@@ -7,7 +7,7 @@ import { LIVE, readingOwn, useHasExtension, useSessions, withExtensionPlatforms 
 import { hiddenKeys } from "@/lib/hidden";
 import { dropViews, prefetchView, slowNet, type CachedView } from "@/lib/cache";
 import { smoothScroll } from "@/lib/format";
-import { useOpenStory } from "@/lib/story";
+import { useOpenProfile, useOpenStory } from "@/lib/story";
 import { useViewHistory } from "@/lib/useViewHistory";
 import { toast } from "@/lib/toast";
 import { PLATFORM_LABEL, TOPICS, fixHint, sortsFor, type Filter, type Kind, type Platform, type Sort } from "@/lib/types";
@@ -30,6 +30,7 @@ import { Wordmark } from "@/components/Wordmark";
 // its own bundle, fetched once the page is idle, so the first story opens without waiting for it
 const loadStoryView = () => import("@/components/story/StoryView").then((m) => m.StoryView);
 const StoryView = dynamic(loadStoryView);
+const ProfileView = dynamic(() => import("@/components/story/ProfileView").then((m) => m.ProfileView));
 const IDLE_PRELOAD_MS = 3000; // after the first pictures: they matter more
 
 const WIDE_GUIDE ="(min-width: 64rem)"; // Tailwind `lg`: the guide is docked from here up, a drawer below
@@ -77,6 +78,7 @@ export function Feed({ first }: { first: CachedView | null }) {
   const drawer = useRef<HTMLDialogElement>(null);
   const customDialog = useRef<HTMLDialogElement>(null);
   const story = useOpenStory();
+  const profile = useOpenProfile();
   const searchBox = useRef<HTMLInputElement>(null);
   const now = useNow();
   const changeView = useViewHistory({ filter, sort: pickedSort, kind, query: topics.length > 0 ? "" : query, topics }, (v) => {
@@ -351,6 +353,7 @@ export function Feed({ first }: { first: CachedView | null }) {
       />
 
       {story && <StoryView key={story.url} open={story} />}
+      {profile && <ProfileView key={profile.url} who={profile} />}
       <Toaster />
     </>
   );

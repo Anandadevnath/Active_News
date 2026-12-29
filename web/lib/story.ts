@@ -2,6 +2,7 @@
 
 import { useSyncExternalStore, type MouseEvent } from "react";
 
+import { readsProfiles } from "./extension";
 import { PLATFORMS, type NewsItem, type Platform } from "./types";
 
 /** Which story the page shows over the feed, read from the address so it can be shared and survives a reload. */
@@ -28,6 +29,56 @@ export function openStory(item: NewsItem, e: MouseEvent, hash = ""): void {
   cards.set(item.url, item);
   history.pushState({ story: true }, "", storyHref(item) + hash);
   dispatchEvent(new Event(CHANGE));
+}
+
+/** Whose posts a profile page lists: told by one of their posts. */
+export interface ProfileOf {
+  platform: Platform;
+  url: string; // that post's own page
+  author: string;
+}
+
+const PROFILES: readonly Platform[] = ["youtube", "bluesky", "mastodon", "devto", "hackernews", "lemmy", "substack"];
+
+// read by the extension, with the reader's own login
+const EXTENSION_PROFILES: readonly Platform[] = ["x", "instagram", "reddit", "facebook", "threads", "quora"];
+
+/** Null where the platform has no profile page here, or the post names nobody. */
+export function profileOf(item: NewsItem | null): ProfileOf | null {
+  if (!item || !item.author) return null;
+  // a reel's or a group's link names no profile
+  if (item.platform === "facebook" && /facebook\.com\/(watch|reel|reels|groups|share|photo|events|\d+)\b/.test(item.url)) return null;
+  if (item.platform === "quora" && !/quora\.com\/(profile\/|[^?#]*\/answer\/)/.test(item.url)) return null;
+  return PROFILES.includes(item.platform) || readsProfiles(item.platform) ? { platform: item.platform, url: item.platform === "youtube" || item.platform === "substack" ? item.url : (item.discussionUrl ?? item.url), author: item.author } : null;
+}
+
+/** Whether the link stands only where the extension is: the server's HTML has none, so it waits for hydration. */
+export const needsExtension = (platform: Platform) => EXTENSION_PROFILES.includes(platform);
+
+export const profileHref = ({ platform, url, author }: ProfileOf) => `/?${new URLSearchParams({ profile: platform, url, author })}`;
+
+export function openProfile(who: ProfileOf, e: MouseEvent): void {
+  if (e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  e.preventDefault();
+  history.pushState({ story: true }, "", profileHref(who));
+  dispatchEvent(new Event(CHANGE));
+}
+
+let shown: { search: string; who: ProfileOf | null } = { search: "", who: null };
+
+function readProfile(): ProfileOf | null {
+  const search = location.search;
+  if (search === shown.search) return shown.who;
+  const q = new URLSearchParams(search);
+  const platform = q.get("profile") as Platform | null;
+  const url = q.get("url");
+  const who = platform && url && (PROFILES.includes(platform) || EXTENSION_PROFILES.includes(platform)) && /^https?:\/\//.test(url) ? { platform, url, author: q.get("author") ?? "" } : null;
+  shown = { search, who };
+  return who;
+}
+
+export function useOpenProfile(): ProfileOf | null {
+  return useSyncExternalStore(subscribe, readProfile, () => null);
 }
 
 /** Back to the feed: the browser's Back when the story was opened here, else drop it from the address. */

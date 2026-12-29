@@ -45,7 +45,7 @@ export function parseDevArticle(a: DevArticle): RawItem | null {
   });
 }
 
-const articles = (path: string) => fetchJson<DevArticle[]>(`https://dev.to/api/articles${path}`);
+export const articles = (path: string) => fetchJson<DevArticle[]>(`https://dev.to/api/articles${path}`);
 
 /** cursor null (live refresh) = page 1 plus today's top articles and the newest ones; cursor n = page n. */
 export async function fetchDevTo(cursor: string | null): Promise<Page> {

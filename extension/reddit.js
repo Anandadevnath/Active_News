@@ -48,6 +48,10 @@ export const isSecurityCheck = (html) => /<title>[^<]*Prove your humanity/i.test
 const text = (el) => (el?.textContent ?? "").replace(/\s+/g, " ").trim();
 const picture = (el) => [...el.querySelectorAll("img, faceplate-img")].map((i) => i.getAttribute("src") ?? "").find((src) => PICTURE_RE.test(src)) ?? null;
 
+// the community's (or a profile's) icon on the card, Reddit's picture for a post
+const ICON_RE = /^https:\/\/(styles|b\.thumbs|a\.thumbs|www)\.(redditmedia|redditstatic)\.com\/.*(communityIcon|profileIcon|avatar)/;
+const icon = (el) => [el.getAttribute("icon"), ...[...el.querySelectorAll("img, faceplate-img")].map((i) => i.getAttribute("src"))].find((src) => ICON_RE.test(src ?? "")) ?? null;
+
 function isoTime(value) {
   const ms = Date.parse((value ?? "").replace(/\+0000$/, "Z"));
   return Number.isNaN(ms) ? null : new Date(ms).toISOString();
@@ -74,11 +78,11 @@ function videoOf(post, href) {
   return typeof url === "string" && url.startsWith("https://packaged-media.redd.it/") ? { kind: "file", url } : null;
 }
 
-function story({ title, link, permalink, author, description, publishedAt, video, thumbnail, score, comments }) {
+function story({ title, link, permalink, author, avatar, description, publishedAt, video, thumbnail, score, comments }) {
   const metrics = {};
   if (score) metrics.score = score;
   if (comments) metrics.comments = comments;
-  return { platform: "reddit", title: clip(title, 300), url: link ?? permalink, author, description: clip(description), publishedAt, discussionUrl: permalink, video, thumbnail, metrics };
+  return { platform: "reddit", title: clip(title, 300), url: link ?? permalink, author, ...(avatar && { avatar }), description: clip(description), publishedAt, discussionUrl: permalink, video, thumbnail, metrics };
 }
 
 /** One feed card; null for adult, promoted and removed posts. */
@@ -94,6 +98,7 @@ function parsePost(post) {
     link: attr("post-type") === "link" && /^https:\/\//.test(href ?? "") ? href : null,
     permalink,
     author: `${attr("subreddit-prefixed-name") ?? ""} · u/${attr("author") ?? ""}`,
+    avatar: icon(post),
     description: text(post.querySelector('[slot="text-body"]')),
     publishedAt: isoTime(attr("created-timestamp")),
     video,
@@ -116,6 +121,7 @@ function parseResult(unit) {
     link: null,
     permalink,
     author: about?.subreddit?.name ? `r/${about.subreddit.name}` : "",
+    avatar: icon(unit),
     description: about?.search?.snippet ?? "",
     publishedAt: isoTime(unit.querySelector("faceplate-timeago")?.getAttribute("ts")),
     video: null,

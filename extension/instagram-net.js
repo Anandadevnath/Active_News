@@ -2,6 +2,7 @@
 // Read-only: nothing is posted, liked or followed. Request shapes mirror server/src/sources/instagram.ts.
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, forget, keepFor, newestOr, signedIn, spacedQueue } from "./guard.js";
+import { handleOf } from "./profile.js";
 import { GRAPHQL, HOME_QUERY, HOME_URL, IG_APP_ID, INSTAGRAM_ACCOUNTS, PROFILE_POSTS_QUERY, SEARCH_QUERY, WEB, feedItems, firstScreen, homeBody, homeItems, nextFeedCursor, onTopic, parseFeedCursor, keywordItems, keywordRequest, parseHomeCursor, parseKeywordCursor, parseSearchCursor, profileBody, searchAccounts, searchBody, webTokens } from "./instagram.js";
 
 const GAP_MS = 2_000; // Instagram answers bursts with a checkpoint: one request at a time, spaced
@@ -147,4 +148,16 @@ export async function instagramSearch({ query, after = null }) {
     if (position.after) throw err; // a later page of a working search: report it
   }
   return accountSearch(who, csrf, t, topic.toLowerCase(), 0); // post search empty or failing: the topic's accounts instead
+}
+
+/** One account's own posts, as its profile tab lists them. */
+export async function instagramProfile({ author, after = null }) {
+  const username = handleOf(author);
+  if (!username || (after !== null && !/^[A-Za-z0-9+/=_-]{1,400}$/.test(after))) throw new Error("bad Instagram profile address");
+  const { who, csrf } = await session();
+  return cached(`ig:profile:${who}:${username}:${after ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+    const t = await tokens(who);
+    const page = feedItems(await graphql(csrf, t, PROFILE_POSTS_QUERY, profileBody(t, username, after)));
+    return { items: page.items, after: page.next };
+  });
 }

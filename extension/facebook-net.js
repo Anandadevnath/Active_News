@@ -2,6 +2,7 @@
 // Read-only: nothing is posted, liked or followed.
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, forget, keepFor, signedIn, spacedQueue } from "./guard.js";
+import { FACEBOOK_TIMELINE_DOC, FACEBOOK_TIMELINE_QUERY, facebookPage, facebookPageItems, facebookTimeline, facebookTimelinePage } from "./profile.js";
 import { FEED_QUERY, GRAPHQL, REELS_QUERY, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, parseCursor, reelItems, reelsBody, searchBody, searchItems, webTokens } from "./facebook.js";
 
 const GAP_MS = 2_000;
@@ -77,5 +78,26 @@ export async function facebookSearch({ query, after = null }) {
   return cached(`fb:search:${who}:${topic.toLowerCase()}:${cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const page = searchItems(await graphql(t, SEARCH_QUERY, searchBody(t, userId, topic, cursor, sessionId)));
     return { items: page.items, after: page.next };
+  });
+}
+
+/** Somebody's own timeline, newest first, paged by the query their page itself scrolls with. */
+export async function facebookProfile({ url, after = null }) {
+  const page = facebookPage(url);
+  if (!page || (after !== null && !/^\S{1,8000}$/.test(after))) throw new Error("This post's link does not name a Facebook profile");
+  const { who, t } = await session();
+  const start = await cached(`fb:timeline:${who}:${page}`, TOKEN_TTL_MS, async () => {
+    const html = await (await request(page, { headers: { accept: "text/html" } })).text();
+    return { variables: facebookTimeline(html), items: facebookPageItems(html) };
+  });
+  // a page without its timeline's variables still shows what it holds
+  if (!start.variables) {
+    if (start.items.length === 0) throw new Error("No posts could be read from this Facebook page");
+    return { items: start.items, after: null };
+  }
+  return cached(`fb:profile:${who}:${page}:${after ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), () => {
+    const variables = { ...start.variables, id: start.variables.userID, cursor: after, count: 3 };
+    const body = new URLSearchParams({ fb_dtsg: t.fbDtsg, lsd: t.lsd, fb_api_req_friendly_name: FACEBOOK_TIMELINE_QUERY, variables: JSON.stringify(variables), doc_id: FACEBOOK_TIMELINE_DOC });
+    return graphql(t, FACEBOOK_TIMELINE_QUERY, body.toString(), facebookTimelinePage);
   });
 }

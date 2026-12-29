@@ -1,21 +1,21 @@
 import { SignedOut, noteLogin, safeguardOn, sessions, setSafeguard } from "./guard.js";
-import { instagramFeed, instagramSearch } from "./instagram-net.js";
-import { facebookFeed, facebookSearch } from "./facebook-net.js";
-import { quoraFeed, quoraSearch } from "./quora-net.js";
-import { redditFeed, redditSearch, redditReplies } from "./reddit-net.js";
+import { instagramProfile, instagramFeed, instagramSearch } from "./instagram-net.js";
+import { facebookProfile, facebookFeed, facebookSearch } from "./facebook-net.js";
+import { quoraProfile, quoraFeed, quoraSearch } from "./quora-net.js";
+import { redditProfile, redditFeed, redditSearch, redditReplies } from "./reddit-net.js";
 import { youtubeFeed, youtubeSearch } from "./youtube-net.js";
-import { xFeed, xReplies, xSearch } from "./x-net.js";
-import { threadsFeed, threadsSearch, threadsReplies } from "./threads-net.js";
+import { xProfile, xFeed, xReplies, xSearch } from "./x-net.js";
+import { threadsProfile, threadsFeed, threadsSearch, threadsReplies } from "./threads-net.js";
 
 const MAX_QUERY = 200;
 const READERS = new Map([
-  ["x", { feed: xFeed, search: xSearch, replies: xReplies }],
-  ["instagram", { feed: instagramFeed, search: instagramSearch }],
-  ["facebook", { feed: facebookFeed, search: facebookSearch }],
-  ["quora", { feed: quoraFeed, search: quoraSearch }],
-  ["reddit", { feed: redditFeed, search: redditSearch, replies: redditReplies }],
+  ["x", { feed: xFeed, search: xSearch, replies: xReplies, profile: xProfile }],
+  ["instagram", { feed: instagramFeed, search: instagramSearch, profile: instagramProfile }],
+  ["facebook", { feed: facebookFeed, search: facebookSearch, profile: facebookProfile }],
+  ["quora", { feed: quoraFeed, search: quoraSearch, profile: quoraProfile }],
+  ["reddit", { feed: redditFeed, search: redditSearch, replies: redditReplies, profile: redditProfile }],
   ["youtube", { feed: youtubeFeed, search: youtubeSearch }],
-  ["threads", { feed: threadsFeed, search: threadsSearch, replies: threadsReplies }],
+  ["threads", { feed: threadsFeed, search: threadsSearch, replies: threadsReplies, profile: threadsProfile }],
 ]);
 
 // X, Instagram, Facebook and Quora check where a request comes from: the extension's own requests to them say they come from the
@@ -53,12 +53,16 @@ chrome.declarativeNetRequest.updateSessionRules({
   }),
 });
 
-async function read({ type, platform, query, sort, kind, after, fresh, url }) {
+async function read({ type, platform, query, sort, kind, after, fresh, url, author }) {
   const reader = READERS.get(platform);
   if (!reader) throw new Error(`unsupported platform: ${platform}`);
   if (type === "replies") {
     if (!reader.replies) throw new Error(`no replies for ${platform}`);
     return reader.replies({ url }); // the reader checks the address before anything is asked
+  }
+  if (type === "profile") {
+    if (!reader.profile) throw new Error(`no profiles for ${platform}`);
+    return reader.profile({ url, author, after: typeof after === "string" ? after : null }); // the reader builds the address itself
   }
   // the page checks for new posts every 3 min: Safeguard answers from its saved page
   if (type === "feed") return reader.feed({ after, sort, kind, fresh: fresh === true && !safeguardOn() });
@@ -79,7 +83,7 @@ async function answer(msg) {
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  if (sender.id !== chrome.runtime.id || !["search", "feed", "status", "replies"].includes(msg?.type)) return false;
+  if (sender.id !== chrome.runtime.id || !["search", "feed", "status", "replies", "profile"].includes(msg?.type)) return false;
   setSafeguard(msg.safeguard === true);
   answer(msg).then(sendResponse);
   return true; // answers asynchronously

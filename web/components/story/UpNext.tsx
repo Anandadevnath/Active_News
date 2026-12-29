@@ -19,10 +19,10 @@ const scrollerOf = (el: Element) => {
 };
 
 const UP_NEXT = 20;
-const LIST = "grid gap-3 @xl:grid-cols-2 @xl:gap-x-4 @xl:gap-y-6 @3xl:grid-cols-3"; // rows in a narrow column, cards in a wide one
+export const LIST = "grid gap-3 @xl:grid-cols-2 @xl:gap-x-4 @xl:gap-y-6 @3xl:grid-cols-3"; // rows in a narrow column, cards in a wide one
 const EMPTY_ROUNDS = 3; // pages with nothing new before the list gives up
 
-function UpNextCard({ item }: { item: NewsItem }) {
+export function UpNextCard({ item }: { item: NewsItem }) {
   const age = useAge(item.publishedAt);
   const meta = [metricsText(item).split(" · ")[0], age].filter(Boolean).join(" · ");
   return (
@@ -62,7 +62,7 @@ function deal(fresh: NewsItem[], wide: HTMLElement | null, side: HTMLElement | n
 }
 
 /** The placeholders of cards on their way. */
-function Waiting({ count }: { count: number }) {
+export function Waiting({ count }: { count: number }) {
   return (
     <ul aria-hidden="true" className={LIST}>
       {Array.from({ length: count }, (_, i) => (
@@ -86,6 +86,7 @@ function Stories({ current, lead }: { current: string; lead?: ReactNode }) {
   const [rounds, setRounds] = useState(0); // a finished page: the end is watched again
   const [done, setDone] = useState(false);
   const end = useRef<HTMLDivElement>(null);
+  const sideEnd = useRef<HTMLDivElement>(null);
   const [seed] = useState(newSeed);
   const paging = useRef({ offset: 0, empty: 0, busy: false, seen: new Set([current]) });
 
@@ -126,6 +127,8 @@ function Stories({ current, lead }: { current: string; lead?: ReactNode }) {
     // the list scrolls in its own rail where there is one, else the story page does. The large top margin: a long discussion can carry the reader past the end of this list
     const watch = new IntersectionObserver((entries) => entries.some((e) => e.isIntersecting) && void load(), { root: scrollerOf(el), rootMargin: "100000px 0px 3000px 0px" });
     watch.observe(el);
+    // beside a long post the narrow list runs out far above that foot
+    if (sideEnd.current) watch.observe(sideEnd.current);
     return () => {
       ctrl.abort();
       at.busy = false;
@@ -171,6 +174,7 @@ function Stories({ current, lead }: { current: string; lead?: ReactNode }) {
         <aside aria-label="Up next" className="@container min-w-0">
           <h2 className="mb-3 text-sm font-semibold text-zinc-100">Up next</h2>
           {list(false, side)}
+          {!done && <div ref={sideEnd} className="h-px" />}
         </aside>
       </div>
       {foot}

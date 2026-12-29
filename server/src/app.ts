@@ -4,6 +4,9 @@ import cors from "cors";
 import express, { type Express, type Request, type RequestHandler } from "express";
 
 import type { Searcher } from "./search.js";
+import { youtubeId } from "./media.js";
+import { PROFILE_PLATFORMS, loadProfile, type ProfilePlatform } from "./sources/profiles.js";
+import { loadChannel } from "./sources/youtube-channel.js";
 import { loadStory } from "./story.js";
 import type { NewsStore } from "./store.js";
 import { KINDS, PLATFORMS, SORTS, type Filter, type Kind, type NewsItem, type Platform, type Sort } from "./types.js";
@@ -19,6 +22,7 @@ const SEARCH_RATE = { windowMs: 60_000, max: 120 }; // a custom feed sends one s
 const SUGGEST_RATE = { windowMs: 60_000, max: 120 }; // suggestions never touch the platforms, only the in-memory pool
 const STORY_RATE = { windowMs: 60_000, max: 40 }; // each story page reads the platform and maybe the article
 const MAX_URL = 2_000;
+const MAX_PROFILE_PAGE = 100;
 
 class BadRequest extends Error {}
 
@@ -184,6 +188,27 @@ export function createApp(store: NewsStore, searcher: Searcher, webOrigin: strin
         rising: false,
       };
       return { ...(await loadStory(item)), item: pooled ?? null };
+    }),
+  );
+
+  app.get(
+    "/api/profile",
+    rateLimit(STORY_RATE),
+    wrap(async (req) => {
+      const platform = parseFilter(req.query.platform);
+      const url = parseUrl(req.query.url, "url");
+      const page = parseInt(req.query.page, "page", 0, MAX_PROFILE_PAGE);
+      const author = typeof req.query.author === "string" ? req.query.author.slice(0, MAX_QUERY) : "";
+      let profile;
+      if (platform === "youtube") {
+        const video = youtubeId(url);
+        if (!video) throw new BadRequest("url must be a YouTube video");
+        profile = await loadChannel(video, page);
+      } else {
+        if (!(PROFILE_PLATFORMS as readonly string[]).includes(platform)) throw new BadRequest("this platform has no profiles here");
+        profile = await loadProfile(platform as ProfilePlatform, url, author, page);
+      }
+      return { ...profile, items: profile.items.map((i) => ({ ...i, id: `${i.platform}:${i.url}`, rank: 0, heat: 0, rising: false })) };
     }),
   );
 

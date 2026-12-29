@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Active News reader",
-  "version": "0.28.0",
+  "version": "0.30.0",
   "description": "Shows your own X, Instagram, Facebook, Quora, Reddit, YouTube and Threads feeds in Active News through your browser logins. Each session token goes back only to its own site, as its web app sends it; nothing goes anywhere else.",
   "icons": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" },
   "action": { "default_icon": { "16": "icons/16.png", "32": "icons/32.png", "48": "icons/48.png", "128": "icons/128.png" } },

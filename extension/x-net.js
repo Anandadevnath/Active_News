@@ -2,6 +2,7 @@
 // posted, liked or followed. Request shapes mirror server/src/sources/x.ts.
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, ask, cached, cookie, guard, keepFor, newestOr, signedIn, spacedQueue } from "./guard.js";
+import { handleOf } from "./profile.js";
 import { ClientTransaction, parseHTML } from "./vendor/x-signer.js";
 import { API_DOC, APP_SHELL, BEARER, FALLBACK_FEATURES, FALLBACK_IDS, conversation, feedRequest, nextFeedCursor, parseFeedCursor, parseSearchCursor, queryId, repliesRequest, searchRequest, timelineItems, timelineOf } from "./x.js";
 
@@ -116,4 +117,25 @@ export async function xReplies({ url }) {
   if (!request) throw new Error("bad X post address");
   const { op, id, variables } = request;
   return cached(`x:replies:${await signedIn("x")}:${id}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => conversation(await graphql(op, variables), id));
+}
+
+/** One account's own posts, as its profile page on X lists them. */
+export async function xProfile({ author, after = null }) {
+  const handle = handleOf(author);
+  const position = parseSearchCursor(after);
+  if (!handle || !position) throw new Error("bad X profile address");
+  const who = await signedIn("x");
+  const userId = await cached(`x:user:${handle}`, DOC_TTL_MS, async () => {
+    const id = (await graphql("UserByScreenName", { screen_name: handle, withGrokTranslatedBio: false }))?.data?.user?.result?.rest_id;
+    if (!id) throw new Error("X has no such account");
+    return id;
+  });
+  return cached(`x:profile:${who}:${userId}:${position.cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+    const variables = { userId, count: 20, includePromotedContent: false, withQuickPromoteEligibilityTweetFields: false, withVoice: true, ...(position.cursor ? { cursor: position.cursor } : {}) };
+    const user = (await graphql("UserTweets", variables))?.data?.user?.result;
+    const instructions = (user?.timeline ?? user?.timeline_v2)?.timeline?.instructions;
+    if (!instructions) throw new Error("X sent an unexpected answer for this profile");
+    const page = timelineItems(instructions);
+    return { items: page.items, after: page.next ? `c:${page.next}` : null };
+  });
 }

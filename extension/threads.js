@@ -69,7 +69,7 @@ function read(values, now) {
   const walk = (value) => {
     if (!value || typeof value !== "object") return;
     for (const [key, child] of Object.entries(value)) {
-      if (key === "searchResults" || key === "feedData") listed = true;
+      if (key === "searchResults" || key === "feedData" || key === "mediaData") listed = true; // mediaData: a profile page
       if (key === "searchResults" && child?.page_info?.has_next_page) next = child.page_info.end_cursor ?? null;
       if (key === "thread_items" && Array.isArray(child)) {
         const item = child[0]?.post && parsePost(child[0].post);
@@ -84,7 +84,7 @@ function read(values, now) {
 
 const blocks = (html) =>
   [...html.matchAll(/<script type="application\/json"[^>]*>(.*?)<\/script>/gs)]
-    .filter(([, block]) => /thread_items|searchResults|feedData/.test(block))
+    .filter(([, block]) => /thread_items|searchResults|feedData|mediaData/.test(block))
     .map(([, block]) => JSON.parse(block));
 
 export const pageItems = (html, now = Date.now()) => read(blocks(html), now).items;

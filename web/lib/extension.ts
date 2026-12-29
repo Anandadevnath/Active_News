@@ -180,6 +180,17 @@ export function useSessions(): ExtensionStatus {
   return useSyncExternalStore(subscribeSessions, () => status, () => UNKNOWN);
 }
 
+// ---- profiles
+
+/** Whether the installed extension can list the posts of an account on this platform. */
+export function readsProfiles(platform: Platform): platform is LivePlatform {
+  return typeof document !== "undefined" && (document.documentElement.dataset.activeNewsProfiles?.split(" ").includes(platform) ?? false);
+}
+
+/** One page of the posts of whoever wrote the post at `url`, read with the reader's own login. */
+export const extensionProfile = (platform: LivePlatform, url: string, author: string, after: string | null) =>
+  askExtension(platform, { type: "active-news:profile", url, author, after });
+
 // ---- topic search
 
 interface Position {

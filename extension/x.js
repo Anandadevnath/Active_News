@@ -24,6 +24,8 @@ export const FALLBACK_IDS = {
   ListLatestTweetsTimeline: "UMc_lPEeKz_WiKSY8ZT7yw",
   SearchTimeline: "vLHjqbDv7TPFMBkIIO1nOA",
   TweetDetail: "lAupyVZsL-_LtGuRfwzAaQ",
+  UserByScreenName: "AMIBMjtxEEATh4z8V9GtRg",
+  UserTweets: "mN2hRhHZqFTDnh7vOo1O7A",
 };
 export const FALLBACK_FEATURES = Object.fromEntries(
   [

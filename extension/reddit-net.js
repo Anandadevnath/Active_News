@@ -3,7 +3,9 @@
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, account, ask, cached, keepFor, newestOr, spacedQueue } from "./guard.js";
 import { redditBody, redditReplies as parseReplies, redditThread } from "./replies.js";
-import { feedItems, feedUrl, isLoggedIn, isSecurityCheck, searchItems, searchUrl } from "./reddit.js";
+import { redditMore, redditPage } from "./profile.js";
+import { parseHTML } from "./vendor/x-signer.js";
+import { WEB, feedItems, feedUrl, isLoggedIn, isSecurityCheck, searchItems, searchUrl } from "./reddit.js";
 
 const GAP_MS = 2_000;
 const SEARCH_MS = 2 * 60_000;
@@ -64,5 +66,21 @@ export async function redditReplies({ url }) {
     const comments = parseReplies(page.html);
     const text = await readPage(url).then(redditBody, () => null); // the feed had only the start of the post
     return { text, images: [], comments };
+  });
+}
+
+/** A person's posts (or, when the card names none, the community's), newest first. */
+export async function redditProfile({ author, after = null }) {
+  const first = redditPage(author);
+  if (!first || (after !== null && !redditMore(after))) throw new Error("bad Reddit profile address");
+  const url = after === null ? first : `${WEB}${after}`;
+  return cached(`reddit:profile:${await account("reddit")}:${url}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+    // a "load more" answer is a part of a page, without the signed-in mark
+    const html =
+      after === null
+        ? await readPage(url)
+        : (await queue(() => ask("reddit", async (signal) => { const res = await fetch(url, { credentials: "include", signal, headers: { accept: "text/html" } }); return { ok: res.ok, status: res.status, html: await res.text() }; }, ({ status, html: said }) => (status === 403 || isSecurityCheck(said) ? "check" : null)))).html;
+    const more = [...parseHTML(html).document.querySelectorAll("faceplate-partial[src]")].map((p) => p.getAttribute("src")).find(redditMore);
+    return { items: feedItems(html, "hot").items, after: more ?? null };
   });
 }

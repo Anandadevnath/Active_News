@@ -2,6 +2,7 @@
 // Read-only: nothing is posted, upvoted or followed.
 
 import { FEED_MS, SAFE_FEED_MS, SAFE_SEARCH_MS, SignedOut, account, ask, cached, forget, keepFor, spacedQueue } from "./guard.js";
+import { quoraPage, quoraPageItems } from "./profile.js";
 import { FEED_QUERY, SEARCH_QUERY, WEB, feedBody, feedItems, firstLine, formKey, graphqlUrl, isSignInPage, parseFeedCursor, parseSearchCursor, searchBody, searchItems } from "./quora.js";
 
 const GAP_MS = 2_000;
@@ -61,5 +62,16 @@ export async function quoraSearch({ query, after = null }) {
   return cached(`quora:search:${who}:${topic.toLowerCase()}:${cursor ?? ""}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
     const page = searchItems(await graphql(who, SEARCH_QUERY, searchBody(topic, cursor)));
     return { items: page.items, after: page.next };
+  });
+}
+
+/** The answers and posts on a writer's own page. shortcut: the page's first batch only; Quora's profile query when more is wanted. */
+export async function quoraProfile({ url }) {
+  const page = quoraPage(url);
+  if (!page) throw new Error("This post's link does not name a Quora profile");
+  return cached(`quora:profile:${await account("quora")}:${page}`, keepFor(SEARCH_MS, SAFE_SEARCH_MS), async () => {
+    const items = quoraPageItems(await (await request(page, { headers: { accept: "text/html" } })).text());
+    if (items.length === 0) throw new Error("No posts could be read from this Quora profile");
+    return { items, after: null };
   });
 }

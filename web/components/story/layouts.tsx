@@ -7,7 +7,7 @@ import { PLATFORM_LABEL, type Platform } from "@/lib/types";
 import { useAge } from "@/lib/useNow";
 
 import { ChatIcon, ThumbUpIcon } from "@/components/icons";
-import { AuthorName, PlatformAvatar, viewsText } from "@/components/feed/NewsCard";
+import { AuthorName, ProfileLink, PlatformAvatar, viewsText } from "@/components/feed/NewsCard";
 import { ACCENT, FOCUS } from "@/components/platformStyle";
 import { Avatar, PILL, PILL_SHAPE, Paragraphs } from "./Comments";
 import { ArticleBody, LinkedPage, Media, OpenOn, Share, type LayoutProps } from "./parts";
@@ -32,10 +32,14 @@ function Author(props: LayoutProps & { avatar?: string; below?: ReactNode }) {
   const { item, platform, avatar = "size-10", below } = props;
   return (
     <div className="flex min-w-0 items-center gap-3">
-      {item ? <PlatformAvatar item={item} className={avatar} /> : <Avatar name={PLATFORM_LABEL[platform]} className={avatar} />}
+      <ProfileLink item={item} className="shrink-0 rounded-full" tabIndex={-1} aria-hidden>
+        {item ? <PlatformAvatar item={item} className={avatar} /> : <Avatar name={PLATFORM_LABEL[platform]} className={avatar} />}
+      </ProfileLink>
       <div className="min-w-0">
         <p className="font-semibold text-zinc-100">
-          <AuthorName name={authorOf(props)} verified={item?.verified} />
+          <ProfileLink item={item} className="inline-block max-w-full align-top">
+            <AuthorName name={authorOf(props)} verified={item?.verified} />
+          </ProfileLink>
         </p>
         <p className="truncate text-xs text-zinc-400">{below ?? <span className={ACCENT[platform].text}>{PLATFORM_LABEL[platform]}</span>}</p>
       </div>

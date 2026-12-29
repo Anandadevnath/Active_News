@@ -36,7 +36,7 @@ interface SubstackPost {
   post_date?: string;
   reaction_count?: number;
   comment_count?: number;
-  publishedBylines?: { name?: string }[];
+  publishedBylines?: { name?: string; photo_url?: string | null }[];
 }
 
 export function parseSubstackPost(p: SubstackPost): RawItem | null {
@@ -45,6 +45,7 @@ export function parseSubstackPost(p: SubstackPost): RawItem | null {
     title: clip(p.title, 300),
     url: p.canonical_url,
     author: p.publishedBylines?.[0]?.name ?? "",
+    avatar: p.publishedBylines?.[0]?.photo_url?.startsWith("https://") ? p.publishedBylines[0].photo_url : undefined,
     description: clip(p.subtitle || p.description || ""),
     publishedAt: isoOrNull(p.post_date),
     thumbnail: p.cover_image?.startsWith("https://") ? p.cover_image : null,

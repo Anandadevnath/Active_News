@@ -50,7 +50,7 @@ export function useViewHistory(view: View, apply: (view: View) => void) {
   useEffect(() => {
     const onPop = () => {
       // a story's own entry holds no view: the feed under it stays as it is
-      if (!held() && new URLSearchParams(location.search).has("story")) return;
+      if (!held() && ["story", "profile"].some((key) => new URLSearchParams(location.search).has(key))) return;
       const { view: now, apply } = current.current;
       const to = entryView();
       if (same(to, now)) return; // a story opening or closing

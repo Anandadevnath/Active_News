@@ -1,16 +1,17 @@
 "use client";
 
 /* eslint-disable @next/next/no-img-element -- pictures come from many external hosts */
-import { memo, useState } from "react";
+import { memo, useState, type ReactNode } from "react";
 
 import { compact, hostOf, safeUrl } from "@/lib/format";
-import { openStory, storyHref } from "@/lib/story";
+import { useHasExtension } from "@/lib/extension";
+import { needsExtension, openProfile, openStory, profileHref, profileOf, storyHref } from "@/lib/story";
 import { PLATFORM_LABEL, type NewsItem } from "@/lib/types";
 import { useAge } from "@/lib/useNow";
 
 import { CardMenu } from "./CardMenu";
 import { ExternalIcon, TrendingIcon, VerifiedIcon } from "@/components/icons";
-import { ACCENT } from "@/components/platformStyle";
+import { ACCENT, FOCUS } from "@/components/platformStyle";
 import { PlatformLogo } from "@/components/PlatformLogo";
 import { MEDIA, Thumb, VideoBadge, VideoPlayer } from "@/components/VideoPlayer";
 import { Avatar } from "@/components/story/Comments";
@@ -84,6 +85,18 @@ export function AuthorName({ name, verified }: { name: string; verified?: boolea
   );
 }
 
+/** A poster's picture and name lead to their posts here, where the platform can list them. */
+export function ProfileLink({ item, className, children, ...rest }: { item: NewsItem | null; className?: string; children: ReactNode; tabIndex?: number; "aria-hidden"?: boolean }) {
+  const extension = useHasExtension(); // false while hydrating, as on the server
+  const who = profileOf(item);
+  if (!who || (needsExtension(who.platform) && !extension)) return <>{children}</>;
+  return (
+    <a href={profileHref(who)} onClick={(e) => openProfile(who, e)} className={`rounded-sm underline-offset-4 hover:underline ${FOCUS} ${className ?? ""}`} {...rest}>
+      {children}
+    </a>
+  );
+}
+
 function NewsCardImpl({ item, ownTab, cardRef, first }: NewsCardProps) {
   const href = safeUrl(item.url);
   const age = useAge(item.publishedAt);
@@ -128,11 +141,14 @@ function NewsCardImpl({ item, ownTab, cardRef, first }: NewsCardProps) {
 
       <div className="flex gap-3">
         <span className="relative mt-0.5 size-9 shrink-0">
-          {item.avatar ? (
-            <PlatformAvatar item={item} className={`size-full ${item.live ? "outline-2 outline-offset-2 outline-red-600" : ""}`} />
-          ) : (
-            <Avatar name={by || PLATFORM_LABEL[item.platform]} className="size-full" /> // the poster's initial where the platform gives no picture
-          )}
+          {/* the name below is the link a keyboard or a screen reader takes */}
+          <ProfileLink item={item} className="block size-full rounded-full" tabIndex={-1} aria-hidden>
+            {item.avatar ? (
+              <PlatformAvatar item={item} className={`size-full ${item.live ? "outline-2 outline-offset-2 outline-red-600" : ""}`} />
+            ) : (
+              <Avatar name={by || PLATFORM_LABEL[item.platform]} className="size-full" /> // the poster's initial where the platform gives no picture
+            )}
+          </ProfileLink>
           {item.live && (
             <span aria-hidden="true" className="absolute -bottom-1.5 left-1/2 -translate-x-1/2 rounded-sm bg-red-600 px-1 text-[9px]/[13px] font-bold text-white">
               LIVE
@@ -151,7 +167,9 @@ function NewsCardImpl({ item, ownTab, cardRef, first }: NewsCardProps) {
           </div>
           {by && (
             <p className="mt-1 text-[13px] text-zinc-400">
-              <AuthorName name={by} verified={item.verified} />
+              <ProfileLink item={item} className="inline-block max-w-full align-top">
+                <AuthorName name={by} verified={item.verified} />
+              </ProfileLink>
             </p>
           )}
           <p className="flex flex-wrap items-center gap-x-1.5 text-[13px] text-zinc-400">
